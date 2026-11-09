@@ -797,7 +797,7 @@ def c4_zero(case: Case, cfg: dict, run: dict | None = None) -> list[Check]:
 
 C5 = ("range", "stretch", "area", "bone-distance")
 LIMITS = Path("tmp/verify/limits")
-LIMITS_VERSION = 4  # bump with any change to what `_measure` computes: it invalidates every cached limit
+LIMITS_VERSION = 5  # bump with any change to what `_measure` computes: it invalidates every cached limit
 
 
 def _frame_numbers(scene: FBX) -> np.ndarray:
@@ -926,12 +926,14 @@ def joint_limits(clip_joints: dict[str, dict[str, list[float]]]) -> dict[str, li
 
 def _measure(path: Path, n_frames: int, ref: _Ref, held=frozenset()) -> dict:
     """``range`` (every key: how far a skeleton joint strays from the skeleton's centroid, as a fraction of the
-    reference's rest extent; infinite if any is not a number) and the worst ``stretch``, ``area`` and ``bone-distance``
+    reference's rest extent; infinite if any is not a number; a ``held`` joint is left out, the body travelling
+    away from a locator the file keeps at rest is `promote_root`'s traced loss) and the worst ``stretch``, ``area`` and ``bone-distance``
     of the REFERENCE skin driven by the file's joints (as C2a does), over ``n_frames`` sampled frames. ``why`` says what is missing."""
     scene = FBX.read(path)
     try:
         world, names, parents, fps = scene.world(_frame_numbers(scene)), scene.names, scene.parents, scene.fps
         skeleton = [i for i in range(len(names)) if scene.is_skeleton(i)] or list(range(len(names)))
+        skeleton = [i for i in skeleton if names[i] not in held] or skeleton
     finally:
         scene.close()
     joints = {n: world[:, j] for j, n in enumerate(names)}

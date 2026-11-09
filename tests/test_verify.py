@@ -558,7 +558,8 @@ def test_verifier_goes_red(m, tmp_path):
 def test_judge_refuses_what_it_cannot_read(tmp_path, monkeypatch):
     from scripts import verify_motion
 
-    for argv in (["judge", str(tmp_path)], ["judge", str(tmp_path / "missing")]):
+    for argv in (["judge", str(tmp_path)], ["judge", str(tmp_path / "missing")], ["build"],
+                 ["file", str(tmp_path / "missing.fbx"), "--rig", "Goat", "--data", "truebones"]):
         monkeypatch.setattr("sys.argv", ["verify_motion", *argv])
         with pytest.raises(SystemExit) as stop:
             verify_motion.main()
@@ -649,13 +650,15 @@ def test_laws_import_nothing_from_the_pipeline():
     assert not {m for m in imported if m.startswith(("poseydon.build", "poseydon.export", "poseydon.features"))}
 
 
-@pytest.mark.parametrize("data, rig", [("truebones", "Goat"), ("truebones", "Dog")])
+@pytest.mark.parametrize("data, rig", [("truebones", "Goat"), ("truebones", "Dog"), ("truebones", "Horse")])
 def test_laws_hold_on_a_folded_and_a_still_rig(data, rig, tmp_path):
     """Goat folds `Bip01_Pelvis` into its root (the fold is seen only through joint rotations), Dog drops still
-    joints; C2b reports vertices and joints apart, and a floor run is judged against the source itself."""
+    joints, Horse travels away from the locators its file holds at rest (`promote_root`: no C5 limit may count them);
+    C2b reports vertices and joints apart, and a floor run is judged against the source itself."""
     run = build(data, rig, None, tmp_path)
     params = laws_params(load_case(run))
-    assert params["fold_into_root"]["names"] if rig == "Goat" else params["drop_still"]["names"]
+    stage, key = {"Goat": ("fold_into_root", "names"), "Dog": ("drop_still", "names"), "Horse": ("promote_root", "chain")}[rig]
+    assert params[stage][key]
     report = judge(run)
     assert_green(report)
     where = _status(report, "C2b-untraced").where

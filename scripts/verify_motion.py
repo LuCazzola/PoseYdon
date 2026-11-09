@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import shutil
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -155,6 +156,7 @@ def judge(run: Path, accept_changed: bool = False, sheets: bool = True) -> Repor
         apply_allowances(report, yaml.safe_load((CONFIG / "allowances.yaml").read_text()) or {})
         report.write(run)
         return report
+    report.run["corpus"] = _corpus(case)
     report.checks += c2b_fidelity(case, cfg)
     report.checks += c3_canonical(case, cfg)
     report.checks += c4_zero(case, cfg, report.run)
@@ -164,6 +166,13 @@ def judge(run: Path, accept_changed: bool = False, sheets: bool = True) -> Repor
     apply_allowances(report, yaml.safe_load((CONFIG / "allowances.yaml").read_text()) or {})
     report.write(run)
     return report
+
+
+def _corpus(case: Case) -> str:
+    """Says which prepared files a built run read: stage 1 and 2 are not re-run, so a change to them is unseen until rebuilt."""
+    rigs = Path(compose_build([f"data={case.data_name}"]).data.paths.root) / "rigs" / case.rig
+    dated = ", ".join(f"{p.name} of {date.fromtimestamp(p.stat().st_mtime)}" for p in (rigs / "preproc.npz", rigs / "skeleton.npz") if p.is_file())
+    return f"stage 1 and 2 read from disk, not re-run ({dated})"
 
 
 def _sheets(report: Report, case: Case, run: Path) -> None:
@@ -247,6 +256,8 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "build":
+        if not (args.smoke or args.rig):
+            parser.error("build needs --rig R or --smoke")
         smoke = load_config()["smoke"]
         jobs = ([(d, r, c) for d in ([args.data] if args.data else ["truebones", "unimate"]) for r in smoke[d] for c in [None, *smoke["extra"].get(r, [])]]
                 if args.smoke else [(args.data or "truebones", args.rig, args.clip)])
@@ -260,6 +271,9 @@ def main() -> None:
         raise SystemExit(f"failed: {', '.join(failed)}" if failed else 0)
     if args.command == "file" and not (args.reference or (args.rig and args.data)):
         parser.error("file needs --reference, or --rig and --data")
+    for given in [args.file, args.reference, args.clip] if args.command == "file" else []:
+        if given is not None and not given.is_file():
+            parser.error(f"{given}: no such file inside the checkout (paths are relative to its root)")
     run = file_case(args.file, args.reference, args.out, args.data or "", args.rig or "", args.clip) if args.command == "file" else args.dir
     if args.command == "file" and args.case_only:
         print(f"{run}: case", flush=True)
@@ -279,7 +293,7 @@ def main() -> None:
             print(f"{r}: ERROR {type(error).__name__}: {error}", flush=True)
             code = 1
             continue
-        print(f"{r}: {report.verdict.value}\n{report.text()}")
+        print(f"{r}: {report.verdict.value}\n{report.summary()}every line in full: {r}/report.txt; sheets: {r}/sheets/\n", flush=True)
         code = code or report.exit_code
     raise SystemExit(code)
 

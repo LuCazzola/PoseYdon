@@ -41,8 +41,10 @@ def build(data, rig: str, out: Path, action: str | None = None) -> str:
                if line and json.loads(line)["skeleton"] == rig]
     if action is None:
         action = next((a for a in sorted(trained) if a in files), None)
-    if action is None or action not in files:
+    if action is None:
         raise LookupError("no training clip has a vendor FBX in the clip index")
+    if action not in files:
+        raise LookupError(f"no clip `{action}` with a vendor FBX in the clip index; this rig has: {', '.join(sorted(files))}")
     clip = corpus / "clips" / rig / f"{action}.npz"
     prepared = RigidBodyAnimation.load(clip).as_rigid_body(joint_translation="drop")
     model = apply_reduction(prepared, record.reduction)

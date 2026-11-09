@@ -21,7 +21,16 @@ There is one test per clip, so `-k Rig/action` narrows a run.
 exits non-zero unless every check is `PASS` or `ALLOWED`. A `NOT RUN` line counts against
 that (`tools/verify/checks.py`, `tools/verify/report.py`). `scripts/verify_motion.sh` runs
 the whole sequence from the host: building in the `fbxsdk` container, reading in Blender
-(`fbx`), then judging.
+(`fbx`), then judging. The console gets one short line per check (`Report.summary`); `<run>/report.txt`
+keeps every line in full.
+
+`build` does not re-run stage 1 or stage 2. It reads the rig's prepared clip, `preproc.npz` and `skeleton.npz` from
+disk and runs the rest live: the reduction applied, the restore, the placement, the writers and the readers. A change to
+the `prepare:` chain's forward code or to which joints the reduction keeps is therefore judged only after that rig is
+rebuilt; until then the old corpus is judged and passes (a facing fit turned 20 degrees left Goat `PASS`, 2026-11-09).
+Each built run's report says so under `run.corpus`, with the two files' dates. The rig's rest asset must also name the
+vendor file it came from (`rest.npz:source_fbx`, written by `tools/build_rest_fbx.py`): an asset built before that
+record existed stops `build` with a `LookupError` naming the tool.
 
 `build --data D --rig R [--clip C] [--smoke] [--all-frames] [--floor] [--out DIR]` writes `<out>/<Rig>__<clip>/`: the stage
 files, the `5_zero` file and `<run>/case.json` (paths, sampled frames, the vendor file's frame for each through the clip's recorded
@@ -72,7 +81,9 @@ C4-joints still runs when the manifest declares a `rest_pose` (else it is listed
 
 **C5, sanity without a reference** (the `4_roundtrip` file, or the `file` run's). The rig's reference skin driven by the file's
 joints, so limits and file share one bind. `C5-range` (how far a joint strays from the skeleton's centroid, as a fraction of
-rest extent, every key), `C5-stretch` (worst edge length ratio against the bind mesh), `C5-area` (same for triangle areas) and
+rest extent, every key; a joint the file holds by structure, `RigRecord.fixed`, is left out of the joints and of the
+centroid, in the file and in the vendor clips alike, because the body travelling away from a ground locator held at
+rest is `promote_root`'s traced loss), `C5-stretch` (worst edge length ratio against the bind mesh), `C5-area` (same for triangle areas) and
 `C5-bone-distance` (change of a vertex's distance to its dominant bone, fraction of mesh extent), over `n_frames` sampled
 frames. The limit is the largest value across the rig's vendor clips times `stretch_margin` (`derived`), cached under
 `tmp/verify/limits/<data>/<rig>.json` and re-measured when its stamp changes. Blind spots: only gross faults; a 30 degree knee
@@ -133,7 +144,10 @@ vendor rigs animate position channels). Both are within `bvh_tol` of extent (`in
 false red, only BVHs in the asset's frames (the pipeline's) are meant. `B4-reader` is Blender's BVH importer
 (`tools/verify/blender_read.py`, run by `scripts/verify_motion.sh file ...`) against our reader, joint positions after one similarity
 within `blender_tol`, the fitted scale held to 1; it agrees with the SDK-side reader on vendor BVHs to 1.1e-5 at worst (39 files, 8 rigs),
-unlike its FBX import (see C6). `tests/test_verify.py` (`test_bvh_files_with_and_without_a_mesh`) runs the lines directly on a vendor
+unlike its FBX import (see C6). No loss law is applied to a BVH: `B2-joints` wants the file equal to its source, so the
+round trip's own `4_roundtrip.bvh` against the source clip is red by the traced losses alone (Goat `attack`: 0.52 of
+extent at the held `Null`, 0.04 to 0.08 on the limbs from `enforce_rigid`), and the round trip is judged through its FBX.
+`tests/test_verify.py` (`test_bvh_files_with_and_without_a_mesh`) runs the lines directly on a vendor
 Camel BVH (offset, channel order, NaN, truncation, empty) and `file` on a meshless one; B4 needs Blender, so it is `NOT RUN` there.
 
 **Sheets** (`tools/verify/sheet.py`, into `<run>/sheets/`, named in `<run>/report.json` under `run.sheets`): the reference mesh
