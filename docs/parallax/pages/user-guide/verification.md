@@ -56,7 +56,7 @@ measured beside it). It takes no allowances. Blind spot: a wrong pose is not see
 **C2b, fidelity.** The returned `4_roundtrip` file against the source clip with each lossy stage's loss law applied
 (`tools/verify/laws.py`). `C2b-untraced`, file against that expected pose, is the verdict: vertices (else joints) and joint
 positions within `untraced_tol` of rig extent, joint world rotations within `untraced_rot_tol`, each reported apart.
-`C2b-traced`, source against expected, is the loss the laws explain; it is shown and never judged. `C2b-rest` holds the rest
+`C2b-traced`, source against expected, is the loss the laws explain; it is shown and never judged. Its note and `by_stage` field name the source of that loss: what each law adds on the one before it, in the order the laws apply (`enforce_rigid` last), then `node_scale` for the node scale the writer gives. `C2b-rest` holds the rest
 inputs the laws read (bone lengths, node scales) to the vendor file's bind, and runs even when a law is missing. A lossy stage
 with neither law nor lossless declaration makes `C2b-untraced` `NOT RUN`: the fix is a law, not a tolerance. The expected pose is
 computed from pipeline records (idea `s8ia`), so the evidence is `independent` only up to those inputs.

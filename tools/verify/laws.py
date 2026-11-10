@@ -146,20 +146,30 @@ LAWS: dict[str, Callable[[SourcePose, dict], SourcePose]] = {
 }
 
 
-def expected_pose(pose: SourcePose, stages: Sequence[str], params: dict) -> SourcePose | MissingLaw:
-    """``pose`` with the law of each of ``stages`` applied, or the first stage with neither a law nor a
-    lossless declaration. ``enforce_rigid`` goes last of the laws (it rebuilds positions from the final
-    rotations); then every joint not held takes the asset's node scale, as the writer gives it."""
+def expected_steps(pose: SourcePose, stages: Sequence[str], params: dict) -> list[tuple[str, SourcePose]] | MissingLaw:
+    """``pose`` after each law of ``stages`` in turn, as ``(stage, pose so far)``, or the first stage with
+    neither a law nor a lossless declaration. ``enforce_rigid`` goes last of the laws (it rebuilds positions
+    from the final rotations); the last step, ``node_scale``, gives every joint not held the asset's node
+    scale, as the writer does."""
     for stage in stages:
         if stage not in LAWS and stage not in LOSSLESS:
             return MissingLaw(stage)
     if "bone_relative" in stages and {"drop_still", "fold_into_root"} & set(stages):
         return MissingLaw("bone_relative with drop_still or fold_into_root (their constants are bone-relative)")
+    steps = []
     for stage in [s for s in stages if s != "enforce_rigid"] + [s for s in stages if s == "enforce_rigid"]:
         if stage in LAWS:
             pose = LAWS[stage](pose, params.get(stage, {}))
+            steps.append((stage, pose))
     world, scale = pose.world.copy(), _scale(pose.placed)
     for j, name in enumerate(pose.names):
         if name not in pose.held:
             world[:, j, :3, :3] = _rot(world[:, j]) * scale[j]
-    return replace(pose, world=world)
+    return [*steps, ("node_scale", replace(pose, world=world))]
+
+
+def expected_pose(pose: SourcePose, stages: Sequence[str], params: dict) -> SourcePose | MissingLaw:
+    """``pose`` with the law of each of ``stages`` applied (the last of `expected_steps`), or the stage
+    that has no law."""
+    steps = expected_steps(pose, stages, params)
+    return steps if isinstance(steps, MissingLaw) else steps[-1][1]

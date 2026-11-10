@@ -407,7 +407,7 @@ def c2b_fidelity(case: Case, cfg: dict) -> list[Check]:
     clip: the source, with each lossy stage's law applied (`tools/verify/laws.py`). Untraced error
     (file vs expected) is the verdict: skin vertices and joint positions within ``untraced_tol`` of rig
     extent, joint world rotations within ``untraced_rot_tol``. Traced loss (source vs expected) is
-    reported, never judged. Vertices, joints and rotations are reported apart. A stage with no law makes
+    reported, never judged, with what each law adds on the one before it (``by_stage``; ``node_scale`` is the writer's). Vertices, joints and rotations are reported apart. A stage with no law makes
     it NOT RUN, naming it (``C2b-rest``, which needs no law, still runs). The laws read bone lengths and node scales from the rig's rest asset, which the
     pipeline wrote: ``C2b-rest`` holds those to the vendor file's bind. A floor run (the source clip
     written with no preparation) is expected to equal the source but for the writer's own node scale and
@@ -454,8 +454,14 @@ def c2b_fidelity(case: Case, cfg: dict) -> list[Check]:
         value, failed = _judged(gap, cfg)
         note = "; ".join([_summary(gap), inputs, *run.skipped])
         if check == "C2b-traced":
-            out.append(Check(check, Status.PASS, evidence, value, where=where | gap,
-                             note=f"not judged; by laws of {', '.join(s for s in stages if s in laws.LAWS)}; {note}"))
+            by_stage, before = {}, pose.world
+            for stage, after in laws.expected_steps(pose, stages, params):
+                by_stage[stage] = _gap(before, after.world, names, run.compare, usable, size, case.frames)
+                before = after.world
+            sources = ", ".join(f"{s} {(g['vertex'] or g['joint'])['value']:.3g} (joints {g['joint']['value']:.3g} at {g['joint']['joint']})"
+                                for s, g in by_stage.items())
+            out.append(Check(check, Status.PASS, evidence, value, where=where | gap | {"by_stage": by_stage},
+                             note=f"not judged; by source: {sources}; total: {note}"))
         else:
             out.append(Check(check, Status.FAIL if failed else Status.PASS, evidence, value, cfg["untraced_tol"],
                              where | gap, note))

@@ -80,7 +80,7 @@ KingCobra (no limbs; KingCobra's reference skin is a repaired copy), Spider (man
 - **C6 (Blender) is a side check:** its lines are marked `(side, not judged)` and never change the verdict. Blender's FBX
   reading is a second opinion; the source decides. Report a C6 red as information, never as the file being wrong.
 - **C2b traced vs untraced:** traced loss is what the stage laws in `tools/verify/laws.py` explain, and is fine;
-  untraced error is the verdict. A lossy stage with no law gives `NOT RUN`, and the fix is a law, not a tolerance.
+  untraced error is the verdict. The traced line names its sources stage by stage (`by source:` in the note, `by_stage` in `report.json`). A lossy stage with no law gives `NOT RUN`, and the fix is a law, not a tolerance.
 - **`file` on an FBX without `--clip`** always ends `NOT RUN` (`C5-stability` has nothing to compare with):
   pass the generator's `.npz`, or report the verdict as it is.
 - **`file` on a BVH** has no loss laws: `B2-joints` wants the file equal to its reference. The pipeline's own

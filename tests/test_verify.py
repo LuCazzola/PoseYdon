@@ -665,6 +665,8 @@ def test_laws_hold_on_a_folded_and_a_still_rig(data, rig, tmp_path):
     assert_green(report)
     where = _status(report, "C2b-untraced").where
     assert {"vertex", "joint", "rotation"} <= where.keys()
+    by_stage = _status(report, "C2b-traced").where["by_stage"]  # every traced loss names the stage it comes from
+    assert stage in by_stage and all({"vertex", "joint", "rotation"} <= gap.keys() for gap in by_stage.values())
     assert {c.status for c in report.checks if c.id.startswith("C3")} == {Status.PASS}
 
 
