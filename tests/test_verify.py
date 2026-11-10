@@ -652,14 +652,16 @@ def test_laws_import_nothing_from_the_pipeline():
     assert not {m for m in imported if m.startswith(("poseydon.build", "poseydon.export", "poseydon.features"))}
 
 
-@pytest.mark.parametrize("data, rig", [("truebones", "Goat"), ("truebones", "Dog"), ("truebones", "Horse")])
+@pytest.mark.parametrize("data, rig", [("truebones", "Goat"), ("truebones", "Dog"), ("truebones", "Horse"), ("unimate", "Tukan")])
 def test_laws_hold_on_a_folded_and_a_still_rig(data, rig, tmp_path):
     """Goat folds `Bip01_Pelvis` into its root (the fold is seen only through joint rotations), Dog drops still
-    joints, Horse travels away from the locators its file holds at rest (`promote_root`: no C5 limit may count them);
+    joints, Horse travels away from the locators its file holds at rest (`promote_root`: no C5 limit may count them),
+    Tukan has a removed helper leaf (`MESH`) under a removed root, which rides the kept root (`prune_unskinned`);
     C2b reports vertices and joints apart, and a floor run is judged against the source itself."""
     run = build(data, rig, None, tmp_path)
     params = laws_params(load_case(run))
-    stage, key = {"Goat": ("fold_into_root", "names"), "Dog": ("drop_still", "names"), "Horse": ("promote_root", "chain")}[rig]
+    stage, key = {"Goat": ("fold_into_root", "names"), "Dog": ("drop_still", "names"), "Horse": ("promote_root", "chain"),
+                  "Tukan": ("prune_unskinned", "removed")}[rig]
     assert params[stage][key]
     report = judge(run)
     assert_green(report)
