@@ -18,7 +18,7 @@ There is one test per clip, so `-k Rig/action` narrows a run.
 
 `scripts/verify_motion.py` builds the stage files of one round trip (`build`), judges them
 (`judge`), or judges a single FBX or BVH (`file`). It writes `<run>/report.json` and `<run>/report.txt` and
-exits non-zero unless every check is `PASS` or `ALLOWED`. A `NOT RUN` line counts against
+exits non-zero unless every judged check is `PASS` or `ALLOWED` (side checks, C6 today, are left out). A `NOT RUN` line counts against
 that (`tools/verify/checks.py`, `tools/verify/report.py`). `scripts/verify_motion.sh` runs
 the whole sequence from the host: building in the `fbxsdk` container, reading in Blender
 (`fbx`), then judging. The console gets one short line per check (`Report.summary`); `<run>/report.txt`
@@ -96,14 +96,16 @@ back like a vendor clip and prepared again with the rig's chain, against the gen
 `file`: `--clip C.npz`, else `NOT RUN`) after one fitted similarity, within `stability_tol`. Joint positions only; bone lengths
 come back from the rest asset on reading, so a wrong one is unseen.
 
-**C6** reads each file the pipeline wrote in Blender (`tools/verify/blender_read.py`, `fbx` service, run by
+**C6 is a side check.** Blender's FBX importer is a second opinion, not the truth (it disagrees with the SDK on vendor files, below), so
+every C6 line keeps its status in the report, marked `(side, not judged)`, and never enters the verdict or the exit status
+(`Check.side`, `tools/verify/report.py`); the source decides. It reads each file the pipeline wrote in Blender (`tools/verify/blender_read.py`, `fbx` service, run by
 `scripts/verify_motion.sh`) and compares Blender's evaluated vertices with the SDK's, index to index (the importer keeps
 the control-point order), after one fitted similarity per file, within `blender_tol` of extent (`independent` evidence).
 The fit is judged too, so it can absorb units and axes but not a real resize or move: its scale must match the file's
 unit factor (`UnitScaleFactor`/100, 0.01 for cm) and its shift must stay within `blender_tol` of extent; the note gives the
 fitted scale, the expected one and the shift. A mesh Blender drops or an import that fails is `FAIL`; a skin Blender loses
-is caught only through the vertex gap (nothing checks for it directly). No Blender output is `NOT RUN`, which counts
-against the verdict. `blender_tol` is ten times the worst gap measured on the pipeline's files (1e-5, eight rigs). The
+is caught only through the vertex gap (nothing checks for it directly). No Blender output is `NOT RUN`; like every C6
+line it stays out of the verdict. `blender_tol` is ten times the worst gap measured on the pipeline's files (1e-5, eight rigs). The
 vendor file is read too but only noted, never judged: the readers differ on it by 7e-4 to 5.8e-3 (Blender's importer).
 `tests/test_verify.py` runs in `fbxsdk`, where Blender cannot, so its mutation rows ignore a `C6` `NOT RUN`; the comparison itself is
 tested on a stand-in (`test_judge_refuses_what_it_cannot_read`): an npz in `blender_read.py`'s format written from the SDK's own
@@ -125,8 +127,7 @@ Known disagreement, Crow (`ascend`): C6 FAILs on `2_prepared`, `3_model` and `4_
 scale 0.0039 against 0.01) while `5_zero` agrees at 3e-8. The fault is Blender's reading, not the pipeline's: the SDK's
 joints on the vendor FBX match the vendor's own `__Ascend.bvh` to 2.2e-6 of extent, Blender's gap on the vendor file is the
 same (5.8e-3), and Blender keeps the mesh rigid, so it poses the joints differently. Crow has a `Null` node scaled 5
-with `eInheritRrSs` on every node; the exact cause is not pinned. No allowance is set: allowances are the owner's.
-Proposed for the owner: a C6 `ALLOWED` entry for Crow in `configs/verify/allowances.yaml`, citing the BVH agreement.
+with `eInheritRrSs` on every node; the exact cause is not pinned. C6 being a side check, it needs no allowance.
 
 **BVH files** (`tools/verify/bvh.py`; `file FILE.bvh`, a BVH being a normal input, mesh or no mesh). A BVH carries no mesh, so
 the mesh checks (`C1`, `C2a`, `C6`, `C7-sheets`, `B3-mesh`) do not apply: they are left out of the report and named under

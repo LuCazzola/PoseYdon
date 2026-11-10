@@ -1184,7 +1184,8 @@ def c6_second_reader(case: Case, cfg: dict) -> list[Check]:
     """Blender's evaluated vertices of each file the pipeline wrote against the SDK's, one similarity per
     file (units, axes), `independent`. The fit is judged too: its scale must match the file's unit factor and its
     shift stay within `blender_tol` of extent, so it cannot absorb a real resize or move. A mesh Blender drops is
-    FAIL; a skin it loses shows only as a vertex gap; no Blender output is NOT RUN. The vendor file's gap is in the note only: Blender's importer disagrees with the SDK on it."""
+    FAIL; a skin it loses shows only as a vertex gap; no Blender output is NOT RUN. The vendor file's gap is in the note only: Blender's importer disagrees with the SDK on it.
+    Every line is a side check (`Check.side`): it keeps its status and never enters the verdict."""
     out = []
     for name, path in case.files.items():
         where = {"rig": case.rig, "clip": case.action, "file": name}
@@ -1223,4 +1224,6 @@ def c6_second_reader(case: Case, cfg: dict) -> list[Check]:
         except Exception as error:  # noqa: BLE001
             seen = f"unreadable ({error})"
         out[0].note += f"; vendor file 1_source, information only: {seen}. Blender's importer disagrees with the SDK on vendor files; see findings"
+    for check in out:  # the owner's ruling: Blender's FBX reading is a second opinion, the source decides
+        check.side = True
     return out

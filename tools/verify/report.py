@@ -35,6 +35,7 @@ class Check:
     limit: float | None = None
     where: dict = field(default_factory=dict)
     note: str = ""
+    side: bool = False  # reported with its status, never part of the verdict (C6: Blender's FBX reader is not the truth)
 
 
 @dataclass
@@ -46,7 +47,7 @@ class Report:
     def verdict(self) -> Status:
         """FAIL if any check failed, NOT RUN if none failed but one did not run,
         ALLOWED if every pass leans on an allowance somewhere, else PASS."""
-        seen = {c.status for c in self.checks}
+        seen = {c.status for c in self.checks if not c.side}
         for status in (Status.FAIL, Status.NOT_RUN, Status.ALLOWED):
             if status in seen:
                 return status
@@ -62,7 +63,7 @@ class Report:
             measured = "" if c.value is None else f" value={c.value:.4g} limit={c.limit}"
             where = _plain(c.where)
             label = "" if c.evidence is None else f" [{c.evidence.value}]"
-            lines.append(f"{c.status.value:8} {c.id}{label}{measured} {where or ''} {c.note}".rstrip())
+            lines.append(f"{c.status.value:8} {c.id}{label}{' (side, not judged)' if c.side else ''}{measured} {where or ''} {c.note}".rstrip())
         return "\n".join(lines) + "\n"
 
     def summary(self) -> str:
@@ -74,7 +75,7 @@ class Report:
             measured = "" if c.value is None else f" {c.value:.3g}" + ("" if c.limit is None else f" (limit {c.limit:.3g})")
             label = "" if c.evidence is None else f" [{c.evidence.value}]"
             note = "" if c.status is Status.PASS or not c.note else f": {c.note}"
-            lines.append(f"{c.status.value:8} {c.id}{at}{label}{measured}{note}")
+            lines.append(f"{c.status.value:8} {c.id}{at}{label}{' (side, not judged)' if c.side else ''}{measured}{note}")
         return "\n".join(lines) + "\n"
 
     def write(self, directory: str | Path) -> None:

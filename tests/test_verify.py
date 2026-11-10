@@ -604,8 +604,10 @@ def test_judge_refuses_what_it_cannot_read(tmp_path, monkeypatch):
     # C6 on a stand-in for Blender: the SDK's own deformed vertices in blender_read.py's format, in metres; the unit factor passes, a 2.5x scale fails
     for scale, want in ((1.0, Status.PASS), (2.5, Status.FAIL)):
         _fake_blender(goat, scale)
-        c6 = [c for c in judge(goat, sheets=False).checks if c.id == "C6"]
+        report = judge(goat, sheets=False)
+        c6 = [c for c in report.checks if c.id == "C6"]
         assert c6 and {c.status for c in c6} == {want} and all(c.value is not None for c in c6), c6
+        assert all(c.side for c in c6) and report.verdict is Status.PASS  # Blender is a side check: the source decides
 
 
 def _fake_blender(run: Path, scale: float) -> None:

@@ -32,7 +32,8 @@ built=$("${sdk[@]}" build "${args[@]}" --out "$out") || code=1
 grep FAILED <<<"$built" >&2
 for run in $(grep -v FAILED <<<"$built"); do
   [ -f "$run/case.json" ] || continue  # build prints a run directory per rig, and `<rig>: FAILED ...` lines
-  "${compose[@]}" run --rm -T fbx blender -b --python tools/verify/blender_read.py -- "$run" >/dev/null || code=1
+  # Blender is a side reader (C6): its failure is the report's line, not the exit status.
+  "${compose[@]}" run --rm -T fbx blender -b --python tools/verify/blender_read.py -- "$run" >/dev/null || true
   "${sdk[@]}" judge "$run" || code=1
 done
 exit $code
