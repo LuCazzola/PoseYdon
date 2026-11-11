@@ -8,7 +8,7 @@ library package has an API page under **API** in the nav.
 | Area | Path | What it holds |
 |---|---|---|
 | Contracts | `src/poseydon/core` | `Animation` / `RigidBodyAnimation`, skeleton manifests, `FeatureSpec`, the `MotionBatch`, rotations, FK (numpy and torch), topology relations, the `Registry` |
-| File formats | `src/poseydon/io` | BVH (`bvh.py`), FBX through the Autodesk SDK (`fbx.py`), stick-figure MP4 (`render.py`), camera and floor framing (`framing.py`) |
+| File formats | `src/poseydon/io` | BVH (`bvh.py`), FBX through the Autodesk SDK (`fbx.py`), GLB read natively (`gltf.py`: reading only, no writer yet), stick-figure MP4 (`render.py`), camera and floor framing (`framing.py`) |
 | Corpus build | `src/poseydon/build` | stage 1 sources, clip filters, invertible prepare stages, rig cleanup, joint-name labels; stage 2 passes and the clip index |
 | Legacy ingest | `src/poseydon/ingest` | `poseydon ingest` (one-step align and index), plus `align.py` helpers that `build`, `features` and `training` import |
 | Features | `src/poseydon/features` | feature blocks, extraction, reduction (the model's lens), recovery and reconstruction back to a skeleton |
@@ -30,14 +30,14 @@ library package has an API page under **API** in the nav.
 | Area | Path | What it holds |
 |---|---|---|
 | Corpus pipeline | `scripts/process_dataset_truebones.py`, `scripts/build_features.py` | stage 1 (raw to prepared) and stage 2 (features, stats, index) |
-| FBX inputs | `scripts/build_fbx_cache.py`, `tools/build_rest_fbx.py`, `scripts/fetch_fbx_sdk.sh` | read vendor FBX once into a cache, build each rig's rest asset, fetch the SDK |
+| FBX and GLB inputs | `scripts/build_fbx_cache.py`, `tools/build_rest_fbx.py`, `scripts/fetch_fbx_sdk.sh`, `tools/write_objaverse_index.py` | read vendor FBX or GLB once into a cache (GLB needs no SDK), map UniMate's Objaverse clips onto the GLB files, build each rig's rest asset, fetch the SDK |
 | Dataset authoring | `tools/write_rest_pose.py`, `tools/tpose_author.py`, `tools/write_unimate_manifests.py`, `scripts/fetch_unimate_annotations.sh`, `tools/build_joint_name_cache.py` | rest-pose choice, authored T-poses, UniMate manifests and inputs, the T5 joint-name cache |
 | Rendering | `scripts/render_fbx.py`, `scripts/build_stage_samples.py`, `tools/render.py` | skinned MP4 via Blender; one clip per rig at every round-trip stage; a re-export of the stick-figure renderer for the parity tools |
 | Motion verifier | `scripts/verify_motion.py`, `scripts/verify_motion.sh`, `tools/verify`, `configs/verify` | judge returned FBX against the vendor rig; `tools/verify/sheet.py` draws the mesh sheets (also used by `tools/tpose_author.py`); agents reach it through the `verify-motion` skill (`.claude/skills/verify-motion/SKILL.md`) |
 | Reference parity | `tools/reference`, `external/neural_motion_blending` | compare against the published implementation (read-only checkout), `compat` image only |
 | Probes | `tools/probe_*.py`, `tools/ik_*.py` | one-off investigations (rig shapes, rest poses, IK settings, parity runs against the reference weights) |
 | Configs | `configs` | Hydra groups `data`, `features`, `model`, `process`, `trainer`, plus `train.yaml`, `sample.yaml`, `build.yaml`; `verify/` is plain YAML read by the verifier |
-| Data | `data` | per dataset: `rigs/<Rig>/manifest.yaml` and `clips/<Rig>/<action>.yaml` labels (tracked for `truebones` only; `truebones_bone` and `unimate` are ignored whole); prepared clips, caches and raw vendor files (ignored) |
-| Tests | `tests` | `test_roundtrip.py`, `test_verify.py` (the docs are checked by `docs/parallax/tools/check_docs.py`) |
+| Data | `data` | per dataset: `rigs/<Rig>/manifest.yaml` and `clips/<Rig>/<action>.yaml` labels (tracked for `truebones` only; `truebones_bone`, `unimate` and `objaverse` are ignored whole); prepared clips, caches and raw vendor files (ignored) |
+| Tests | `tests` | `test_roundtrip.py`, `test_verify.py`, `test_gltf.py` (the GLB reader on a file built in the test; needs no SDK) (the docs are checked by `docs/parallax/tools/check_docs.py`) |
 | Containers | `Dockerfile`, `docker-compose.yml` | services `test`, `train`, `compat`, `fbx` (Blender), `fbxsdk`, `docs` |
 | Docs | `docs/parallax` | this site; `tools/` holds the docs check, preview and ticket scripts |

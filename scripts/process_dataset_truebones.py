@@ -38,7 +38,7 @@ from poseydon.build.prepare import (
 from poseydon.build.report import PreparationReport
 from poseydon.build.sources import SOURCES
 from poseydon.core.rotations import QUAT_IDENTITY, euler_to_quat, quat_apply, quat_inverse
-from poseydon.core.skeleton import SkeletonManifest, resolve
+from poseydon.core.skeleton import ManifestError, SkeletonManifest, resolve
 from poseydon.ingest.pipeline import available_rigs
 from poseydon.io.bvh import BVH
 
@@ -96,7 +96,7 @@ def process_species(
         with warnings_module.catch_warnings(record=True) as caught:   # e.g. `ground: mesh` falling back
             warnings_module.simplefilter("always")
             rig_params = chain.fit_rig(rest, resolve(manifest, rest.names), audit=report, evidence=evidence)
-    except ValueError as error:
+    except (ValueError, ManifestError) as error:   # e.g. a facing joint the rig cleanup removed
         return 0, [f"{manifest.name}: {error}"], 0
     warnings.extend(str(w.message) for w in caught)
     dropped.update(source.dropped)   # empty for `bvh_files`: `data=truebones` writes what it always did
@@ -356,6 +356,10 @@ def check_against(reference: Path, data: DictConfig, prepared: dict[str, dict], 
     frames = {}
     for clip, expected in expected_frames.items():
         rig, action = clip.split("-", 1)
+        if not (cache / rig / f"{action}.npz").is_file():
+            frames[clip] = {"stage": "not in this dataset's clip index", "unimate": expected,
+                            "explained_by_float32_end_noise": False}
+            continue
         with np.load(cache / rig / f"{action}.npz") as z:
             got, end = len(z["frames"]), float(z["key_range"][1])
         if got != expected:
@@ -376,7 +380,9 @@ def check_against(reference: Path, data: DictConfig, prepared: dict[str, dict], 
     explained = sum(f["explained_by_float32_end_noise"] for f in frames.values())
     print(f"export frames: {len(expected_frames) - len(frames)}/{len(expected_frames)} match, "
           f"{explained} of the {len(frames)} others explained (+1 frame, float32 end noise)")
-    print(f"training clips: {n_written}/1023, frames: {n_frames}/95491")
+    # UniMate's own training totals are published for Truebones only (1023 clips, 95491 frames).
+    of = ("/1023", "/95491") if reference.name == "truebones" else ("", "")
+    print(f"training clips: {n_written}{of[0]}, frames: {n_frames}{of[1]}")
     print(f"diameter: {len(prepared) - len(diameters)}/{len(names)} at 2.0")
 
 

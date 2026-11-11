@@ -1,4 +1,4 @@
-"""Read a dataset's FBX clips once with the FBX SDK and cache what later stages need.
+"""Read a dataset's FBX or GLB clips once and cache what later stages need (FBX: with the FBX SDK).
 
     docker compose run --rm -T --entrypoint python -e HOME=/tmp fbxsdk scripts/build_fbx_cache.py \
         [--data unimate|truebones] [--species Alligator Horse ...] [--clips Alligator-Big_Mouth ...] [--print] [--force]
@@ -10,6 +10,9 @@ matrix of EVERY node at every integer frame of the clip's key range (floor(start
 + 1e-3) .. ceil(stop - 1e-3), UniMate's ``action_frame_range``; which nodes are
 bones is decided later), the world bind, the key range, fps, up axis and a
 per-node skin weight summary. Everything after this runs natively, with no SDK.
+
+A ``.glb`` source is read natively (`poseydon.io.gltf`, any container): its key range is in frames at
+30 fps, and an index with an ``animation`` column says which of its animations make each clip.
 
 Resumable: a clip whose cache holds the source's size and mtime is skipped.
 
@@ -39,8 +42,7 @@ import numpy as np
 from omegaconf import OmegaConf
 
 from poseydon.build.corpus import cache_dir
-from poseydon.build.sources import fbx_index
-from poseydon.io.fbx import FBX
+from poseydon.build.sources import fbx_index, index_animations
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBES = ROOT / "data" / "_raw" / "UniML3D" / "truebones_annotations" / "scripts" / "probes"
@@ -96,7 +98,14 @@ def probe(script: str, *args: str) -> None:
         raise RuntimeError(f"{script} failed: {error.stderr.strip()[-500:]}") from error
 
 
-def read(path: Path) -> dict:
+def read(path: Path, animation: tuple[int, ...] = (0,)) -> dict:
+    """The cache entry of one clip: an FBX's first take, or the ``animation`` indices of a GLB."""
+    if path.suffix.lower() == ".glb":
+        from poseydon.io.gltf import GLB
+
+        return _read(GLB.read(path, animation=animation))
+    from poseydon.io.fbx import FBX   # needs the FBX SDK (the `fbxsdk` container)
+
     fbx = FBX.read(path)
     try:
         return _read(fbx)
@@ -104,7 +113,7 @@ def read(path: Path) -> dict:
         fbx.close()  # ~1,100 scenes in one process
 
 
-def _read(fbx: FBX) -> dict:
+def _read(fbx) -> dict:
     start, stop = fbx.key_range()
     frames = np.arange(math.floor(start + FRAME_RANGE_EPS), math.ceil(stop - FRAME_RANGE_EPS) + 1)
     skins = fbx.skins()
@@ -141,6 +150,7 @@ def main() -> int:
     rows = [(species, action, file) for species, action, file in fbx_index(ROOT / data.source.index)
             if (not args.species or species in args.species)
             and (not args.clips or f"{species}-{action}" in args.clips)]
+    animations = index_animations(ROOT / data.source.index)
     done = failed = skipped = 0
     for species, action, file in rows:
         source = raw / file
@@ -153,7 +163,7 @@ def main() -> int:
                     continue
         t0 = time.time()
         try:
-            d = read(repaired(source, cache_dir(ROOT / data.paths.root)))
+            d = read(repaired(source, cache_dir(ROOT / data.paths.root)), animations.get((species, action), (0,)))
         except Exception as error:  # one bad clip must not stop a long run
             failed += 1
             print(f"FAILED {species}-{action}: {error!r}", flush=True)

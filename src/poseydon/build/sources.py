@@ -159,6 +159,14 @@ def fbx_index(path: str | Path) -> list[tuple[str, str, str]]:
     return out
 
 
+def index_animations(path: str | Path) -> dict[tuple[str, str], tuple[int, ...]]:
+    """``(rig, action)`` -> the animation indices of its file that make the clip, for an index with an
+    ``animation`` column (a GLB holds several clips; `tools/write_objaverse_index.py`)."""
+    with open(path) as handle:
+        return {(row["rig"], row["action"]): tuple(int(x) for x in row["animation"].split())
+                for row in csv.DictReader(handle) if row.get("animation")}
+
+
 #: A rig's rest asset under `rig_cache`: its vendor FBX held in the rest pose
 #: (`tools/build_rest_fbx.py`), the asset FBX export writes onto, and its cached read.
 REST_FBX, REST_CACHE = "rest.fbx", "rest.npz"
@@ -265,7 +273,9 @@ class FbxCache(Source):
     ``index`` is a clip index (`fbx_index`), ``cache`` the directory holding
     ``<Rig>/<Action>.npz``. ``skip`` is a ``filtered_clips.txt``: ``Rig-Action``
     first on a line, ``#`` starts a comment. A clip shorter than ``min_frames``
-    or at another ``fps`` than the given one is refused.
+    or at another ``fps`` than the given one is refused. ``skin_meshes`` says whose skin
+    weights count: the ``largest`` mesh (UniMate on Truebones), or ``all`` skinned meshes
+    (UniMate on general assets: a rig built from one mesh per part skins each part to its own bone).
 
     Rig variants: a species' clips are grouped by their armature's joint-name
     set (`armature_of`); the group with the most clips (the first alphabetically
@@ -283,10 +293,14 @@ class FbxCache(Source):
     """
 
     def __init__(self, index: str, cache: str, skip: str | None = None,
-                 min_frames: int = 5, fps: float | None = 30, rest_asset: bool = False) -> None:
+                 min_frames: int = 5, fps: float | None = 30, rest_asset: bool = False,
+                 skin_meshes: str = "largest") -> None:
         super().__init__()
         self.cache, self.min_frames, self.fps = Path(cache), min_frames, fps
         self.rest_asset = rest_asset
+        if skin_meshes not in ("largest", "all"):
+            raise ValueError(f"skin_meshes must be `largest` or `all`, got {skin_meshes!r}")
+        self.skin_meshes = skin_meshes
         skipped = set()
         if skip is not None:
             for line in Path(skip).read_text().splitlines():
@@ -387,5 +401,6 @@ class FbxCache(Source):
         d = self._load(manifest.name, first, world=False)
         if not len(d["skin_mesh"]):
             return {}   # no skin mesh: every joint unskinned, as UniMate treats it (None is a BVH, no skin information)
-        row = int(np.argmax(d["skin_vertices"]))
-        return {n: float(d["skin_max"][row, k]) for n, k in zip(armature.names, armature.nodes)}
+        rows = slice(None) if self.skin_meshes == "all" else [int(np.argmax(d["skin_vertices"]))]
+        top = d["skin_max"][rows].max(axis=0)
+        return {n: float(top[k]) for n, k in zip(armature.names, armature.nodes)}

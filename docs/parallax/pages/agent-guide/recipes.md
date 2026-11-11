@@ -40,7 +40,9 @@ stages and reduce rules.
 3. For an FBX source (`fbx_cache`), add the rig's clips to the dataset's clip CSV, then
    run `scripts/build_fbx_cache.py --data <dataset> --species <Rig>` and
    `tools/build_rest_fbx.py --data <dataset> <Rig>` in the `fbxsdk` container. The first
-   defaults to `--data unimate`, so pass the dataset.
+   defaults to `--data unimate`, so pass the dataset. A `.glb` source goes through the same
+   cache script in any container (`configs/data/objaverse.yaml`); it has no rest asset or
+   writer yet, so FBX export and the verifier do not cover it.
 4. Run stage 1, then stage 2, for that rig:
    `docker compose run --rm test python scripts/process_dataset_truebones.py data=<dataset> --rigs <Rig>`,
    then the same with `scripts/build_features.py`. Put the override before `--rigs`:
