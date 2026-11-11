@@ -227,11 +227,17 @@ def armature_of(d) -> _Armature:
         trees.setdefault(r, []).append(k)
     ranked = sorted(trees, key=lambda r: (len(trees[r]), weight[trees[r]].sum()), reverse=True)
     main = ranked[0]
-    nodes = trees[main]          # indices ascending; check parents come first
+    # Depth first, children in file order: the order a BVH holds its joints in, so a clip written to
+    # one and read back keeps its joint order. An FBX's nodes are stored that way already; a GLB's are not.
+    kids: dict[int, list[int]] = {}
+    for k in trees[main]:
+        kids.setdefault(int(parents[k]), []).append(k)
+    nodes, stack = [], [main]
+    while stack:
+        k = stack.pop()
+        nodes.append(k)
+        stack.extend(reversed(kids.get(k, [])))
     position = {k: i for i, k in enumerate(nodes)}
-    if any(int(parents[k]) in position and position[int(parents[k])] > position[k] for k in nodes):
-        nodes = sorted(nodes, key=lambda k: len(chain(k)))
-        position = {k: i for i, k in enumerate(nodes)}
     return _Armature(
         nodes=tuple(nodes),
         names=tuple(str(names[k]) for k in nodes),

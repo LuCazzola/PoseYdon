@@ -699,7 +699,7 @@ class FaceAxis(PrepareStage):
         if self.on_degenerate not in ("error", "nearest"):
             raise ValueError(f"on_degenerate must be `error` or `nearest`, got `{self.on_degenerate}`")
         frame = 0
-        if self.on_degenerate == "nearest":
+        if self.on_degenerate == "nearest" and resolved.facing_indices:
             across = sum(positions[:, r] - positions[:, l] for r, l in resolved.facing_indices)
             across = across / np.maximum(np.linalg.norm(across, axis=-1, keepdims=True), 1e-8)
             valid = np.flatnonzero(np.hypot(across[:, 2], across[:, 0]) > FACING_EPS)   # |Y x across|

@@ -50,7 +50,14 @@ _DEFAULT_ROTATION_CHANNELS = tuple(f"{axis}rotation" for axis in DEFAULT_ROTATIO
 #: Marks the End Site `leaf_rotations` adds under a real leaf joint; `read` drops it.
 SYNTHETIC_END = "#synthetic"
 
-_END_SITE_RE = re.compile(r"End\s+Site\s*(?:#\s*name:\s*(\S+))?", re.IGNORECASE)
+def _number(value: float) -> str:
+    """Six decimals, or nine significant digits where that says more: a rig a few hundredths of a
+    unit across (Objaverse assets under a 0.01 scale) would lose its motion to six decimals."""
+    return f"{value:.6f}" if abs(value) >= 1.0 else f"{value:.9g}"
+
+
+# the name runs to the end of the line: Objaverse joints are named `Bip001 L Finger0Nub`
+_END_SITE_RE = re.compile(r"End\s+Site\s*(?:#\s*name:\s*(.+?))?\s*$", re.IGNORECASE)
 
 
 class BvhParseError(Exception):
@@ -408,7 +415,7 @@ class BVH:
                 else:
                     columns.append(angles[:, index, spelling.index(CHANNEL_AXIS[name])])
         for row in np.stack(columns, axis=1):
-            lines.append(" ".join(f"{value:.6f}" for value in row))
+            lines.append(" ".join(_number(value) for value in row))
 
         Path(path).write_text("\n".join(lines) + "\n")
 
@@ -482,7 +489,7 @@ def _write_joint(lines, bvh, children, joint, depth, order) -> None:
 
     lines.append(f"{pad}{{")
     ox, oy, oz = bvh.offsets[joint]
-    lines.append(f"{pad}\tOFFSET {ox:.6f} {oy:.6f} {oz:.6f}")
+    lines.append(f"{pad}\tOFFSET {_number(ox)} {_number(oy)} {_number(oz)}")
 
     if not is_end_site:
         layout = bvh._layout(joint, order)

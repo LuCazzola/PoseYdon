@@ -256,7 +256,8 @@ def _sanity_check(
         forward = quat_apply(quat_inverse(yaw), forward)
         return float(np.dot(forward / np.linalg.norm(forward), _TARGET_FORWARD))
 
-    posed_dot = facing_dot(anim.global_positions()[0], resolved.facing_indices)
+    faced = bool(resolved.facing_indices)   # `facing: null`: nothing below about facing or upright applies
+    posed_dot = facing_dot(anim.global_positions()[0], resolved.facing_indices) if faced else 1.0
     def rest_skeleton_positions(anim) -> np.ndarray:
         """``(J, 3)`` joint positions of the REST skeleton: OFFSETs, no rotations."""
         positions = np.zeros((anim.n_joints, 3))
@@ -281,29 +282,32 @@ def _sanity_check(
     # upside down, the feet sit clearly above the hips and shoulders. Read on
     # the posed rest frame: without `rest_relative` (`data=unimate`) the rest
     # rotations carry the shape and the offsets alone are not the rest pose.
-    pose = anim.global_positions()[0]
-    across = sum(pose[r] - pose[l] for r, l in resolved.facing_indices)
-    sideways = abs(across[1]) / np.linalg.norm(across)
-    extent = np.ptp(pose, axis=0).max()
-    body = pose[[j for pair in resolved.facing_indices for j in pair], 1].mean()
-    feet = pose[list(resolved.foot_indices), 1].mean() if resolved.foot_indices else body
-    if sideways > 0.5 or feet - body > 0.1 * extent:
-        warnings.append(
-            f"{manifest.name}: rest frame is not upright (right-left axis "
-            f"{sideways:.2f} vertical, feet {(feet - body) / extent:+.2f} of extent "
-            "above hips/shoulders); check `up_axis` and the facing pairs in the manifest"
-        )
-    # The rest skeleton faces +Z only where `face_rest_axis` turned it.
-    checks = [("frame-0 pose", posed_dot)]
-    if "face_rest_axis" in stages:
-        checks.append(("rest skeleton", facing_dot(rest_skeleton_positions(anim), resolved.facing_indices)))
-    print(f"{label} " + "   ".join(f"{what} forward . +Z = {value:.4f}" for what, value in checks))
-    for what, value in checks:
-        if value < 0.99:
+    if not faced:
+        print(f"{label} no facing pair: left as it stands")
+    else:
+        pose = anim.global_positions()[0]
+        across = sum(pose[r] - pose[l] for r, l in resolved.facing_indices)
+        sideways = abs(across[1]) / np.linalg.norm(across)
+        extent = np.ptp(pose, axis=0).max()
+        body = pose[[j for pair in resolved.facing_indices for j in pair], 1].mean()
+        feet = pose[list(resolved.foot_indices), 1].mean() if resolved.foot_indices else body
+        if sideways > 0.5 or feet - body > 0.1 * extent:
             warnings.append(
-                f"{manifest.name}: {what} is not aligned to +Z ({value:.4f}) in "
-                f"{subject.name}"
+                f"{manifest.name}: rest frame is not upright (right-left axis "
+                f"{sideways:.2f} vertical, feet {(feet - body) / extent:+.2f} of extent "
+                "above hips/shoulders); check `up_axis` and the facing pairs in the manifest"
             )
+        # The rest skeleton faces +Z only where `face_rest_axis` turned it.
+        checks = [("frame-0 pose", posed_dot)]
+        if "face_rest_axis" in stages:
+            checks.append(("rest skeleton", facing_dot(rest_skeleton_positions(anim), resolved.facing_indices)))
+        print(f"{label} " + "   ".join(f"{what} forward . +Z = {value:.4f}" for what, value in checks))
+        for what, value in checks:
+            if value < 0.99:
+                warnings.append(
+                    f"{manifest.name}: {what} is not aligned to +Z ({value:.4f}) in "
+                    f"{subject.name}"
+                )
 
     # Every joint but the root (which carries `FaceAxis`'s turn) reads as
     # identity at the rest frame. Only `rest_relative` makes it so: a chain

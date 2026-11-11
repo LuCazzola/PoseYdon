@@ -37,6 +37,9 @@ stages and reduce rules.
    copy a similar rig's manifest for the keys (facing pairs, `foot_joints`, `rest_pose`,
    `up_axis`, `promote_root`, `authority`, `artifacts`). UniMate manifests are generated
    by `tools/write_unimate_manifests.py`, not written by hand.
+   A rig with no left and right (a plant, a machine part) says `facing: null`: it is then
+   never turned to face an axis. An empty `facing:` mapping is still an error, so a forgotten
+   pair cannot pass for one.
 3. For an FBX source (`fbx_cache`), add the rig's clips to the dataset's clip CSV, then
    run `scripts/build_fbx_cache.py --data <dataset> --species <Rig>` and
    `tools/build_rest_fbx.py --data <dataset> <Rig>` in the `fbxsdk` container. The first
