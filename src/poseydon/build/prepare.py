@@ -101,6 +101,9 @@ class PrepareStage(ABC):
     #: ``True`` for a stage that decides from the rig's clips and skin
     #: (`RigEvidence`) and so is fitted by `fit_evidence`, not `fit`.
     uses_evidence: ClassVar[bool] = False
+    #: What a rig-scoped stage records per clip (`record`), frames first: what
+    #: `apply` takes out of that clip and only that clip can give back.
+    clip_keys: ClassVar[tuple[str, ...]] = ()
 
     def __init_subclass__(cls, **kwargs) -> None:
         super().__init_subclass__(**kwargs)
@@ -114,6 +117,10 @@ class PrepareStage(ABC):
     def fit_evidence(self, anim: Animation, resolved: Any, evidence: RigEvidence) -> dict[str, np.ndarray]:
         """`fit`, for a stage with ``uses_evidence``: ``anim`` is the rest pose."""
         return self.fit(anim, resolved)
+
+    def record(self, anim: Animation, params: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+        """The ``clip_keys`` of ``anim``, the clip `apply` is about to take."""
+        return {}
 
     @abstractmethod
     def apply(self, anim: Animation, params: dict[str, np.ndarray]) -> Animation: ...
@@ -215,12 +222,15 @@ class PrepareChain:
                     f"no fitted parameters for rig-scoped stage `{stage.name}`; "
                     "call fit_rig against this rig's rest pose first"
                 )
+            elif stage.clip_keys:
+                params[stage.name] = {**params[stage.name], **stage.record(current, params[stage.name])}
             before = current
             current = stage.apply(current, params[stage.name])
             if audit is not None:
-                audit.record_transform(
+                audit.record_transform(   # the per-clip record is per-frame data: `preproc.npz` holds it
                     stage=stage.name, direction="apply", scope=stage.scope,
-                    parameters=params[stage.name], before=before, after=current,
+                    parameters={k: v for k, v in params[stage.name].items() if k not in stage.clip_keys},
+                    before=before, after=current,
                 )
         return current, params
 
@@ -1118,6 +1128,12 @@ class BoneRelative(PrepareStage):
         return _reframe(anim, quat_inverse(params["frames"]))
 
 
+def merge_params(rig: dict[str, dict], clip: dict[str, dict]) -> dict[str, dict]:
+    """A clip's full parameter set: the rig's, with the clip's own on top stage by
+    stage (a rig-scoped stage keeps its rig parameters beside its ``clip_keys``)."""
+    return {name: {**rig.get(name, {}), **clip.get(name, {})} for name in {**rig, **clip}}
+
+
 @dataclass(frozen=True)
 class RigTransform:
     """Everything the chain fitted for one rig, plus its per-clip parameters.
@@ -1154,7 +1170,7 @@ class RigTransform:
             raise KeyError(
                 f"no recorded parameters for clip `{clip}`; known clips: {known}"
             )
-        return {**self.rig_params, **self.clip_params[clip]}
+        return merge_params(self.rig_params, self.clip_params[clip])
 
     def save(self, path) -> None:
         arrays: dict[str, np.ndarray] = {}

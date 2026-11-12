@@ -262,8 +262,7 @@ def test_round_trip(clip: Path, tmp_path, request):
 
     # Preparation leg: undo the stages one at a time with the recorded
     # parameters, and check that re-applying each reproduces its input.
-    params = {name: dict(value) for name, value in record.params.items()}
-    params.update(record.clip_params[action])
+    params = record.params_for(action)
     unprepared = expanded
     for stage in reversed(record.chain.stages):
         undone = stage.invert(unprepared, params[stage.name])

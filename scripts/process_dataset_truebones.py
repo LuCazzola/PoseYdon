@@ -160,7 +160,7 @@ def process_species(
                     if isinstance(result, str):
                         reason = result
                     else:
-                        kept += [(piece, w, params) for piece, w in result]
+                        kept += [(piece, w, params, window) for piece, w in result]
         except Exception as error:  # noqa: BLE001 - collect, don't abort the corpus
             warnings.append(
                 f"{manifest.name}/{action}: {type(error).__name__}: {error}"
@@ -169,7 +169,7 @@ def process_species(
         if not kept:
             dropped[clip_id] = report.dropped[clip_id] = reason
             continue
-        for i, (piece, window, params) in enumerate(kept):
+        for i, (piece, window, params, base) in enumerate(kept):
             name = f"{action}_w{i:03d}" if windowed else action
             BVH.from_animation(piece, leaf_rotations=True).write(clips_dir / f"{name}.bvh")
             clip_params[name] = {
@@ -178,6 +178,12 @@ def process_species(
             }
             # Source-frame `range(start, stop, step)` this clip came from.
             clip_params[name]["frames"] = {"window": np.array(window)}
+            # A rig-scoped stage's per-clip record covers the frames `chain.apply`
+            # saw (`base`); a later clip op may have kept only some of them.
+            rows = (np.arange(*window) - base[0]) // base[2]
+            for stage in chain.stages:
+                if stage.scope != CLIP and stage.clip_keys:
+                    clip_params[name][stage.name] = {key: params[stage.name][key][rows] for key in stage.clip_keys}
             if tuple(window) != (0, clip.anim.n_frames, 1):
                 cropped.add(name)
             n_written += 1

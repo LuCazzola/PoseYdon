@@ -93,11 +93,12 @@ def enforce_rigid(pose: SourcePose, params: dict) -> SourcePose:
 
 
 def prune_unskinned(pose: SourcePose, params: dict) -> SourcePose:
-    """A joint removed as unskinned and not moving comes back at its bind: its rest rotation relative to
-    its parent. A removed root (``kind`` ``root``) is held at the asset's transform instead. A removed
-    joint with only removed joints above it has no driven parent to hang on: it rides the kept root, at
-    its rest rotation and its rest offset from that root, whatever it did in the source.
-    ``params``: ``removed``, ``kind``."""
+    """A joint removed as unskinned and not moving: one with no kept joint below it keeps the rotation it
+    has in the source relative to its parent, recorded per clip; one above a kept joint comes back at
+    its bind, its rest rotation relative to its parent. A removed root (``kind`` ``root``) is held at the
+    asset's transform instead. A removed joint with only removed joints above it has no driven parent to
+    hang on: it rides the kept root, at its rest offset from that root, and turns on the removed roots'
+    rest rotation, not the asset's. ``params``: ``removed``, ``kind``."""
     kind = dict(zip(params["removed"], params["kind"]))
     out = _hold(pose, [n for n, k in kind.items() if k == "root"])
     def all_removed_above(j: int) -> bool:
@@ -105,15 +106,24 @@ def prune_unskinned(pose: SourcePose, params: dict) -> SourcePose:
         return p < 0 or (pose.names[p] in kind and all_removed_above(p))
 
     above = [all_removed_above(j) for j in range(len(pose.names))]
+    kept_below = [False] * len(pose.names)
+    for j, name in enumerate(pose.names):
+        a = int(pose.parents[j]) if name not in kind else -1
+        while a >= 0:
+            kept_below[a], a = True, int(pose.parents[a])
     kept = [j for j, name in enumerate(pose.names) if name not in kind and above[j] and int(pose.parents[j]) >= 0]
+    riding = {j: _rot(pose.rest[j]) for j, name in enumerate(pose.names) if kind.get(name) == "root"}
     for j, name in enumerate(pose.names):
         if kind.get(name, "root") != "root":
             p = int(pose.parents[j])
+            local = _rest_bind(pose, j, p)
+            if p >= 0 and not kept_below[j]:
+                local = np.swapaxes(_rot(pose.world[:, p]), -1, -2) @ _rot(pose.world[:, j])
             if above[j] and len(kept) == 1:
-                _turn(out, j, _rot(pose.rest[j]))
                 out.world[:, j, :3, 3] = pose.world[:, kept[0], :3, 3] + pose.rest[j, :3, 3] - pose.rest[kept[0], :3, 3]
-            else:
-                _turn(out, j, (_rot(out.world[:, p]) if p >= 0 else np.eye(3)) @ _rest_bind(pose, j, p))
+            if above[j] and p >= 0:
+                riding[j] = riding[p] @ local
+            _turn(out, j, riding[j] if j in riding else (_rot(out.world[:, p]) if p >= 0 else np.eye(3)) @ local)
     return out
 
 
