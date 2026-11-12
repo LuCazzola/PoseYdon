@@ -417,10 +417,13 @@ def main() -> None:
     prepared: dict[str, dict] = {}
     all_warnings: list[str] = []
     for rig_name in rig_names:
-        manifest = SkeletonManifest.load(Path(data.paths.rigs) / rig_name / "manifest.yaml")
-        print(f"{manifest.name}:")
-        n_written, warnings, n_frames = process_species(manifest, data, dropped, prepared)
-        print(f"  wrote {n_written} clips -> {Path(data.paths.root) / 'clips' / manifest.name}")
+        print(f"{rig_name}:")
+        try:
+            manifest = SkeletonManifest.load(Path(data.paths.rigs) / rig_name / "manifest.yaml")
+            n_written, warnings, n_frames = process_species(manifest, data, dropped, prepared)
+        except Exception as error:  # noqa: BLE001 - one rig must not abort the corpus; its earlier files stay
+            n_written, warnings, n_frames = 0, [f"{rig_name}: {type(error).__name__}: {error}"], 0
+        print(f"  wrote {n_written} clips -> {Path(data.paths.root) / 'clips' / rig_name}")
         total_written += n_written
         total_frames += n_frames
         all_warnings.extend(warnings)

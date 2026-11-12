@@ -33,7 +33,8 @@ A rig-scoped stage can also record something per clip (`clip_keys`, written by i
 
 - **Stage 1** (`scripts/process_dataset_truebones.py`) reads raw clips through the
   dataset's `source:`, runs the `prepare:` chain and writes the prepared BVH and
-  `preproc.npz`.
+  `preproc.npz`. A rig or clip that raises is named in the closing warnings and the
+  run goes on (a broken rig keeps whatever an earlier run wrote for it).
 - **Stage 2** (`scripts/build_features.py`, passes in `src/poseydon/build/pipeline.py`)
   writes `skeleton.npz`, `stats.npz`, each clip's `.npz` and the index.
 

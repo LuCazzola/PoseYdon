@@ -28,9 +28,10 @@ bones rigid. What it loses by design is not asserted: per-joint translation
 (`EnforceRigid`, one rigid geometry per rig), the locator chain above a
 promoted root and its dead subtree (constant pose), and the root's own
 rotation where the reduction folded a joint into it (End Sites, the only
-joints it drops, carry none). Joints `prune_unskinned` removed come back at
-their bind pose with no motion: their world rotation is not asserted and their
-position only to the bound `_pruned_tolerance` states. The features leg
+joints it drops, carry none). Joints `prune_unskinned` removed come back from
+the clip's record where they have no kept joint below them, else at their bind:
+their world rotation is not asserted and their position only to the bound
+`_pruned_tolerance` states. The features leg
 checks both rotation layouts; only `rot6d_joint` brings every joint's own
 rotation back (`rot6d_bone` has no slot for a leaf's).
 """
@@ -38,6 +39,8 @@ rotation back (`rot6d_bone` has no slot for a leaf's).
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -365,6 +368,28 @@ def test_round_trip(clip: Path, tmp_path, request):
     # The documented loss, asserted rather than assumed: bones are rigid.
     moving = np.ptp(back.translations[:, 1:], axis=0).max()
     assert moving <= POS_TOL * extent, "export leg: a non-root joint translates"
+
+
+def test_stage1_survives_a_broken_rig(request, tmp_path):
+    """Stage 1 over two rigs, one of them unreadable (`Ghost`, a manifest with no
+    source): the other is still written, and the broken one is named in the warnings."""
+    dataset = request.config.getoption("--dataset")
+    rigs = Path("data") / dataset / "rigs"
+    rig = sorted(p.name for p in rigs.iterdir() if p.is_dir())[0]
+    text = (rigs / rig / "manifest.yaml").read_text()
+    for name, manifest in ((rig, text), ("Ghost", text.replace(f"skeleton: {rig}", "skeleton: Ghost"))):
+        (tmp_path / "rigs" / name).mkdir(parents=True)
+        (tmp_path / "rigs" / name / "manifest.yaml").write_text(manifest)
+    if (rigs.parent / "cache").is_dir():   # rest assets are found under `paths.root`
+        (tmp_path / "cache").symlink_to((rigs.parent / "cache").resolve())
+    run = subprocess.run(
+        [sys.executable, "scripts/process_dataset_truebones.py", f"data={dataset}", f"data.paths.root={tmp_path}",
+         f"data.paths.rigs={tmp_path}/rigs", f"data.paths.index={tmp_path}/index.jsonl", "--rigs", "Ghost", rig],
+        capture_output=True, text=True,
+    )
+    assert run.returncode == 0, run.stderr[-2000:]
+    assert any((tmp_path / "clips" / rig).glob("*.bvh")), run.stdout[-2000:]
+    assert "- Ghost: " in run.stdout, run.stdout[-2000:]
 
 
 def test_up_axis(request):
