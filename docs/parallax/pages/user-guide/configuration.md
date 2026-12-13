@@ -41,7 +41,7 @@ reason: a misspelled name that quietly matched nothing would train the very clip
 written to exclude.
 
 `filter.blacklist.files` lists skip-list files instead (one `Rig` or `Rig-Action` first on
-each line, as UniMate's `filtered_clips.txt` and `filtered_objects.txt`). A line of such a
+each line, as UniMate's filtered-clips and filtered-objects lists, which ship with its export). A line of such a
 file that matches nothing is passed over, because the list was written for another build of
 the corpus; a file that matches nothing at all is still an error. `configs/data/objaverse.yaml`
 uses it: every asset is built, and UniMate's two lists keep their clips and rigs out of
