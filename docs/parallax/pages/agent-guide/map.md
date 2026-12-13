@@ -39,5 +39,5 @@ library package has an API page under **API** in the nav.
 | Configs | `configs` | YAML for the schemas in `poseydon.config`: groups `data`, `features`, `model`, `process`, `trainer`, swapped whole by `--<group> <name>`, plus `train.yaml`, `sample.yaml`, `build.yaml`; `verify/` is plain YAML read by the verifier |
 | Data | `data` | per dataset: `rigs/<Rig>/manifest.yaml` and `clips/<Rig>/<action>.yaml` labels (tracked for `truebones` only; `truebones_bone`, `unimate` and `objaverse` are ignored whole); prepared clips, caches and raw vendor files (ignored) |
 | Tests | `tests` | `test_roundtrip.py`, `test_verify.py`, `test_gltf.py` (the GLB reader on a file built in the test; needs no SDK) (the docs are checked by `docs/parallax/tools/check_docs.py`) |
-| Environment | `pyproject.toml`, `uv.lock` | dependencies (opt-in groups `fbx`, `text`); `third_party/` (ignored) holds Blender and the SDK wheel |
+| Environment | `pyproject.toml`, `uv.lock` | dependencies (opt-in groups `fbx`, `text`) and the ruff rules; `third_party/` (ignored) holds Blender and the SDK wheel |
 | Docs | `docs/parallax` | this site; `tools/` holds the docs check, preview and ticket scripts |

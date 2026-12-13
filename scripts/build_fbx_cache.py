@@ -164,7 +164,7 @@ def main() -> int:
         t0 = time.time()
         try:
             d = read(repaired(source, cache_dir(ROOT / data.paths.root)), animations.get((species, action), (0,)))
-        except Exception as error:  # one bad clip must not stop a long run
+        except Exception as error:  # noqa: BLE001 - one bad clip must not stop a long run
             failed += 1
             print(f"FAILED {species}-{action}: {error!r}", flush=True)
             continue

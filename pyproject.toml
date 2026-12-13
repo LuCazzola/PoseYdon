@@ -60,4 +60,26 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-src = ["src", "tests"]
+src = ["src", "."]
+extend-exclude = ["third_party", "data", "runs", "docs/parallax/tools"]
+
+# Rules that flag likely bugs, not style: the code is dense on purpose
+# (`a; b`, `if x: y`, short maths names), and `uv run ruff check` must stay green.
+[tool.ruff.lint]
+select = ["F", "E4", "E7", "E9", "W", "B", "BLE", "UP", "C4", "PIE", "SIM", "PERF", "RUF", "PLE", "PLW"]
+# Codes the source still names in `# noqa` with a reason; RUF100 keeps them.
+external = ["PLC0415", "TRY004", "E731"]
+ignore = [
+    "E701", "E702", "E731", "E741",  # one-liners and maths names are house style
+    "B905",                          # zip() lengths are asserted where they matter
+    "RUF001", "RUF002", "RUF003",    # unicode maths symbols in text
+    "E401",                          # `import a, b` is house style too
+    "PLW2901",                       # rebinding the loop variable is idiomatic here
+    "C408", "C416", "PERF401", "RUF005", "RUF007", "RUF022", "RUF036",  # taste
+]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["poseydon.build.prepare.RigEvidence"]
+
+[tool.ruff.lint.per-file-ignores]
+"tools/tpose_author.py" = ["B023"]  # closures are called in the iteration that made them

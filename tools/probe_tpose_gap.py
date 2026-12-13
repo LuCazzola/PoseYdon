@@ -7,7 +7,7 @@ from poseydon.io.bvh import BVH
 
 RAW = Path("data/truebones/source")
 
-for rig, tpose in [("Crab", "__TPOSE.bvh"), ("Ant", None), ("Deer", None), ("Jaguar", None)]:
+for rig, _tpose in [("Crab", "__TPOSE.bvh"), ("Ant", None), ("Deer", None), ("Jaguar", None)]:
     d = RAW / rig
     if not d.is_dir():
         print(f"{rig}: no source dir"); continue

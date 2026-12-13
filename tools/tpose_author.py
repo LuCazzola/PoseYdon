@@ -125,7 +125,7 @@ STATUS (2026-10-19): saved for all 15: Anaconda, Ant, Bird, Camel, Crab, Cricket
     last ones used; rigs saved early were posed with earlier versions of these ops, so a rerun may differ slightly
     from the saved BVH, which is the reference.
 """
-import argparse, json, os, re, sys, shutil
+import argparse, json, re, shutil
 from pathlib import Path
 import numpy as np
 import yaml
@@ -398,7 +398,7 @@ class Skin:
         from poseydon.core.skeleton import SkeletonManifest
         from poseydon.io.fbx import FBX, _matrix
         # The vendor skin in its own bind: the FBX of the rest pose's clip, else the rig's first.
-        rows = [r for r in csv.DictReader(open("data/truebones/fbx_clips.csv")) if r["rig"] == rig]
+        rows = [r for r in csv.DictReader(Path("data/truebones/fbx_clips.csv").read_text().splitlines()) if r["rig"] == rig]
         rest = SkeletonManifest.load(f"data/truebones/rigs/{rig}/manifest.yaml").rest_pose
         row = next((r for r in rows if r["bvh"] == rest), rows[0])
         self.scene = FBX.read(asset or Path("data/_raw/truebones/source") / row["file"])
@@ -742,7 +742,6 @@ def pose(rig, cfg):
     elif base == "bind": W = d["Wbind"].copy()
     else: W = d["W"].copy()
     if cfg.get("root_from_rule"): W[0] = d["W"][0]
-    kids_ = children(parents)
     for name in cfg.get("local_from_rule") or []:   # a joint given its rule-base turn on its parent; below keeps its world turn
         j = names.index(name); W[j] = W[parents[j]] @ d["W"][parents[j]].T @ d["W"][j]
     twin = {}
@@ -756,7 +755,7 @@ def pose(rig, cfg):
     def skin_():
         P_ = place(); return P_, (d["inf_w"][..., None] * (np.einsum("vkab,vkb->vka", W[d["inf_j"]], d["inf_u"]) + P_[d["inf_j"]])).sum(1)
     dom_ = d["inf_j"][np.arange(len(d["inf_j"])), d["inf_w"].argmax(1)]
-    centre = set(int(c) for c in d["centre"])
+    centre = {int(c) for c in d["centre"]}
     def say(s): print(f"  {rig}: {s}", flush=True)
     if cfg.get("clip_local"):
         cl = cfg["clip_local"]; Wc = clip_frames(rig, cl["clip"], d)[0][cl.get("frame", 0)]

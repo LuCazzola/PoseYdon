@@ -383,7 +383,7 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
     run = subprocess.run(
         [sys.executable, "scripts/process_dataset_truebones.py", "--data", dataset, f"--data.paths.root={tmp_path}",
          f"--data.paths.rigs={tmp_path}/rigs", f"--data.paths.index={tmp_path}/index.jsonl", "--rigs", "Ghost", rig],
-        capture_output=True, text=True,
+        capture_output=True, text=True, check=False,
     )
     assert run.returncode == 0, run.stderr[-2000:]
     assert any((tmp_path / "clips" / rig).glob("*.bvh")), run.stdout[-2000:]

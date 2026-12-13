@@ -56,6 +56,7 @@ Linux x86-64 and [uv](https://docs.astral.sh/uv/) are the only host requirements
 ```bash
 uv run poseydon list
 uv run pytest -q
+uv run ruff check
 scripts/fetch_unimate_annotations.sh   # UniMate's clip annotations into data/_raw/UniML3D/
 ```
 

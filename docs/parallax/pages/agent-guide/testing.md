@@ -4,6 +4,17 @@ The library, tests and scripts run through `uv run`, which syncs `.venv` from `u
 first (Linux x86-64, Python 3.11). The docs site and the ticket scripts are the two
 exceptions: they need nothing from `poseydon` and run with plain `python3`.
 
+## Lint
+
+```bash
+uv run ruff check
+```
+
+The rules (`[tool.ruff.lint]` in `pyproject.toml`) flag likely bugs, not style: unused
+or undefined names, closures over a loop variable, blind `except`. The code's dense
+one-liners are house style and stay allowed. Keep it green; a deliberate exception takes
+a `# noqa: <code> - <reason>`.
+
 ## Test suite
 
 ```bash

@@ -8,9 +8,9 @@ the verifier red on the check that owns it. Needs the FBX SDK (`uv sync --group 
 import ast
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 import pytest

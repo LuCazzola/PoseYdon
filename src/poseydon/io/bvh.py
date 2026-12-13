@@ -316,7 +316,7 @@ class BVH:
         """
         if leaf_rotations:
             n = animation.n_joints
-            leaves = [j for j in range(1, n) if j not in set(int(p) for p in animation.parents)]
+            leaves = [j for j in range(1, n) if j not in {int(p) for p in animation.parents}]
             if channels is None:
                 channels = cls.from_animation(animation).channels
             channels = [tuple(spec) for spec in channels]

@@ -190,7 +190,7 @@ class LowActivity(ClipOp):
         topk = 0.0
         if pos.shape[1] > 1:
             spread = np.linalg.norm((pos[:, 1:] - pos[:, :1]).std(axis=0), axis=-1)
-            k = min(max(self.k_min, int(round(self.ratio * len(spread)))), len(spread))
+            k = min(max(self.k_min, round(self.ratio * len(spread))), len(spread))
             topk = float(np.partition(spread, -k)[-k:].mean())
         if topk < self.threshold and root < self.threshold and clip_id not in self.keep:
             return f"topk={topk:.4f}, root={root:.4f} < {self.threshold}"
