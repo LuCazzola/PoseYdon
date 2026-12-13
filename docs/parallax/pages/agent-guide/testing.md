@@ -42,7 +42,10 @@ scripts/verify_motion.sh file FILE.bvh --reference SOURCE.bvh        # or --rig 
 ```
 
 It runs on the host and calls docker compose for each step. The run directory goes to
-`tmp/verify` by default. Its knobs and smoke set are in `configs/verify/verify.yaml`.
+`tmp/verify` by default (`--out DIR` moves it). Its knobs and smoke set are in `configs/verify/verify.yaml`.
+A rig takes about 4 minutes; the first run on a rig also measures its vendor clips for C5's limits
+(about 20 s a clip), cached under `tmp/verify/limits/`. A run reads the prepared corpus from disk: it does
+not re-run stage 1 or 2, so rebuild the rig first when the change is there.
 See [Verification](../user-guide/verification.md). Agents follow the `verify-motion` skill
 (`.claude/skills/verify-motion/SKILL.md`): baseline first, read the sheets, quote the report.
 

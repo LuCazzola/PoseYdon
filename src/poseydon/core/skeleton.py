@@ -156,6 +156,11 @@ def _build(data: dict, path: Path) -> SkeletonManifest:
         )
 
     facing_raw = _require(data, "facing", path)
+    # `facing: null` says the rig has no left and right (a plant, a machine part): it is never turned
+    # to face an axis. Said outright, so that a forgotten pair is still an error.
+    no_facing = facing_raw is None
+    if no_facing:
+        facing_raw = {}
     if not isinstance(facing_raw, dict):
         raise ManifestError(f"{path}: `facing` must be a mapping of named pairs")
 
@@ -170,8 +175,8 @@ def _build(data: dict, path: Path) -> SkeletonManifest:
             if side not in pair:
                 raise ManifestError(f"{path}: facing.{pair_name} is missing `{side}`")
         pairs.append(FacingPair(right=str(pair["right"]), left=str(pair["left"])))
-    if not pairs:
-        raise ManifestError(f"{path}: `facing` declares no pairs")
+    if not pairs and not no_facing:
+        raise ManifestError(f"{path}: `facing` declares no pairs (write `facing: null` for a rig with no left and right)")
 
     contact_raw = data.get("contact")
     contact = None

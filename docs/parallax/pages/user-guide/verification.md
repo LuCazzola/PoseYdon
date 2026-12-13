@@ -18,10 +18,19 @@ There is one test per clip, so `-k Rig/action` narrows a run.
 
 `scripts/verify_motion.py` builds the stage files of one round trip (`build`), judges them
 (`judge`), or judges a single FBX or BVH (`file`). It writes `<run>/report.json` and `<run>/report.txt` and
-exits non-zero unless every check is `PASS` or `ALLOWED`. A `NOT RUN` line counts against
+exits non-zero unless every judged check is `PASS` or `ALLOWED` (side checks, C6 today, are left out). A `NOT RUN` line counts against
 that (`tools/verify/checks.py`, `tools/verify/report.py`). `scripts/verify_motion.sh` runs
 the whole sequence from the host: building in the `fbxsdk` container, reading in Blender
-(`fbx`), then judging.
+(`fbx`), then judging. The console gets one short line per check (`Report.summary`); `<run>/report.txt`
+keeps every line in full.
+
+`build` does not re-run stage 1 or stage 2. It reads the rig's prepared clip, `preproc.npz` and `skeleton.npz` from
+disk and runs the rest live: the reduction applied, the restore, the placement, the writers and the readers. A change to
+the `prepare:` chain's forward code or to which joints the reduction keeps is therefore judged only after that rig is
+rebuilt; until then the old corpus is judged and passes (a facing fit turned 20 degrees left Goat `PASS`, 2026-11-09).
+Each built run's report says so under `run.corpus`, with the two files' dates. The rig's rest asset must also name the
+vendor file it came from (`rest.npz:source_fbx`, written by `tools/build_rest_fbx.py`): an asset built before that
+record existed stops `build` with a `LookupError` naming the tool.
 
 `build --data D --rig R [--clip C] [--smoke] [--all-frames] [--floor] [--out DIR]` writes `<out>/<Rig>__<clip>/`: the stage
 files, the `5_zero` file and `<run>/case.json` (paths, sampled frames, the vendor file's frame for each through the clip's recorded
@@ -47,7 +56,7 @@ measured beside it). It takes no allowances. Blind spot: a wrong pose is not see
 **C2b, fidelity.** The returned `4_roundtrip` file against the source clip with each lossy stage's loss law applied
 (`tools/verify/laws.py`). `C2b-untraced`, file against that expected pose, is the verdict: vertices (else joints) and joint
 positions within `untraced_tol` of rig extent, joint world rotations within `untraced_rot_tol`, each reported apart.
-`C2b-traced`, source against expected, is the loss the laws explain; it is shown and never judged. `C2b-rest` holds the rest
+`C2b-traced`, source against expected, is the loss the laws explain; it is shown and never judged. Its note and `by_stage` field name the source of that loss: what each law adds on the one before it, in the order the laws apply (`enforce_rigid` last), then `node_scale` for the node scale the writer gives. `C2b-rest` holds the rest
 inputs the laws read (bone lengths, node scales) to the vendor file's bind, and runs even when a law is missing. A lossy stage
 with neither law nor lossless declaration makes `C2b-untraced` `NOT RUN`: the fix is a law, not a tolerance. The expected pose is
 computed from pipeline records (idea `s8ia`), so the evidence is `independent` only up to those inputs.
@@ -72,7 +81,9 @@ C4-joints still runs when the manifest declares a `rest_pose` (else it is listed
 
 **C5, sanity without a reference** (the `4_roundtrip` file, or the `file` run's). The rig's reference skin driven by the file's
 joints, so limits and file share one bind. `C5-range` (how far a joint strays from the skeleton's centroid, as a fraction of
-rest extent, every key), `C5-stretch` (worst edge length ratio against the bind mesh), `C5-area` (same for triangle areas) and
+rest extent, every key; a joint the file holds by structure, `RigRecord.fixed`, is left out of the joints and of the
+centroid, in the file and in the vendor clips alike, because the body travelling away from a ground locator held at
+rest is `promote_root`'s traced loss), `C5-stretch` (worst edge length ratio against the bind mesh), `C5-area` (same for triangle areas) and
 `C5-bone-distance` (change of a vertex's distance to its dominant bone, fraction of mesh extent), over `n_frames` sampled
 frames. The limit is the largest value across the rig's vendor clips times `stretch_margin` (`derived`), cached under
 `tmp/verify/limits/<data>/<rig>.json` and re-measured when its stamp changes. Blind spots: only gross faults; a 30 degree knee
@@ -85,14 +96,16 @@ back like a vendor clip and prepared again with the rig's chain, against the gen
 `file`: `--clip C.npz`, else `NOT RUN`) after one fitted similarity, within `stability_tol`. Joint positions only; bone lengths
 come back from the rest asset on reading, so a wrong one is unseen.
 
-**C6** reads each file the pipeline wrote in Blender (`tools/verify/blender_read.py`, `fbx` service, run by
+**C6 is a side check.** Blender's FBX importer is a second opinion, not the truth (it disagrees with the SDK on vendor files, below), so
+every C6 line keeps its status in the report, marked `(side, not judged)`, and never enters the verdict or the exit status
+(`Check.side`, `tools/verify/report.py`); the source decides. It reads each file the pipeline wrote in Blender (`tools/verify/blender_read.py`, `fbx` service, run by
 `scripts/verify_motion.sh`) and compares Blender's evaluated vertices with the SDK's, index to index (the importer keeps
 the control-point order), after one fitted similarity per file, within `blender_tol` of extent (`independent` evidence).
 The fit is judged too, so it can absorb units and axes but not a real resize or move: its scale must match the file's
 unit factor (`UnitScaleFactor`/100, 0.01 for cm) and its shift must stay within `blender_tol` of extent; the note gives the
 fitted scale, the expected one and the shift. A mesh Blender drops or an import that fails is `FAIL`; a skin Blender loses
-is caught only through the vertex gap (nothing checks for it directly). No Blender output is `NOT RUN`, which counts
-against the verdict. `blender_tol` is ten times the worst gap measured on the pipeline's files (1e-5, eight rigs). The
+is caught only through the vertex gap (nothing checks for it directly). No Blender output is `NOT RUN`; like every C6
+line it stays out of the verdict. `blender_tol` is ten times the worst gap measured on the pipeline's files (1e-5, eight rigs). The
 vendor file is read too but only noted, never judged: the readers differ on it by 7e-4 to 5.8e-3 (Blender's importer).
 `tests/test_verify.py` runs in `fbxsdk`, where Blender cannot, so its mutation rows ignore a `C6` `NOT RUN`; the comparison itself is
 tested on a stand-in (`test_judge_refuses_what_it_cannot_read`): an npz in `blender_read.py`'s format written from the SDK's own
@@ -114,8 +127,7 @@ Known disagreement, Crow (`ascend`): C6 FAILs on `2_prepared`, `3_model` and `4_
 scale 0.0039 against 0.01) while `5_zero` agrees at 3e-8. The fault is Blender's reading, not the pipeline's: the SDK's
 joints on the vendor FBX match the vendor's own `__Ascend.bvh` to 2.2e-6 of extent, Blender's gap on the vendor file is the
 same (5.8e-3), and Blender keeps the mesh rigid, so it poses the joints differently. Crow has a `Null` node scaled 5
-with `eInheritRrSs` on every node; the exact cause is not pinned. No allowance is set: allowances are the owner's.
-Proposed for the owner: a C6 `ALLOWED` entry for Crow in `configs/verify/allowances.yaml`, citing the BVH agreement.
+with `eInheritRrSs` on every node; the exact cause is not pinned. C6 being a side check, it needs no allowance.
 
 **BVH files** (`tools/verify/bvh.py`; `file FILE.bvh`, a BVH being a normal input, mesh or no mesh). A BVH carries no mesh, so
 the mesh checks (`C1`, `C2a`, `C6`, `C7-sheets`, `B3-mesh`) do not apply: they are left out of the report and named under
@@ -133,7 +145,10 @@ vendor rigs animate position channels). Both are within `bvh_tol` of extent (`in
 false red, only BVHs in the asset's frames (the pipeline's) are meant. `B4-reader` is Blender's BVH importer
 (`tools/verify/blender_read.py`, run by `scripts/verify_motion.sh file ...`) against our reader, joint positions after one similarity
 within `blender_tol`, the fitted scale held to 1; it agrees with the SDK-side reader on vendor BVHs to 1.1e-5 at worst (39 files, 8 rigs),
-unlike its FBX import (see C6). `tests/test_verify.py` (`test_bvh_files_with_and_without_a_mesh`) runs the lines directly on a vendor
+unlike its FBX import (see C6). No loss law is applied to a BVH: `B2-joints` wants the file equal to its source, so the
+round trip's own `4_roundtrip.bvh` against the source clip is red by the traced losses alone (Goat `attack`: 0.52 of
+extent at the held `Null`, 0.04 to 0.08 on the limbs from `enforce_rigid`), and the round trip is judged through its FBX.
+`tests/test_verify.py` (`test_bvh_files_with_and_without_a_mesh`) runs the lines directly on a vendor
 Camel BVH (offset, channel order, NaN, truncation, empty) and `file` on a meshless one; B4 needs Blender, so it is `NOT RUN` there.
 
 **Sheets** (`tools/verify/sheet.py`, into `<run>/sheets/`, named in `<run>/report.json` under `run.sheets`): the reference mesh

@@ -16,7 +16,7 @@ from pathlib import Path
 from omegaconf import DictConfig, OmegaConf
 
 from poseydon.augment.base import AUGMENTATIONS
-from poseydon.build.index import CorpusIndex
+from poseydon.build.index import CorpusIndex, clip_id
 from poseydon.core.registry import import_custom
 from poseydon.data.dataset import MotionDataset
 from poseydon.data.window import WINDOWS
@@ -31,6 +31,36 @@ def build_losses(config: DictConfig) -> list[tuple[str, float, LossTerm]]:
     return [(name, float(weight), LOSSES.get(name)()) for name, weight in config.items()]
 
 
+def blacklist_files(paths, index: CorpusIndex) -> tuple[list[str], list[str]]:
+    """``(skeletons, clip ids)`` named by skip-list files and present in ``index``.
+
+    A file names one rig (``Rig``) or one clip (``Rig-Action``) first on each line; ``#`` starts a
+    comment. Unlike an entry written in the config, a line that matches nothing is passed over: such a
+    list is written for another build of the corpus (UniMate's ``filtered_clips.txt``), and names
+    clips this one may have dropped already. A file that matches nothing at all still raises.
+    """
+    rigs = {r.skeleton for r in index.records}
+    ids = {r.clip_id for r in index.records}
+    skeletons, clips = [], []
+    for path in paths:
+        found = 0
+        for line in Path(path).read_text().splitlines():
+            name = line.split("#")[0].split()
+            if not name:
+                continue
+            rig, dash, action = name[0].partition("-")
+            if not dash and rig in rigs:
+                skeletons.append(rig)
+            elif dash and rig in rigs and clip_id(rig, action) in ids:
+                clips.append(clip_id(rig, action))
+            else:
+                continue
+            found += 1
+        if not found:
+            raise ValueError(f"blacklist file {path} matches no rig or clip in the index")
+    return skeletons, clips
+
+
 def build_dataset(config: DictConfig, split: str | None = None) -> MotionDataset:
     import_custom(config.get("custom_imports"))
     import_custom(config.data.get("custom_imports"))
@@ -42,7 +72,9 @@ def build_dataset(config: DictConfig, split: str | None = None) -> MotionDataset
     # empty, and `without` on two empty sets is a full copy of the index for
     # nothing.
     block = OmegaConf.select(config, "data.filter.blacklist") or {}
-    skeletons, clips = block.get("skeletons") or (), block.get("clips") or ()
+    skeletons, clips = list(block.get("skeletons") or ()), list(block.get("clips") or ())
+    listed = blacklist_files(block.get("files") or (), index)
+    skeletons, clips = skeletons + listed[0], clips + listed[1]
     if skeletons or clips:
         index = index.without(skeletons=skeletons, clips=clips)
     return MotionDataset(

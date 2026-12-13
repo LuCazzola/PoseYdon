@@ -93,15 +93,37 @@ def enforce_rigid(pose: SourcePose, params: dict) -> SourcePose:
 
 
 def prune_unskinned(pose: SourcePose, params: dict) -> SourcePose:
-    """A joint removed as unskinned and not moving comes back at its bind: its rest rotation relative to
-    its parent. A removed root (``kind`` ``root``) is held at the asset's transform instead.
-    ``params``: ``removed``, ``kind``."""
+    """A joint removed as unskinned and not moving: one with no kept joint below it keeps the rotation it
+    has in the source relative to its parent, recorded per clip; one above a kept joint comes back at
+    its bind, its rest rotation relative to its parent. A removed root (``kind`` ``root``) is held at the
+    asset's transform instead. A removed joint with only removed joints above it has no driven parent to
+    hang on: it rides the kept root, at its rest offset from that root, and turns on the removed roots'
+    rest rotation, not the asset's. ``params``: ``removed``, ``kind``."""
     kind = dict(zip(params["removed"], params["kind"]))
     out = _hold(pose, [n for n, k in kind.items() if k == "root"])
+    def all_removed_above(j: int) -> bool:
+        p = int(pose.parents[j])
+        return p < 0 or (pose.names[p] in kind and all_removed_above(p))
+
+    above = [all_removed_above(j) for j in range(len(pose.names))]
+    kept_below = [False] * len(pose.names)
+    for j, name in enumerate(pose.names):
+        a = int(pose.parents[j]) if name not in kind else -1
+        while a >= 0:
+            kept_below[a], a = True, int(pose.parents[a])
+    kept = [j for j, name in enumerate(pose.names) if name not in kind and above[j] and int(pose.parents[j]) >= 0]
+    riding = {j: _rot(pose.rest[j]) for j, name in enumerate(pose.names) if kind.get(name) == "root"}
     for j, name in enumerate(pose.names):
         if kind.get(name, "root") != "root":
             p = int(pose.parents[j])
-            _turn(out, j, (_rot(out.world[:, p]) if p >= 0 else np.eye(3)) @ _rest_bind(pose, j, p))
+            local = _rest_bind(pose, j, p)
+            if p >= 0 and not kept_below[j]:
+                local = np.swapaxes(_rot(pose.world[:, p]), -1, -2) @ _rot(pose.world[:, j])
+            if above[j] and len(kept) == 1:
+                out.world[:, j, :3, 3] = pose.world[:, kept[0], :3, 3] + pose.rest[j, :3, 3] - pose.rest[kept[0], :3, 3]
+            if above[j] and p >= 0:
+                riding[j] = riding[p] @ local
+            _turn(out, j, riding[j] if j in riding else (_rot(out.world[:, p]) if p >= 0 else np.eye(3)) @ local)
     return out
 
 
@@ -146,20 +168,30 @@ LAWS: dict[str, Callable[[SourcePose, dict], SourcePose]] = {
 }
 
 
-def expected_pose(pose: SourcePose, stages: Sequence[str], params: dict) -> SourcePose | MissingLaw:
-    """``pose`` with the law of each of ``stages`` applied, or the first stage with neither a law nor a
-    lossless declaration. ``enforce_rigid`` goes last of the laws (it rebuilds positions from the final
-    rotations); then every joint not held takes the asset's node scale, as the writer gives it."""
+def expected_steps(pose: SourcePose, stages: Sequence[str], params: dict) -> list[tuple[str, SourcePose]] | MissingLaw:
+    """``pose`` after each law of ``stages`` in turn, as ``(stage, pose so far)``, or the first stage with
+    neither a law nor a lossless declaration. ``enforce_rigid`` goes last of the laws (it rebuilds positions
+    from the final rotations); the last step, ``node_scale``, gives every joint not held the asset's node
+    scale, as the writer does."""
     for stage in stages:
         if stage not in LAWS and stage not in LOSSLESS:
             return MissingLaw(stage)
     if "bone_relative" in stages and {"drop_still", "fold_into_root"} & set(stages):
         return MissingLaw("bone_relative with drop_still or fold_into_root (their constants are bone-relative)")
+    steps = []
     for stage in [s for s in stages if s != "enforce_rigid"] + [s for s in stages if s == "enforce_rigid"]:
         if stage in LAWS:
             pose = LAWS[stage](pose, params.get(stage, {}))
+            steps.append((stage, pose))
     world, scale = pose.world.copy(), _scale(pose.placed)
     for j, name in enumerate(pose.names):
         if name not in pose.held:
             world[:, j, :3, :3] = _rot(world[:, j]) * scale[j]
-    return replace(pose, world=world)
+    return [*steps, ("node_scale", replace(pose, world=world))]
+
+
+def expected_pose(pose: SourcePose, stages: Sequence[str], params: dict) -> SourcePose | MissingLaw:
+    """``pose`` with the law of each of ``stages`` applied (the last of `expected_steps`), or the stage
+    that has no law."""
+    steps = expected_steps(pose, stages, params)
+    return steps if isinstance(steps, MissingLaw) else steps[-1][1]

@@ -21,7 +21,7 @@ import numpy as np
 
 from poseydon.build.authority import ArtifactUnavailableError
 from poseydon.build.corpus import rig_cache
-from poseydon.build.prepare import PrepareChain, RigTransform, similarity
+from poseydon.build.prepare import PrepareChain, RigTransform, merge_params, similarity
 from poseydon.build.sources import REST_FBX
 from poseydon.core.animation import Animation, RigidBodyAnimation
 from poseydon.core.rotations import QUAT_IDENTITY
@@ -81,11 +81,21 @@ class RigRecord:
             raise ValueError(f"{self.rig}: animation does not match the reduced model topology")
         return invert_reduction(anim, self.reduction)
 
+    def params_for(self, clip: str | None = None) -> dict:
+        """The rig's parameters, with ``clip``'s own on top (`merge_params`)."""
+        if clip is None:
+            return {name: dict(value) for name, value in self.params.items()}
+        if clip not in self.clip_params:
+            raise KeyError(f"unknown clip `{clip}` for rig `{self.rig}`")
+        return merge_params(self.params, self.clip_params[clip])
+
     def restore(self, anim: Animation, facing_from: str | None = None) -> Animation:
         """The model view or a prepared clip -> the source rig, in source space.
 
-        ``facing_from=<action>`` restores that clip's recorded yaw; without it,
-        the rig-level facing (the rest pose's).
+        ``facing_from=<action>`` restores with that clip's own parameters: its
+        recorded yaw and, on a clip of its length, the motion of the joints
+        `prune_unskinned` removed. Without it, the rig-level facing (the rest
+        pose's) and those joints at their bind.
         """
         if tuple(anim.names) == self._model_names:
             current = self.expand(anim)
@@ -93,11 +103,7 @@ class RigRecord:
             current = anim
         else:
             raise ValueError(f"{self.rig}: animation is neither the model view nor the prepared rig")
-        params = {name: dict(value) for name, value in self.params.items()}
-        if facing_from is not None:
-            if facing_from not in self.clip_params:
-                raise KeyError(f"unknown facing clip `{facing_from}` for rig `{self.rig}`")
-            params.update(self.clip_params[facing_from])
+        params = self.params_for(facing_from)
         running = list(reversed(self.chain.stages))
         if facing_from is None and "face_axis" not in params:
             raise KeyError(

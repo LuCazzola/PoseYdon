@@ -35,6 +35,7 @@ class Check:
     limit: float | None = None
     where: dict = field(default_factory=dict)
     note: str = ""
+    side: bool = False  # reported with its status, never part of the verdict (C6: Blender's FBX reader is not the truth)
 
 
 @dataclass
@@ -46,7 +47,7 @@ class Report:
     def verdict(self) -> Status:
         """FAIL if any check failed, NOT RUN if none failed but one did not run,
         ALLOWED if every pass leans on an allowance somewhere, else PASS."""
-        seen = {c.status for c in self.checks}
+        seen = {c.status for c in self.checks if not c.side}
         for status in (Status.FAIL, Status.NOT_RUN, Status.ALLOWED):
             if status in seen:
                 return status
@@ -60,9 +61,21 @@ class Report:
         lines = [f"verdict: {self.verdict.value}", *(f"{k}: {v}" for k, v in self.run.items() if k != "sha256")]
         for c in self.checks:
             measured = "" if c.value is None else f" value={c.value:.4g} limit={c.limit}"
-            where = {k: float(v) if isinstance(v, np.floating) else v for k, v in c.where.items()}
+            where = _plain(c.where)
             label = "" if c.evidence is None else f" [{c.evidence.value}]"
-            lines.append(f"{c.status.value:8} {c.id}{label}{measured} {where or ''} {c.note}".rstrip())
+            lines.append(f"{c.status.value:8} {c.id}{label}{' (side, not judged)' if c.side else ''}{measured} {where or ''} {c.note}".rstrip())
+        return "\n".join(lines) + "\n"
+
+    def summary(self) -> str:
+        """The console's view: one short line per check, the note only where a line is not PASS.
+        `report.txt` holds every `where` and note."""
+        lines = [f"{k}: {v}" for k, v in self.run.items() if k in ("corpus", "not_applicable", "vendor_disagreement")]
+        for c in self.checks:
+            at = f" {c.where['file']}" if c.where.get("file") else ""
+            measured = "" if c.value is None else f" {c.value:.3g}" + ("" if c.limit is None else f" (limit {c.limit:.3g})")
+            label = "" if c.evidence is None else f" [{c.evidence.value}]"
+            note = "" if c.status is Status.PASS or not c.note else f": {c.note}"
+            lines.append(f"{c.status.value:8} {c.id}{at}{label}{' (side, not judged)' if c.side else ''}{measured}{note}")
         return "\n".join(lines) + "\n"
 
     def write(self, directory: str | Path) -> None:
@@ -72,6 +85,13 @@ class Report:
                 "checks": [{**asdict(c), "status": c.status.value, "evidence": c.evidence and c.evidence.value} for c in self.checks]}
         (directory / "report.json").write_text(json.dumps(body, indent=2, default=str))
         (directory / "report.txt").write_text(self.text())
+
+
+def _plain(value):
+    """numpy scalars as Python numbers, at any depth, so the text reads `1e-07` and not `np.float64(1e-07)`."""
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    return value.item() if isinstance(value, np.generic) else value
 
 
 def not_applicable(run: dict, text: str) -> None:

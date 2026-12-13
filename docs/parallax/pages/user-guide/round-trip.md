@@ -25,11 +25,16 @@ difference between a crouch and a stand. In the Truebones chain
 (`configs/data/truebones.yaml`), `face_axis` is the only per-clip stage: each clip's root
 is turned so its own frame 0 faces +Z.
 
+A rig-scoped stage can also record something per clip (`clip_keys`, written by its
+`record`): what its `apply` takes out of that clip and only that clip can give back.
+`prune_unskinned` is the one stage that does, with the rotation of each joint it removes.
+
 ## Two stages on disk, each file with one writer
 
 - **Stage 1** (`scripts/process_dataset_truebones.py`) reads raw clips through the
   dataset's `source:`, runs the `prepare:` chain and writes the prepared BVH and
-  `preproc.npz`.
+  `preproc.npz`. A rig or clip that raises is named in the closing warnings and the
+  run goes on (a broken rig keeps whatever an earlier run wrote for it).
 - **Stage 2** (`scripts/build_features.py`, passes in `src/poseydon/build/pipeline.py`)
   writes `skeleton.npz`, `stats.npz`, each clip's `.npz` and the index.
 
@@ -55,8 +60,11 @@ Joints leave at two different points, and the difference matters:
 
 - **Rig cleanup** (`src/poseydon/build/cleanup.py`, for example `prune_unskinned`) runs in
   stage 1. It needs every clip of the rig plus its skin weights, and what it removes is
-  gone from the prepared files. On the way back it is restored at its bind pose only.
-  Of the shipped datasets, only `configs/data/unimate.yaml` uses it.
+  gone from the prepared files. Stage 1 records each removed joint's rotation per clip
+  in `preproc.npz`; on the way back a removed joint with no kept joint below it turns as
+  it did in that clip, and every other removed joint, or any joint of a clip with no
+  record (generated motion), is restored at its bind pose. `configs/data/unimate.yaml` and
+  `configs/data/objaverse.yaml` use it.
 - **Reduction** (`src/poseydon/features/reduce.py`, the `reduce:` list) is a lens applied
   at feature time and never baked into the corpus. It drops End Sites, still subtrees
   and a zero-length sole child of the root, and it puts each of them back on export.
@@ -73,7 +81,8 @@ The fold also gives every skeleton the same one-joint root (the 46 Biped rigs ca
 - per-joint translation, because `enforce_rigid` keeps one rigid geometry per rig;
 - the locator chain above a promoted root;
 - the root's own rotation where a joint was folded into it;
-- the motion of joints that `prune_unskinned` removed.
+- the motion of the joints `prune_unskinned` removed above a kept joint (one with no
+  kept joint below it comes back with its recorded rotation, at its rigid offset).
 
 Everything else is asserted: the structure, the root trajectory, every observable world
 rotation, and rigid bones.

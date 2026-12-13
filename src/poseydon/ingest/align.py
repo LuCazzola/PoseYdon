@@ -65,6 +65,8 @@ def facing_quats(
     blocks are expressed in each frame's own root frame.
     """
     positions = np.asarray(positions, dtype=np.float64)
+    if not facing_indices:   # a rig with no left and right (`facing: null`) is left as it stands
+        return np.tile([0.0, 0.0, 0.0, 1.0], (len(positions), 1))
     across = np.zeros_like(positions[:, 0])
     for right, left in facing_indices:
         across = across + (positions[:, right] - positions[:, left])

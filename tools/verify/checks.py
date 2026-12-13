@@ -407,7 +407,7 @@ def c2b_fidelity(case: Case, cfg: dict) -> list[Check]:
     clip: the source, with each lossy stage's law applied (`tools/verify/laws.py`). Untraced error
     (file vs expected) is the verdict: skin vertices and joint positions within ``untraced_tol`` of rig
     extent, joint world rotations within ``untraced_rot_tol``. Traced loss (source vs expected) is
-    reported, never judged. Vertices, joints and rotations are reported apart. A stage with no law makes
+    reported, never judged, with what each law adds on the one before it (``by_stage``; ``node_scale`` is the writer's). Vertices, joints and rotations are reported apart. A stage with no law makes
     it NOT RUN, naming it (``C2b-rest``, which needs no law, still runs). The laws read bone lengths and node scales from the rig's rest asset, which the
     pipeline wrote: ``C2b-rest`` holds those to the vendor file's bind. A floor run (the source clip
     written with no preparation) is expected to equal the source but for the writer's own node scale and
@@ -454,8 +454,14 @@ def c2b_fidelity(case: Case, cfg: dict) -> list[Check]:
         value, failed = _judged(gap, cfg)
         note = "; ".join([_summary(gap), inputs, *run.skipped])
         if check == "C2b-traced":
-            out.append(Check(check, Status.PASS, evidence, value, where=where | gap,
-                             note=f"not judged; by laws of {', '.join(s for s in stages if s in laws.LAWS)}; {note}"))
+            by_stage, before = {}, pose.world
+            for stage, after in laws.expected_steps(pose, stages, params):
+                by_stage[stage] = _gap(before, after.world, names, run.compare, usable, size, case.frames)
+                before = after.world
+            sources = ", ".join(f"{s} {(g['vertex'] or g['joint'])['value']:.3g} (joints {g['joint']['value']:.3g} at {g['joint']['joint']})"
+                                for s, g in by_stage.items())
+            out.append(Check(check, Status.PASS, evidence, value, where=where | gap | {"by_stage": by_stage},
+                             note=f"not judged; by source: {sources}; total: {note}"))
         else:
             out.append(Check(check, Status.FAIL if failed else Status.PASS, evidence, value, cfg["untraced_tol"],
                              where | gap, note))
@@ -797,7 +803,7 @@ def c4_zero(case: Case, cfg: dict, run: dict | None = None) -> list[Check]:
 
 C5 = ("range", "stretch", "area", "bone-distance")
 LIMITS = Path("tmp/verify/limits")
-LIMITS_VERSION = 4  # bump with any change to what `_measure` computes: it invalidates every cached limit
+LIMITS_VERSION = 5  # bump with any change to what `_measure` computes: it invalidates every cached limit
 
 
 def _frame_numbers(scene: FBX) -> np.ndarray:
@@ -926,12 +932,14 @@ def joint_limits(clip_joints: dict[str, dict[str, list[float]]]) -> dict[str, li
 
 def _measure(path: Path, n_frames: int, ref: _Ref, held=frozenset()) -> dict:
     """``range`` (every key: how far a skeleton joint strays from the skeleton's centroid, as a fraction of the
-    reference's rest extent; infinite if any is not a number) and the worst ``stretch``, ``area`` and ``bone-distance``
+    reference's rest extent; infinite if any is not a number; a ``held`` joint is left out, the body travelling
+    away from a locator the file keeps at rest is `promote_root`'s traced loss) and the worst ``stretch``, ``area`` and ``bone-distance``
     of the REFERENCE skin driven by the file's joints (as C2a does), over ``n_frames`` sampled frames. ``why`` says what is missing."""
     scene = FBX.read(path)
     try:
         world, names, parents, fps = scene.world(_frame_numbers(scene)), scene.names, scene.parents, scene.fps
         skeleton = [i for i in range(len(names)) if scene.is_skeleton(i)] or list(range(len(names)))
+        skeleton = [i for i in skeleton if names[i] not in held] or skeleton
     finally:
         scene.close()
     joints = {n: world[:, j] for j, n in enumerate(names)}
@@ -1182,7 +1190,8 @@ def c6_second_reader(case: Case, cfg: dict) -> list[Check]:
     """Blender's evaluated vertices of each file the pipeline wrote against the SDK's, one similarity per
     file (units, axes), `independent`. The fit is judged too: its scale must match the file's unit factor and its
     shift stay within `blender_tol` of extent, so it cannot absorb a real resize or move. A mesh Blender drops is
-    FAIL; a skin it loses shows only as a vertex gap; no Blender output is NOT RUN. The vendor file's gap is in the note only: Blender's importer disagrees with the SDK on it."""
+    FAIL; a skin it loses shows only as a vertex gap; no Blender output is NOT RUN. The vendor file's gap is in the note only: Blender's importer disagrees with the SDK on it.
+    Every line is a side check (`Check.side`): it keeps its status and never enters the verdict."""
     out = []
     for name, path in case.files.items():
         where = {"rig": case.rig, "clip": case.action, "file": name}
@@ -1221,4 +1230,6 @@ def c6_second_reader(case: Case, cfg: dict) -> list[Check]:
         except Exception as error:  # noqa: BLE001
             seen = f"unreadable ({error})"
         out[0].note += f"; vendor file 1_source, information only: {seen}. Blender's importer disagrees with the SDK on vendor files; see findings"
+    for check in out:  # the owner's ruling: Blender's FBX reading is a second opinion, the source decides
+        check.side = True
     return out

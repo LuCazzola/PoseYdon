@@ -558,7 +558,8 @@ def test_verifier_goes_red(m, tmp_path):
 def test_judge_refuses_what_it_cannot_read(tmp_path, monkeypatch):
     from scripts import verify_motion
 
-    for argv in (["judge", str(tmp_path)], ["judge", str(tmp_path / "missing")]):
+    for argv in (["judge", str(tmp_path)], ["judge", str(tmp_path / "missing")], ["build"],
+                 ["file", str(tmp_path / "missing.fbx"), "--rig", "Goat", "--data", "truebones"]):
         monkeypatch.setattr("sys.argv", ["verify_motion", *argv])
         with pytest.raises(SystemExit) as stop:
             verify_motion.main()
@@ -603,8 +604,10 @@ def test_judge_refuses_what_it_cannot_read(tmp_path, monkeypatch):
     # C6 on a stand-in for Blender: the SDK's own deformed vertices in blender_read.py's format, in metres; the unit factor passes, a 2.5x scale fails
     for scale, want in ((1.0, Status.PASS), (2.5, Status.FAIL)):
         _fake_blender(goat, scale)
-        c6 = [c for c in judge(goat, sheets=False).checks if c.id == "C6"]
+        report = judge(goat, sheets=False)
+        c6 = [c for c in report.checks if c.id == "C6"]
         assert c6 and {c.status for c in c6} == {want} and all(c.value is not None for c in c6), c6
+        assert all(c.side for c in c6) and report.verdict is Status.PASS  # Blender is a side check: the source decides
 
 
 def _fake_blender(run: Path, scale: float) -> None:
@@ -649,17 +652,23 @@ def test_laws_import_nothing_from_the_pipeline():
     assert not {m for m in imported if m.startswith(("poseydon.build", "poseydon.export", "poseydon.features"))}
 
 
-@pytest.mark.parametrize("data, rig", [("truebones", "Goat"), ("truebones", "Dog")])
+@pytest.mark.parametrize("data, rig", [("truebones", "Goat"), ("truebones", "Dog"), ("truebones", "Horse"), ("unimate", "Tukan")])
 def test_laws_hold_on_a_folded_and_a_still_rig(data, rig, tmp_path):
     """Goat folds `Bip01_Pelvis` into its root (the fold is seen only through joint rotations), Dog drops still
-    joints; C2b reports vertices and joints apart, and a floor run is judged against the source itself."""
+    joints, Horse travels away from the locators its file holds at rest (`promote_root`: no C5 limit may count them),
+    Tukan has a removed helper leaf (`MESH`) under a removed root, which rides the kept root (`prune_unskinned`);
+    C2b reports vertices and joints apart, and a floor run is judged against the source itself."""
     run = build(data, rig, None, tmp_path)
     params = laws_params(load_case(run))
-    assert params["fold_into_root"]["names"] if rig == "Goat" else params["drop_still"]["names"]
+    stage, key = {"Goat": ("fold_into_root", "names"), "Dog": ("drop_still", "names"), "Horse": ("promote_root", "chain"),
+                  "Tukan": ("prune_unskinned", "removed")}[rig]
+    assert params[stage][key]
     report = judge(run)
     assert_green(report)
     where = _status(report, "C2b-untraced").where
     assert {"vertex", "joint", "rotation"} <= where.keys()
+    by_stage = _status(report, "C2b-traced").where["by_stage"]  # every traced loss names the stage it comes from
+    assert stage in by_stage and all({"vertex", "joint", "rotation"} <= gap.keys() for gap in by_stage.values())
     assert {c.status for c in report.checks if c.id.startswith("C3")} == {Status.PASS}
 
 

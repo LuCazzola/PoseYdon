@@ -1,0 +1,79 @@
+# UniMate's recipe on its Objaverse-XL source (rigged, animated GLB assets: 7,355 rigs),
+# the same chain as unimate.yaml. Index: tools/write_objaverse_index.py; manifests:
+# tools/write_unimate_manifests.py with this dataset's paths.
+#
+# Built by: scripts/build_fbx_cache.py (GLB read natively), scripts/process_dataset_truebones.py (stage 1) and
+# scripts/build_features.py (stage 2), both through `configs/build.yaml`.
+
+custom_imports: []
+
+paths:
+  raw: data/_raw/objaverse             # Linzhan/Objaverse-XL-Rigged-Animated, GLBs under source/glb
+  root: data/objaverse
+  rigs: data/objaverse/rigs
+  index: data/objaverse/index.jsonl
+
+source:
+  type: fbx_cache
+  fps: null                            # a GLB has no rate: clips are sampled at 30 fps
+  # UniMate's clips mapped onto the GLB files (tools/write_objaverse_index.py).
+  index: data/objaverse/clips.csv
+  cache: data/objaverse/cache/fbx        # scripts/build_fbx_cache.py
+  skin_meshes: largest                 # UniMate's `choose_main_mesh` (its export_objaverse.py); `all` is the physically right rule
+
+prepare:
+  # UniMate's order: rig cleanup, BFS joint order, then canonicalization (face,
+  # centre XZ, scale, ground; `canonicalize_anim`). No `rest_relative`,
+  # `face_rest_axis` or `promote_root`: UniMate has no counterpart.
+  - {type: up_axis}
+  - {type: prune_unskinned}
+  - {type: bfs_order}
+  - {type: enforce_rigid, joint_translation: drop}   # UniMate rebuilds positions from rest offsets, only the root moves
+  - {type: face_axis, axis: "+Z", on_degenerate: nearest}
+  - {type: centre_xz_clip}
+  - {type: scale, mode: diameter, target: 2.0}
+  - {type: ground_clip}
+
+# UniMate's frame and clip filters (`src/poseydon/build/clips.py`), in its order:
+# the source ops run before `prepare`, the rest on the prepared clip. A skip list
+# that does not exist is a no-op (UniMate's "auto"); Truebones ships only
+# filtered_clips.txt (`source.skip`).
+clips:
+  - {type: joint_range, min: 8, max: 150}
+  - {type: head_trim, file: data/_raw/UniML3D/export/objaverse/clip_trims.txt}
+  - {type: halve_fps}
+  - {type: trim_static, threshold: 1.0e-5}
+  - {type: min_frames, n: 8}
+  - {type: max_length, frames: 200, mode: first}   # their default; `windows` strides 110
+  - {type: low_activity, threshold: 0.02, top_k_ratio: 0.25, top_k_min: 2, keep_file: data/_raw/UniML3D/export/objaverse/activity_keep.txt}
+  - {type: jump, step: 0.2, ratio: 8.0}
+
+# UniMate keeps every joint its pruning leaves (`prepare` above).
+reduce: []
+
+# Below: PoseYdon defaults, not part of UniMate's recipe, copied from
+# truebones.yaml so the config composes.
+labels:
+  joint_names: {type: humanize, lowercase: true, expand_sides: true}
+  contact:
+    max_height: 0.30
+    max_speed: 0.044721359549995794
+
+corpus: {type: per_rig_directory, pattern: "*.bvh"}
+
+# Every asset is built. What UniMate's own lists exclude is kept out of TRAINING only: its stitched or
+# jumping clips (filtered_clips.txt, 211) and the rigs whose rest pose lies flat or is rotated
+# (filtered_objects.txt, 591).
+filter:
+  blacklist:
+    skeletons: []
+    clips: []
+    files:
+      - data/_raw/UniML3D/export/objaverse/filtered_clips.txt
+      - data/_raw/UniML3D/export/objaverse/filtered_objects.txt
+
+loader:
+  batch_size: 16
+  num_workers: 4
+  balanced: true
+  window: {type: random_crop, length: 40}

@@ -253,6 +253,8 @@ data/truebones/translated/
 data/truebones_bone/
 # The UniMate recipe's derived corpus, built from data/unimate's raw inputs (docs/parallax/pages/agent-guide/map.md).
 data/unimate/
+# The same recipe on UniMate's Objaverse-XL source: generated index and manifests, 7,355 rigs.
+data/objaverse/
 # Media the README renders must be TRACKED, or the image is broken on the
 # forge. Everything else dropped in here stays ignored.
 assets/*

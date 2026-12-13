@@ -38,7 +38,7 @@ from poseydon.build.prepare import (
 from poseydon.build.report import PreparationReport
 from poseydon.build.sources import SOURCES
 from poseydon.core.rotations import QUAT_IDENTITY, euler_to_quat, quat_apply, quat_inverse
-from poseydon.core.skeleton import SkeletonManifest, resolve
+from poseydon.core.skeleton import ManifestError, SkeletonManifest, resolve
 from poseydon.ingest.pipeline import available_rigs
 from poseydon.io.bvh import BVH
 
@@ -96,7 +96,7 @@ def process_species(
         with warnings_module.catch_warnings(record=True) as caught:   # e.g. `ground: mesh` falling back
             warnings_module.simplefilter("always")
             rig_params = chain.fit_rig(rest, resolve(manifest, rest.names), audit=report, evidence=evidence)
-    except ValueError as error:
+    except (ValueError, ManifestError) as error:   # e.g. a facing joint the rig cleanup removed
         return 0, [f"{manifest.name}: {error}"], 0
     warnings.extend(str(w.message) for w in caught)
     dropped.update(source.dropped)   # empty for `bvh_files`: `data=truebones` writes what it always did
@@ -160,7 +160,7 @@ def process_species(
                     if isinstance(result, str):
                         reason = result
                     else:
-                        kept += [(piece, w, params) for piece, w in result]
+                        kept += [(piece, w, params, window) for piece, w in result]
         except Exception as error:  # noqa: BLE001 - collect, don't abort the corpus
             warnings.append(
                 f"{manifest.name}/{action}: {type(error).__name__}: {error}"
@@ -169,7 +169,7 @@ def process_species(
         if not kept:
             dropped[clip_id] = report.dropped[clip_id] = reason
             continue
-        for i, (piece, window, params) in enumerate(kept):
+        for i, (piece, window, params, base) in enumerate(kept):
             name = f"{action}_w{i:03d}" if windowed else action
             BVH.from_animation(piece, leaf_rotations=True).write(clips_dir / f"{name}.bvh")
             clip_params[name] = {
@@ -178,6 +178,12 @@ def process_species(
             }
             # Source-frame `range(start, stop, step)` this clip came from.
             clip_params[name]["frames"] = {"window": np.array(window)}
+            # A rig-scoped stage's per-clip record covers the frames `chain.apply`
+            # saw (`base`); a later clip op may have kept only some of them.
+            rows = (np.arange(*window) - base[0]) // base[2]
+            for stage in chain.stages:
+                if stage.scope != CLIP and stage.clip_keys:
+                    clip_params[name][stage.name] = {key: params[stage.name][key][rows] for key in stage.clip_keys}
             if tuple(window) != (0, clip.anim.n_frames, 1):
                 cropped.add(name)
             n_written += 1
@@ -256,7 +262,8 @@ def _sanity_check(
         forward = quat_apply(quat_inverse(yaw), forward)
         return float(np.dot(forward / np.linalg.norm(forward), _TARGET_FORWARD))
 
-    posed_dot = facing_dot(anim.global_positions()[0], resolved.facing_indices)
+    faced = bool(resolved.facing_indices)   # `facing: null`: nothing below about facing or upright applies
+    posed_dot = facing_dot(anim.global_positions()[0], resolved.facing_indices) if faced else 1.0
     def rest_skeleton_positions(anim) -> np.ndarray:
         """``(J, 3)`` joint positions of the REST skeleton: OFFSETs, no rotations."""
         positions = np.zeros((anim.n_joints, 3))
@@ -281,29 +288,32 @@ def _sanity_check(
     # upside down, the feet sit clearly above the hips and shoulders. Read on
     # the posed rest frame: without `rest_relative` (`data=unimate`) the rest
     # rotations carry the shape and the offsets alone are not the rest pose.
-    pose = anim.global_positions()[0]
-    across = sum(pose[r] - pose[l] for r, l in resolved.facing_indices)
-    sideways = abs(across[1]) / np.linalg.norm(across)
-    extent = np.ptp(pose, axis=0).max()
-    body = pose[[j for pair in resolved.facing_indices for j in pair], 1].mean()
-    feet = pose[list(resolved.foot_indices), 1].mean() if resolved.foot_indices else body
-    if sideways > 0.5 or feet - body > 0.1 * extent:
-        warnings.append(
-            f"{manifest.name}: rest frame is not upright (right-left axis "
-            f"{sideways:.2f} vertical, feet {(feet - body) / extent:+.2f} of extent "
-            "above hips/shoulders); check `up_axis` and the facing pairs in the manifest"
-        )
-    # The rest skeleton faces +Z only where `face_rest_axis` turned it.
-    checks = [("frame-0 pose", posed_dot)]
-    if "face_rest_axis" in stages:
-        checks.append(("rest skeleton", facing_dot(rest_skeleton_positions(anim), resolved.facing_indices)))
-    print(f"{label} " + "   ".join(f"{what} forward . +Z = {value:.4f}" for what, value in checks))
-    for what, value in checks:
-        if value < 0.99:
+    if not faced:
+        print(f"{label} no facing pair: left as it stands")
+    else:
+        pose = anim.global_positions()[0]
+        across = sum(pose[r] - pose[l] for r, l in resolved.facing_indices)
+        sideways = abs(across[1]) / np.linalg.norm(across)
+        extent = np.ptp(pose, axis=0).max()
+        body = pose[[j for pair in resolved.facing_indices for j in pair], 1].mean()
+        feet = pose[list(resolved.foot_indices), 1].mean() if resolved.foot_indices else body
+        if sideways > 0.5 or feet - body > 0.1 * extent:
             warnings.append(
-                f"{manifest.name}: {what} is not aligned to +Z ({value:.4f}) in "
-                f"{subject.name}"
+                f"{manifest.name}: rest frame is not upright (right-left axis "
+                f"{sideways:.2f} vertical, feet {(feet - body) / extent:+.2f} of extent "
+                "above hips/shoulders); check `up_axis` and the facing pairs in the manifest"
             )
+        # The rest skeleton faces +Z only where `face_rest_axis` turned it.
+        checks = [("frame-0 pose", posed_dot)]
+        if "face_rest_axis" in stages:
+            checks.append(("rest skeleton", facing_dot(rest_skeleton_positions(anim), resolved.facing_indices)))
+        print(f"{label} " + "   ".join(f"{what} forward . +Z = {value:.4f}" for what, value in checks))
+        for what, value in checks:
+            if value < 0.99:
+                warnings.append(
+                    f"{manifest.name}: {what} is not aligned to +Z ({value:.4f}) in "
+                    f"{subject.name}"
+                )
 
     # Every joint but the root (which carries `FaceAxis`'s turn) reads as
     # identity at the rest frame. Only `rest_relative` makes it so: a chain
@@ -356,6 +366,10 @@ def check_against(reference: Path, data: DictConfig, prepared: dict[str, dict], 
     frames = {}
     for clip, expected in expected_frames.items():
         rig, action = clip.split("-", 1)
+        if not (cache / rig / f"{action}.npz").is_file():
+            frames[clip] = {"stage": "not in this dataset's clip index", "unimate": expected,
+                            "explained_by_float32_end_noise": False}
+            continue
         with np.load(cache / rig / f"{action}.npz") as z:
             got, end = len(z["frames"]), float(z["key_range"][1])
         if got != expected:
@@ -376,7 +390,9 @@ def check_against(reference: Path, data: DictConfig, prepared: dict[str, dict], 
     explained = sum(f["explained_by_float32_end_noise"] for f in frames.values())
     print(f"export frames: {len(expected_frames) - len(frames)}/{len(expected_frames)} match, "
           f"{explained} of the {len(frames)} others explained (+1 frame, float32 end noise)")
-    print(f"training clips: {n_written}/1023, frames: {n_frames}/95491")
+    # UniMate's own training totals are published for Truebones only (1023 clips, 95491 frames).
+    of = ("/1023", "/95491") if reference.name == "truebones" else ("", "")
+    print(f"training clips: {n_written}{of[0]}, frames: {n_frames}{of[1]}")
     print(f"diameter: {len(prepared) - len(diameters)}/{len(names)} at 2.0")
 
 
@@ -401,10 +417,13 @@ def main() -> None:
     prepared: dict[str, dict] = {}
     all_warnings: list[str] = []
     for rig_name in rig_names:
-        manifest = SkeletonManifest.load(Path(data.paths.rigs) / rig_name / "manifest.yaml")
-        print(f"{manifest.name}:")
-        n_written, warnings, n_frames = process_species(manifest, data, dropped, prepared)
-        print(f"  wrote {n_written} clips -> {Path(data.paths.root) / 'clips' / manifest.name}")
+        print(f"{rig_name}:")
+        try:
+            manifest = SkeletonManifest.load(Path(data.paths.rigs) / rig_name / "manifest.yaml")
+            n_written, warnings, n_frames = process_species(manifest, data, dropped, prepared)
+        except Exception as error:  # noqa: BLE001 - one rig must not abort the corpus; its earlier files stay
+            n_written, warnings, n_frames = 0, [f"{rig_name}: {type(error).__name__}: {error}"], 0
+        print(f"  wrote {n_written} clips -> {Path(data.paths.root) / 'clips' / rig_name}")
         total_written += n_written
         total_frames += n_frames
         all_warnings.extend(warnings)

@@ -59,6 +59,8 @@ def main() -> None:
             up_axis = str(z["up_axis"])
         pair, facing = faces[species], {}
         facing["pair"] = {"right": pair["r_hip"]["raw"], "left": pair["l_hip"]["raw"]}
+        if not pair["r_hip"]["raw"] or not pair["l_hip"]["raw"]:
+            facing = None   # UniMate found no pair (`source: empty`) and leaves such a rig unturned
         if pair.get("body_axis"):
             facing["extra_yaw_deg"] = BODY_AXIS_YAW_DEG
         manifest = {"skeleton": species, "rest_pose": None, "up_axis": up_axis, "facing": facing}
