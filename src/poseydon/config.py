@@ -202,9 +202,11 @@ def load(schema: type[C], name: str | Path, args: Sequence[str] = (), configs: P
     configs = Path(configs)
     raw = _read(_file(configs, name))
     raw = override(raw, args, configs)
-    import_custom(raw.get("custom_imports"))
-    if isinstance(raw.get("data"), dict):
-        import_custom(raw["data"].get("custom_imports"))
+    for block in (raw, raw.get("data")):
+        if isinstance(block, dict):
+            if isinstance(block.get("custom_imports"), str):   # `--custom_imports my.module`
+                block["custom_imports"] = [block["custom_imports"]]
+            import_custom(block.get("custom_imports"))
     return draccus.decode(schema, raw)
 
 
@@ -234,10 +236,20 @@ def override(raw: dict, args: Sequence[str], configs: Path = CONFIGS) -> dict:
     values = [(k, v) for k, v in pairs if (k, v) not in groups and (k, v) not in switches]
     for keys, value in groups:
         raw[keys[0]] = _read(_group_file(configs, keys[0], value))
-    for keys, value in switches:
-        node = _node(raw, keys[:-1])
-        if node.get("type") != yaml.safe_load(value):
-            node.clear()
+    for keys, value in list(switches):
+        node, kind = _node(raw, keys[:-1]), yaml.safe_load(value)
+        if node.get("type") == kind:
+            continue
+        node.clear()
+        if len(keys) == 2 and (configs / keys[0]).is_dir():
+            # `--model.type anytop` is `--model anytop`'s file, not the bare constructor defaults
+            presets = [p for p in sorted((configs / keys[0]).glob("*.yaml")) if (_read(p) or {}).get("type") == kind]
+            if len(presets) > 1:
+                raise ValueError(f"--{keys[0]}.type {value}: several files have that type, "
+                                 f"pick one with --{keys[0]} {{{','.join(p.stem for p in presets)}}}")
+            if presets:
+                raw[keys[0]] = _read(presets[0])
+                switches.remove((keys, value))
     for keys, value in switches + values:
         _node(raw, keys[:-1])[keys[-1]] = yaml.safe_load(value)
     return raw

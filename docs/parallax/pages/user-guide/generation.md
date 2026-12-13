@@ -59,4 +59,6 @@ A checkpoint carries the recipe it was trained with (`src/poseydon/training/reci
 Sampling loads its config from `configs/sample.yaml`, and the recipe turns a
 `features:` mismatch into an error instead of output with the right shapes and the wrong
 meaning. Both sides are filled with the schema's defaults before they are compared, so a
-key an older recipe never recorded compares as its default.
+key an older recipe never recorded compares as its default, today's default and not the
+one in force when it trained. A recorded block that no longer decodes (an argument since
+removed, a block without its `type:`) is reported as a mismatch.

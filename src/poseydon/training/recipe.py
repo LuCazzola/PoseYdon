@@ -191,17 +191,14 @@ def _override_hint(rows: list[tuple[str, Any, Any]]) -> str:
 def _complete(path: str, value: Any) -> Any:
     """``value`` with every default of the field at ``path`` filled in, so a recipe that
     records only what its config set (every recipe written before configs were typed)
-    compares equal to one that records everything. As written when it does not decode."""
+    compares equal to one that records everything. Raises when it does not decode."""
     kind: Any = TrainConfig
     for key in path.split("."):
         hints = typing.get_type_hints(kind)
         if key not in hints:
             return value
         kind = hints[key]
-    try:
-        return draccus.encode(draccus.decode(kind, value), kind)
-    except Exception:  # noqa: BLE001 - a recipe from another schema still compares as written
-        return value
+    return draccus.encode(draccus.decode(kind, value), kind)
 
 
 def check_recipe(active: Any, recorded: Mapping) -> None:
@@ -216,7 +213,11 @@ def check_recipe(active: Any, recorded: Mapping) -> None:
         was = _select(recorded, path, ABSENT)
         now = _select(active, path, ABSENT)
         if was is not ABSENT and now is not ABSENT:
-            was, now = _complete(path, was), _complete(path, now)
+            try:
+                was, now = _complete(path, was), _complete(path, now)
+            except Exception as error:  # noqa: BLE001 - any schema error is a disagreement to report
+                rows.append((f"{path} (does not decode today: {error})", was, now))
+                continue
         if was != now:
             # A key the RECORDED side lacks is a key that postdates the recipe,
             # and a recipe has nothing to say about a key that did not exist

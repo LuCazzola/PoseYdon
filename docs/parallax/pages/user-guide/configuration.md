@@ -22,17 +22,20 @@ unannotated constructor argument takes any value. Bare names in `features.blocks
 `poseydon list` prints most registries; it leaves out sources, clip ops,
 reconstructors, IK terms, solvers and latent-mix schedules.
 
-A config's `custom_imports` are imported before it is decoded, so a user can register a
-class of their own and name it the same way, without editing the library.
+A config's `custom_imports` (top level and `data`) are imported before it is decoded, so
+a user can register a class of their own and name it the same way, without editing the
+library. One module given on the command line (`--custom_imports my.module`) is read as a
+list of one.
 
 Configs are draccus dataclasses (`src/poseydon/config.py`: `TrainConfig`, `SampleConfig`,
 `CorpusConfig`) filled from `configs/train.yaml`, `configs/sample.yaml` and
 `configs/build.yaml`, which pull in one file per group with `!include`. Overrides are
 `--key value` on the command line, applied in this order: a group name swaps the whole
 block for its file (`--data unimate` reads `configs/data/unimate.yaml`); a changed
-`.type` clears the block's other keys, so `--model.type anytop` drops MoDiffAE's
-arguments and starts from AnyTop's constructor defaults, not from
-`configs/model/anytop.yaml` (`name_embedding_dim` is `null` there, 768 with `--model anytop`);
+`.type` clears the block's other keys; on a group block it then loads the group's one
+file with that `type:`, so `--model.type anytop` is `--model anytop`
+(`configs/model/anytop.yaml`). A type no file has, such as a custom component, starts
+from its constructor defaults, and two files of one type is an error naming both;
 then dotted values set single keys (`--data.loader.batch_size 32`).
 `poseydon train --print-config` shows the result. A dataset is one file under
 `configs/data/`, and it reads top to bottom as the life of one clip: `paths`, `source`,
