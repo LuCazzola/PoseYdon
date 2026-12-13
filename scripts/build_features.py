@@ -1,11 +1,11 @@
 """Prepared BVH -> canonical features, per-rig statistics and the clip index (stage 2).
 
 Runs the four build passes in ``poseydon.build.pipeline`` -- clips, skeleton,
-stats, index -- over every rig of the dataset `configs/build.yaml` composes
-(its ``data`` group, plus the model-side ``features`` group the stats are
-measured for):
+stats, index -- over every rig of the dataset `configs/build.yaml` names (its ``data``, plus
+the model-side ``features`` the stats are measured for), changed by any other
+`--key value` (`poseydon.config`):
 
-    docker compose run --rm test python scripts/build_features.py [--rigs Lion ...] [data=truebones_bone]
+    uv run scripts/build_features.py [--rigs Lion ...] [--data truebones_bone]
 """
 
 from __future__ import annotations
@@ -14,13 +14,14 @@ import argparse
 import sys
 from pathlib import Path
 
-from poseydon.build.pipeline import BuildConfig, build_all, compose_build
+from poseydon.build.pipeline import BuildConfig, build_all
+from poseydon.config import CorpusConfig, load
 
 CONFIG_DIR = "configs"
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--config-dir", default=CONFIG_DIR)
     parser.add_argument("--config-name", default="build")
     parser.add_argument(
@@ -41,10 +42,9 @@ def main() -> None:
         default=None,
         help="where artefacts are written (default: the dataset's `paths.root`)",
     )
-    parser.add_argument("overrides", nargs="*", help="Hydra overrides, e.g. data=truebones_bone")
-    args = parser.parse_args()
+    args, overrides = parser.parse_known_args()
 
-    composed = compose_build(args.overrides, args.config_dir, args.config_name)
+    composed = load(CorpusConfig, args.config_name, overrides, Path(args.config_dir))
     config = BuildConfig.from_config(composed, out=args.out_root, relabel=args.relabel)
 
     rig_names = args.rigs if args.rigs is not None else config.corpus.rigs(config.root)

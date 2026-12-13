@@ -20,8 +20,8 @@ There is one test per clip, so `-k Rig/action` narrows a run.
 (`judge`), or judges a single FBX or BVH (`file`). It writes `<run>/report.json` and `<run>/report.txt` and
 exits non-zero unless every judged check is `PASS` or `ALLOWED` (side checks, C6 today, are left out). A `NOT RUN` line counts against
 that (`tools/verify/checks.py`, `tools/verify/report.py`). `scripts/verify_motion.sh` runs
-the whole sequence from the host: building in the `fbxsdk` container, reading in Blender
-(`fbx`), then judging. The console gets one short line per check (`Report.summary`); `<run>/report.txt`
+the whole sequence: building with the FBX SDK (`uv run`), reading in Blender
+(`third_party/blender`, or `$BLENDER`), then judging. The console gets one short line per check (`Report.summary`); `<run>/report.txt`
 keeps every line in full.
 
 `build` does not re-run stage 1 or stage 2. It reads the rig's prepared clip, `preproc.npz` and `skeleton.npz` from
@@ -34,11 +34,11 @@ record existed stops `build` with a `LookupError` naming the tool.
 
 `build --data D --rig R [--clip C] [--smoke] [--all-frames] [--floor] [--out DIR]` writes `<out>/<Rig>__<clip>/`: the stage
 files, the `5_zero` file and `<run>/case.json` (paths, sampled frames, the vendor file's frame for each through the clip's recorded
-window, SHA-256 of each file, git commit, container). `--smoke` builds the rigs of `configs/verify/verify.yaml` (and its `extra`
+window, SHA-256 of each file, git commit, host). `--smoke` builds the rigs of `configs/verify/verify.yaml` (and its `extra`
 clips) for every dataset it lists, or for `--data D` alone. `--floor` replaces the stages by the source clip written onto the rest
 asset with no preparation, to measure the float floor (judged against the source itself, but for the writer's node scale and
-held joints). `judge` refuses a file whose hash changed since `build`. `file` takes paths inside the checkout, relative to its
-root (`--case-only` writes the case without judging; the shell script uses it so the judge runs after Blender). Settings and the
+held joints). `judge` refuses a file whose hash changed since `build`. `file` takes absolute paths or paths relative to the
+checkout root (`--case-only` writes the case without judging; the shell script uses it so the judge runs after Blender). Settings and the
 smoke set are in `configs/verify/`; `allowances.yaml` and `limits.yaml` are the owner's. A verdict is `FAIL` over `NOT RUN` over
 `ALLOWED` over `PASS`; a check that cannot apply by construction is listed under `run.not_applicable` with its reason instead of
 `NOT RUN`, and information that is not a judgment (a vendor file disagreeing with the rig's reference, `run.vendor_disagreement`)
@@ -76,7 +76,7 @@ BVH, after one fitted similarity, within `untraced_tol` (`derived` for an author
 unchanged; `NOT RUN` where the manifest has none); positions only, so a rotation that leaves every joint in place is unseen.
 `C4-pose` (`pipeline`): up +Y, facing +Z (within `zero_facing_deg`) and grounded (within `zero_ground_tol` of extent), per the
 manifest's own definition; a part the chain does not declare is named and left out. A chain without `rest_relative`
-(`data=unimate`) has no rest at identity: C4-mesh, C4-placement and C4-pose are listed under `run.not_applicable`, and
+(`--data unimate`) has no rest at identity: C4-mesh, C4-placement and C4-pose are listed under `run.not_applicable`, and
 C4-joints still runs when the manifest declares a `rest_pose` (else it is listed too). Symmetry lines are below.
 
 **C5, sanity without a reference** (the `4_roundtrip` file, or the `file` run's). The rig's reference skin driven by the file's
@@ -107,7 +107,7 @@ fitted scale, the expected one and the shift. A mesh Blender drops or an import 
 is caught only through the vertex gap (nothing checks for it directly). No Blender output is `NOT RUN`; like every C6
 line it stays out of the verdict. `blender_tol` is ten times the worst gap measured on the pipeline's files (1e-5, eight rigs). The
 vendor file is read too but only noted, never judged: the readers differ on it by 7e-4 to 5.8e-3 (Blender's importer).
-`tests/test_verify.py` runs in `fbxsdk`, where Blender cannot, so its mutation rows ignore a `C6` `NOT RUN`; the comparison itself is
+`tests/test_verify.py` never starts Blender, so its mutation rows ignore a `C6` `NOT RUN`; the comparison itself is
 tested on a stand-in (`test_judge_refuses_what_it_cannot_read`): an npz in `blender_read.py`'s format written from the SDK's own
 deformed vertices times the file's unit factor must give a numeric `PASS` on every file, and the same npz scaled 2.5 must `FAIL`.
 That tests the comparison and the judged fit, not Blender's reading.

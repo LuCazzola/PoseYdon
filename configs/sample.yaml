@@ -1,15 +1,13 @@
-defaults:
-  - data: truebones
-  # Same group `configs/train.yaml` composes: the recipe check compares the
-  # feature blocks and their normalization across the two.
-  - features: default
-  # Training runs `modiffae`; sampling a run checkpoint therefore needs
-  # `model=modiffae` on the command line. Left as `anytop` deliberately -- the
-  # recipe check names the override in its error rather than silently
-  # sampling the wrong architecture -- see `training/recipe.py`.
-  - model: anytop
-  - process: gaussian
-  - _self_
+data: !include data/truebones.yaml
+# Same file `configs/train.yaml` includes: the recipe check compares the
+# feature blocks and their normalization across the two.
+features: !include features/default.yaml
+# Training runs `modiffae`; sampling a run checkpoint therefore needs
+# `--model modiffae` on the command line. Left as `anytop` deliberately -- the
+# recipe check names the override in its error rather than silently
+# sampling the wrong architecture -- see `training/recipe.py`.
+model: !include model/anytop.yaml
+process: !include process/gaussian.yaml
 
 seed: 0
 custom_imports: []
@@ -19,8 +17,6 @@ custom_imports: []
 # them produces plausible-looking garbage and no error -- exactly the failure
 # that made the first reference-checkpoint retarget probe look broken.
 conditioners: [topology, tpose, norm_stats, joint_names]
-losses: {}
-optimizer: {learning_rate: 1e-4, weight_decay: 0.0}
 
 # What to do with the model, and how to solve the trajectory.
 operation:

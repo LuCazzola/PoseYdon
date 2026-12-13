@@ -87,11 +87,11 @@ def _b2(file: Path, source: Path, kind: str, tol: float) -> Check:
 def _b3(file: Path, case: Case, cfg: dict) -> Check:
     """The file's joints drive the rig's reference skin through `FBX.from_animation`, and C5's mesh limits
     judge that: `driven` evidence, a probe the verifier made. Joints with no rotation channels (leaves) stay at the asset's rest."""
-    from poseydon.build.pipeline import compose_build  # noqa: PLC0415
+    from poseydon.config import load_data  # noqa: PLC0415
     from poseydon.export import RigRecord  # noqa: PLC0415
     from tools.verify.checks import c5_sanity, rig_limits  # noqa: PLC0415
 
-    root = Path(compose_build([f"data={case.data_name}"]).data.paths.root)
+    root = Path(load_data(case.data_name).paths.root)
     record = RigRecord.load(root, case.rig)
     bvh = BVH.read(file)
     anim = bvh.to_animation()

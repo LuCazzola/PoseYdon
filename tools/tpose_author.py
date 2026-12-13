@@ -17,24 +17,23 @@ and iterate BEFORE showing anything; do not make the owner be the feedback loop)
       the left (pose one side, mirror it). Only where the vendor mesh itself is asymmetric (Sabre's front paws)
       may a part be posed per side, and that is written down in the todo row.
 
-WORKFLOW (all through docker compose; never host Python)
-    1. build the problem (once per rig; FBX SDK, the `fbxsdk` service, emulated on ARM hosts: minutes):
-         docker compose run --rm -T --entrypoint python -e HOME=/tmp fbxsdk tools/tpose_author.py build Rig
+WORKFLOW (through `uv run`; the first step needs `uv sync --group fbx`)
+    1. build the problem (once per rig; FBX SDK: minutes):
+         uv run tools/tpose_author.py build Rig
        -> tmp/tposes4/<Rig>_problem.npz (bone vectors, canonical frame T, rule-based start pose W, bind Wbind,
           twin pairs, midline joints, legs, and the vendor skin as inf_j / inf_u / inf_w) and <Rig>_faces.npz
     2. look at the animal in its own clips (what a natural stance, paw and finger placement look like):
-         ... train tools/tpose_author.py ref OUT Rig __Walk.bvh 0         (sheet + paws of a clip frame)
+         uv run tools/tpose_author.py ref OUT Rig __Walk.bvh 0         (sheet + paws of a clip frame)
     3. write the rig's config (YAML, ops below) to .superpowers/tpose/manual/<Rig>.yaml (or start from RIGS here)
        and pose it; iterate on the renders:
-         ... train tools/tpose_author.py pose OUT Rig --paws LeftFrontPaw LeftHindPaw
+         uv run tools/tpose_author.py pose OUT Rig --paws LeftFrontPaw LeftHindPaw
        -> OUT/<Rig>_tpose.bvh, OUT/sheet_<Rig>.png (front / side / top / 3/4 of the shaded skinned mesh with the
           skeleton), OUT/feet.png (each paw close up, left beside right, front + side), OUT/skelsym_<Rig>.png
           (skeleton vs its mirror, pixel diff), and a JSON line (joint mirror error, midline error, facing).
-         ... train tools/tpose_author.py paw OUT Rig LeftHand    (a paw from 4 angles; front views are telling)
-         ... train tools/tpose_author.py flips Rig               (the left -> right axis flip per twin pair)
-         ... train tools/tpose_author.py belly OUT Rig [clip:frame]   (twist check: back red / belly blue; snakes, spines)
-       where "..." is `docker compose run --rm -T --entrypoint python -e HOME=/tmp`.
-    4. when the owner approves: `... train tools/tpose_author.py save OUT Rig` (copies the BVH next to the clips,
+         uv run tools/tpose_author.py paw OUT Rig LeftHand    (a paw from 4 angles; front views are telling)
+         uv run tools/tpose_author.py flips Rig               (the left -> right axis flip per twin pair)
+         uv run tools/tpose_author.py belly OUT Rig [clip:frame]   (twist check: back red / belly blue; snakes, spines)
+    4. when the owner approves: `uv run tools/tpose_author.py save OUT Rig` (copies the BVH next to the clips,
        checks joint names and channels against a clip) and update the todo row (which rigs have one; any vendor
        asymmetry that could not be posed away).
 

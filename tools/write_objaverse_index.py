@@ -13,7 +13,7 @@ not hold, so each clip is matched to one of the file's takes (`GLB.takes`):
 
 A clip no rule places is listed in ``unmatched.txt`` beside the index and left out.
 
-    docker compose run --rm -T test python tools/write_objaverse_index.py
+    uv run tools/write_objaverse_index.py
 """
 
 from __future__ import annotations

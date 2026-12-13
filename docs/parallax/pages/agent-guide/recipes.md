@@ -42,28 +42,27 @@ stages and reduce rules.
    pair cannot pass for one.
 3. For an FBX source (`fbx_cache`), add the rig's clips to the dataset's clip CSV, then
    run `scripts/build_fbx_cache.py --data <dataset> --species <Rig>` and
-   `tools/build_rest_fbx.py --data <dataset> <Rig>` in the `fbxsdk` container. The first
-   defaults to `--data unimate`, so pass the dataset. A `.glb` source goes through the same
-   cache script in any container (`configs/data/objaverse.yaml`); it has no rest asset or
-   writer yet, so FBX export and the verifier do not cover it.
+   `tools/build_rest_fbx.py --data <dataset> <Rig>`, both with `uv run` and the FBX SDK
+   (`uv sync --group fbx`). The first defaults to `--data unimate`, so pass the dataset.
+   A `.glb` source goes through the same cache script without the SDK
+   (`configs/data/objaverse.yaml`); it has no rest asset or writer yet, so FBX export and
+   the verifier do not cover it.
 4. Run stage 1, then stage 2, for that rig:
-   `docker compose run --rm test python scripts/process_dataset_truebones.py data=<dataset> --rigs <Rig>`,
-   then the same with `scripts/build_features.py`. Put the override before `--rigs`:
-   `--rigs` takes every value after it, so a trailing `data=` is read as a rig name
-   and the default dataset runs.
+   `uv run scripts/process_dataset_truebones.py --data <dataset> --rigs <Rig>`,
+   then the same with `scripts/build_features.py`.
 5. Run the round trip on it:
-   `docker compose run --rm -T test python -m pytest -q tests/test_roundtrip.py --dataset <dataset> -k <Rig>`
-   (BVH), and in `fbxsdk` for FBX.
+   `uv run pytest -q tests/test_roundtrip.py --dataset <dataset> -k <Rig>`
+   (BVH, and FBX when the SDK is installed).
 
 ## A dataset
 
 1. Add `configs/data/<name>.yaml`. Read `configs/data/truebones.yaml` top to bottom; a
-   variant can start from `defaults: [truebones, _self_]`, as
+   variant can start from `<<: !include truebones.yaml` and override keys below it, as
    `configs/data/truebones_bone.yaml` does.
 2. Give it `paths`, a `source:` (`bvh_files` or `fbx_cache`, or a new source per the
    first recipe), a `prepare:` chain, a `reduce:` list, and the `labels`, `corpus`,
    `filter` and `loader` blocks (`configs/data/unimate.yaml` copies them from Truebones
-   so the config composes). Optional `clips:` filters trim or drop clips in stage 1.
+   because `DataConfig` requires them). Optional `clips:` filters trim or drop clips in stage 1.
 3. Manifests go to `<paths.rigs>`, then follow the rig recipe for every rig. The test
    suite takes `--dataset <name>` and reads `data/<name>/index.jsonl`, so keep
    `paths.root` at `data/<name>`.

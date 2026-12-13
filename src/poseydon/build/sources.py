@@ -7,8 +7,8 @@ rest. Two are registered:
 
 - ``bvh_files``: every ``*.bvh`` under ``paths.raw/source/<Rig>/`` (Truebones).
 - ``fbx_cache``: FBX clips as `scripts/build_fbx_cache.py` cached them, listed by
-  a clip index (`fbx_index`): Truebones' (`data=truebones`, the vendor FBX of
-  each BVH-era action) or UniMate's (`data=unimate`), with the skeleton rebuilt
+  a clip index (`fbx_index`): Truebones' (`--data truebones`, the vendor FBX of
+  each BVH-era action) or UniMate's (`--data unimate`), with the skeleton rebuilt
   the way Blender's FBX importer would have, since UniMate exported through
   Blender.
 

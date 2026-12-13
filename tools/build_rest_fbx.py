@@ -1,7 +1,6 @@
 """Build each rig's rest asset: its vendor FBX held in the rig's rest pose.
 
-    docker compose run --rm -T --entrypoint python -e HOME=/tmp fbxsdk tools/build_rest_fbx.py \
-        [--data truebones|unimate] [Rig ...]
+    uv run tools/build_rest_fbx.py [--data truebones|unimate] [Rig ...]
 
 Writes, under `rig_cache` (`<paths.root>/cache/rigs/<Rig>/`):
 
@@ -39,12 +38,12 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from omegaconf import OmegaConf
 from scripts.build_fbx_cache import read, repaired
 
 from poseydon.build.corpus import cache_dir, rig_cache
 from poseydon.build.prepare import REST_MESH, similarity
 from poseydon.build.sources import REST_CACHE, REST_FBX, SOURCES
+from poseydon.config import load_data
 from poseydon.core.rotations import quat_to_matrix
 from poseydon.core.skeleton import SkeletonManifest
 from poseydon.io.bvh import BVH
@@ -119,7 +118,7 @@ def main() -> int:
     parser.add_argument("--data", default="truebones")
     parser.add_argument("rigs", nargs="*")
     args = parser.parse_args()
-    data = OmegaConf.load(ROOT / "configs" / "data" / f"{args.data}.yaml")
+    data = load_data(args.data, configs=ROOT / "configs")
     source = SOURCES.build(data.source)
     rigs = args.rigs or source.rigs(data)
     failed = []

@@ -2,8 +2,7 @@
 
 The reference skin must reproduce the SDK reading of the same file, the asset must
 name the vendor file it came from, and every mutation of a built round trip must turn
-the verifier red on the check that owns it. Needs the FBX SDK, so it runs in the
-`fbxsdk` container only.
+the verifier red on the check that owns it. Needs the FBX SDK (`uv sync --group fbx`).
 """
 
 import ast
@@ -196,12 +195,12 @@ def offset_one_joint_rotation(path: Path) -> None:
 def write_with_wrong_offset(path: Path, factor: float = 1.1) -> None:
     """Stand-in for a bug in `EnforceRigid`: write the restored clip again with the longest bone 10% longer
     (``factor`` 1.0 is the same rewrite with nothing wrong, the control)."""
-    from poseydon.build.pipeline import compose_build
+    from poseydon.config import load_data
     from poseydon.core.animation import RigidBodyAnimation
     from poseydon.features.reduce import apply_reduction
 
     meta = json.loads((path.parent / "case.json").read_text())
-    root = Path(compose_build([f"data={meta['data']}"]).data.paths.root)
+    root = Path(load_data(meta['data']).paths.root)
     record = RigRecord.load(root, meta["rig"])
     prepared = RigidBodyAnimation.load(root / "clips" / meta["rig"] / f"{meta['action']}.npz").as_rigid_body(joint_translation="drop")
     restored = record.restore(apply_reduction(prepared, record.reduction), facing_from=meta["action"])
@@ -252,12 +251,12 @@ def drift_yaw_over_the_clip(path: Path) -> None:
 
 def write_placement(path: Path, edit: np.ndarray) -> None:
     """Rewrite 2_prepared.fbx and 3_model.fbx as `scripts/build_stage_samples.py` does, with ``edit @ space`` as the placement."""
-    from poseydon.build.pipeline import compose_build
+    from poseydon.config import load_data
     from poseydon.core.animation import RigidBodyAnimation
     from poseydon.features.reduce import apply_reduction
 
     meta = json.loads((path.parent / "case.json").read_text())
-    root = Path(compose_build([f"data={meta['data']}"]).data.paths.root)
+    root = Path(load_data(meta['data']).paths.root)
     record = RigRecord.load(root, meta["rig"])
     prepared = RigidBodyAnimation.load(root / "clips" / meta["rig"] / f"{meta['action']}.npz").as_rigid_body(joint_translation="drop")
     for name, anim in (("2_prepared", prepared), ("3_model", apply_reduction(prepared, record.reduction))):
@@ -406,10 +405,10 @@ def drop_enforce_rigid_law(path: Path) -> None:
 def scale_one_rest_bone(path: Path) -> None:
     """The rest input the laws read (`RigRecord.asset`) with its longest bone 50% longer, the file under test
     untouched but for a rewrite."""
-    from poseydon.build.pipeline import compose_build
+    from poseydon.config import load_data
 
     meta = json.loads((path.parent / "case.json").read_text())
-    root = Path(compose_build([f"data={meta['data']}"]).data.paths.root)
+    root = Path(load_data(meta['data']).paths.root)
     scene = fbx.FBX.read(RigRecord.load(root, meta["rig"]).asset)
     world = scene.world(scene.frames()[:1])
     reach = np.linalg.norm(world[0, 1:, :3, 3] - world[0, scene.parents[1:], :3, 3], axis=-1)
@@ -482,7 +481,7 @@ MUTATIONS = [
 
 
 def _judged_lines(report):
-    """Every line but `C6` NOT RUN: Blender cannot run inside `fbxsdk`, so the real C6 run is `scripts/verify_motion.sh`."""
+    """Every line but `C6` NOT RUN: pytest never starts Blender, so the real C6 run is `scripts/verify_motion.sh`."""
     return [c for c in report.checks if (c.id, c.status) != ("C6", Status.NOT_RUN)]
 
 
@@ -521,7 +520,7 @@ def _world(path: Path) -> np.ndarray:
 @pytest.mark.parametrize("m", MUTATIONS, ids=lambda m: m.id)
 def test_verifier_goes_red(m, tmp_path):
     run = build("truebones", m.rig, m.clip, tmp_path)
-    drawn = m.id == "wrong_yaw"  # sheets are slow under QEMU: one row draws them
+    drawn = m.id == "wrong_yaw"  # sheets are slow: one row draws them
     base = judge(run, sheets=drawn)
     if not m.base_red:
         assert_green(base)
@@ -722,8 +721,8 @@ def test_symmetry_lines_exist_only_where_declared(tmp_path, monkeypatch):
 
 def test_bvh_files_with_and_without_a_mesh(tmp_path):
     """A vendor BVH through `bvh_checks` (directly, against its own source) and through `file` with no mesh anywhere."""
+    from poseydon.config import load_data
     from scripts import verify_motion
-    from poseydon.build.pipeline import compose_build
     from tools.verify.bvh import bvh_checks
     from tools.verify.case import Case, rig_skin
 
@@ -734,7 +733,7 @@ def test_bvh_files_with_and_without_a_mesh(tmp_path):
     # a joint with no position channels, so its OFFSET is where it stands
     offset = next(m.group(1) for m in re.finditer(r"(OFFSET \S+ \S+ \S+)\s+CHANNELS 3", text) if m.group(1).split() != ["OFFSET", *["0.000000"] * 3])
     head, _, motion = text.partition("MOTION")
-    skin = rig_skin(compose_build(["data=truebones"]).data, "Camel")
+    skin = rig_skin(load_data("truebones"), "Camel")
 
     def copy(name, body=text):
         (tmp_path / name).write_text(body)
@@ -746,7 +745,7 @@ def test_bvh_files_with_and_without_a_mesh(tmp_path):
     def seen(path, **kw):
         return {k: c.status.value for k, c in lines(path, **kw).items()}
 
-    green = {"B1-layout": "PASS", "B2-joints": "PASS", "B4-reader": "NOT RUN"}  # no Blender in `fbxsdk`
+    green = {"B1-layout": "PASS", "B2-joints": "PASS", "B4-reader": "NOT RUN"}  # pytest never starts Blender
     assert seen(copy("ok.bvh")) == green
     assert seen(copy("channels.bvh", text.replace(channels, "Xposition Yposition Zposition Xrotation Yrotation Zrotation", 1)))["B1-layout"] == "FAIL"
     moved = copy("offset.bvh", text.replace(offset, "OFFSET " + " ".join(f"{1.1 * float(v):.6f}" for v in offset.split()[1:]), 1))

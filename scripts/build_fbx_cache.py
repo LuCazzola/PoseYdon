@@ -1,6 +1,6 @@
 """Read a dataset's FBX or GLB clips once and cache what later stages need (FBX: with the FBX SDK).
 
-    docker compose run --rm -T --entrypoint python -e HOME=/tmp fbxsdk scripts/build_fbx_cache.py \
+    uv run scripts/build_fbx_cache.py \
         [--data unimate|truebones] [--species Alligator Horse ...] [--clips Alligator-Big_Mouth ...] [--print] [--force]
 
 One ``.npz`` per clip of the dataset's clip index (``source.index`` of
@@ -11,7 +11,7 @@ matrix of EVERY node at every integer frame of the clip's key range (floor(start
 bones is decided later), the world bind, the key range, fps, up axis and a
 per-node skin weight summary. Everything after this runs natively, with no SDK.
 
-A ``.glb`` source is read natively (`poseydon.io.gltf`, any container): its key range is in frames at
+A ``.glb`` source is read natively (`poseydon.io.gltf`, no SDK): its key range is in frames at
 30 fps, and an index with an ``animation`` column says which of its animations make each clip.
 
 Resumable: a clip whose cache holds the source's size and mtime is skipped.
@@ -39,10 +39,10 @@ import time
 from pathlib import Path
 
 import numpy as np
-from omegaconf import OmegaConf
 
 from poseydon.build.corpus import cache_dir
 from poseydon.build.sources import fbx_index, index_animations
+from poseydon.config import load_data
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBES = ROOT / "data" / "_raw" / "UniML3D" / "truebones_annotations" / "scripts" / "probes"
@@ -104,7 +104,7 @@ def read(path: Path, animation: tuple[int, ...] = (0,)) -> dict:
         from poseydon.io.gltf import GLB
 
         return _read(GLB.read(path, animation=animation))
-    from poseydon.io.fbx import FBX   # needs the FBX SDK (the `fbxsdk` container)
+    from poseydon.io.fbx import FBX   # needs the FBX SDK (`uv sync --group fbx`)
 
     fbx = FBX.read(path)
     try:
@@ -145,7 +145,7 @@ def main() -> int:
     ap.add_argument("--force", action="store_true", help="recache clips that are up to date")
     args = ap.parse_args()
 
-    data = OmegaConf.load(ROOT / "configs" / "data" / f"{args.data}.yaml")
+    data = load_data(args.data, configs=ROOT / "configs")
     raw, cache = ROOT / data.paths.raw / "source", ROOT / data.source.cache
     rows = [(species, action, file) for species, action, file in fbx_index(ROOT / data.source.index)
             if (not args.species or species in args.species)

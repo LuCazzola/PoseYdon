@@ -1,4 +1,4 @@
-# A handful of steps on CPU, for checking that a configuration composes and runs.
+# A handful of steps on CPU, for checking that a configuration loads and runs.
 max_steps: 5
 accelerator: cpu
 devices: 1

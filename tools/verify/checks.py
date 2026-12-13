@@ -742,7 +742,7 @@ def c4_zero(case: Case, cfg: dict, run: dict | None = None) -> list[Check]:
     ``C4-mesh`` (`pipeline`): the file's skin under its joints against the same skin under `rest.npz:rest`
     (the rest pose the corpus was built from, in the vendor's space), after ONE fitted similarity, judged like
     `C3-shape`; the vendor skin enters through the fit and C2a holds the file's skin to it. A chain without
-    `rest_relative` (`data=unimate`) has no rest at identity: C4-mesh, -placement and -pose are listed in ``run["not_applicable"]`` instead. ``C4-placement`` compares that fit
+    `rest_relative` (`--data unimate`) has no rest at identity: C4-mesh, -placement and -pose are listed in ``run["not_applicable"]`` instead. ``C4-placement`` compares that fit
     with the placement recorded for the zero, like `C3-placement`. ``C4-joints`` is the pose's independent
     leg (see `_zero_joints`). ``C4-pose`` (`pipeline`, the manifest's own definition): up +Y, facing +Z,
     grounded. ``C4-symmetry-skeleton`` and ``-mesh`` (`derived`) exist only for a rig and layer declared in
@@ -977,11 +977,11 @@ def rig_limits(data_name: str, rig: str, cfg: dict) -> dict:
     frames are sampled per clip. Cached at ``tmp/verify/limits/<data>/<rig>.json`` under a stamp of `LIMITS_VERSION`,
     ``n_frames``, the margin, the reference file and every clip's name, size and mtime: any change re-measures.
     A quantity no clip could measure is absent from ``limit``; a clip that cannot drive the skin is named in ``skipped``."""
-    from poseydon.build.pipeline import compose_build  # noqa: PLC0415
     from poseydon.build.sources import fbx_index  # noqa: PLC0415
+    from poseydon.config import load_data  # noqa: PLC0415
     from poseydon.export import RigRecord  # noqa: PLC0415
 
-    data = compose_build([f"data={data_name}"]).data
+    data = load_data(data_name)
     reference = rig_skin(data, rig)
     held = sorted(RigRecord.load(Path(data.paths.root), rig).fixed)
     clips = sorted((a, Path(data.paths.raw) / "source" / f) for r, a, f in fbx_index(data.source.index) if r == rig)

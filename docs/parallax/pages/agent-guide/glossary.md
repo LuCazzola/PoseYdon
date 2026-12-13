@@ -19,7 +19,7 @@ Terms, units and conventions the code uses without explaining.
 | still joint | A joint, with its subtree, that never rotates more than the configured `degrees` (`drop_still`) over any clip of its rig. |
 | promoted root | A rig whose file root is a ground locator; `promote_root:` moves the root onto the body joint. |
 | fold into root | Merging a zero-length sole child of the root into the root (Biped `Hips` over `Bip01_Pelvis`). |
-| reference | The published implementation in `external/neural_motion_blending/` (read-only), the parity target. Not the same as the verifier's *reference skin*. |
+| reference | The published implementation this was ported from and measured against while porting. Not the same as the verifier's *reference skin*. |
 
 ## Conventions
 

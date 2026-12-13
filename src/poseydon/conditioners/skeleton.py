@@ -128,7 +128,7 @@ class JointNames(Conditioner):
 
     Embeddings are read from a cache built once by
     `tools/build_joint_name_cache.py`, because computing them needs
-    `transformers` and the training image deliberately does not carry it.
+    `transformers` (the `text` group), which training deliberately does not need.
     """
 
     name = JOINT_NAMES
@@ -141,8 +141,7 @@ class JointNames(Conditioner):
         if not path.exists():
             raise FileNotFoundError(
                 f"joint-name embeddings are missing at {path}. Build them once with:\n"
-                f"  docker compose run --rm --entrypoint python compat "
-                f"tools/build_joint_name_cache.py\n"
+                f"  uv run --group text tools/build_joint_name_cache.py\n"
                 f"or drop `{JOINT_NAMES}` from `conditioners:` to train without them "
                 f"(which is NOT what the reference does)."
             )

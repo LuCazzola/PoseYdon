@@ -26,7 +26,8 @@ every remaining red is reported as a finding with its rig, clip, check and value
 
 ## Commands
 
-All run on the host and call docker compose; nothing needs host Python.
+They run the SDK side with `uv run` (`uv sync --group fbx` first) and Blender from
+`third_party/blender` or `$BLENDER` (`scripts/fetch_third_party.sh --accept-fbx-license` fetches both).
 
 ```bash
 scripts/verify_motion.sh --rig Camel [--clip bite] [--data truebones] [--out DIR]   # build, read in Blender, judge
@@ -37,7 +38,7 @@ scripts/verify_motion.sh file OUT.bvh --reference USER.bvh             # a BVH, 
 
 - `--data` defaults to `truebones`; `--clip` to the rig's first training clip that has a vendor FBX. A wrong
   `--clip` lists the ones the rig has.
-- `file` paths must be inside the checkout, relative to its root (the containers mount only the checkout).
+- `file` paths are absolute or relative to the checkout root (the script runs from there).
 - The exit status is 0 only when every line is PASS or ALLOWED. The console prints one short line per check;
   each run directory (`<out>/<Rig>__<clip>/`, `--out` defaults to `tmp/verify`) holds the full `report.txt`,
   `report.json` and `sheets/`.
@@ -54,14 +55,14 @@ writers and readers.
 |---|---|---|
 | `src/poseydon/io`, `src/poseydon/export`, applying a reduction | yes, live | nothing |
 | stage 1 (`src/poseydon/build`, a `prepare:` chain, a manifest) or which joints stage 2 keeps | **no: the old corpus on disk is judged, and passes** | rebuild that rig's stage 1 and 2 (`docs/parallax/pages/agent-guide/recipes.md`); that rewrites the live corpus, so ask the owner first |
-| a rest pose, `tools/build_rest_fbx.py` | only after the asset is rebuilt | `tools/build_rest_fbx.py --data D Rig` in `fbxsdk`, then stage 1 and 2 as above |
+| a rest pose, `tools/build_rest_fbx.py` | only after the asset is rebuilt | `uv run tools/build_rest_fbx.py --data D Rig`, then stage 1 and 2 as above |
 
 **A rig needs a rest asset that names its vendor file.** `<Rig>: FAILED LookupError: ... records no source_fbx`
 means the asset predates that record. Rebuilding it adds the record and has left every other array identical on
 the rigs tried; keep a copy of `data/<D>/cache/rigs/<Rig>/` and compare if the change you are judging touches it:
 
 ```bash
-docker compose run --rm -T --entrypoint python -e HOME=/tmp fbxsdk tools/build_rest_fbx.py --data truebones Horse
+uv run tools/build_rest_fbx.py --data truebones Horse
 ```
 
 Rigs worth picking, by what they exercise: Goat (root fold, a clean baseline), Dog (still joints), Camel, Crow,

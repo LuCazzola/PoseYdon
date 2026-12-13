@@ -2,8 +2,8 @@
 
 Code: `src/poseydon/process`, `src/poseydon/models`, `src/poseydon/sampling`, `src/poseydon/ops`, `src/poseydon/conditioners`, `src/poseydon/losses`, `src/poseydon/training`
 
-The reference implementation (`external/neural_motion_blending/`, kept read-only as the
-parity reference) folds sampling, editing and the user-facing task into the model.
+The reference implementation (the published code this was ported from and measured
+against) folds sampling, editing and the user-facing task into the model.
 PoseYdon splits them into separate concepts, each with its own registry.
 
 | Concept | Owns | Knows nothing about |
@@ -56,6 +56,7 @@ the recipe's `reconstruct` and a `--guidance-scale`, while the callback passes n
 `reconstruct` and loops over `validation.guidance_scales`.
 
 A checkpoint carries the recipe it was trained with (`src/poseydon/training/recipe.py`).
-Sampling recomposes its config from `configs/sample.yaml`, and the recipe turns a
+Sampling loads its config from `configs/sample.yaml`, and the recipe turns a
 `features:` mismatch into an error instead of output with the right shapes and the wrong
-meaning.
+meaning. Both sides are filled with the schema's defaults before they are compared, so a
+key an older recipe never recorded compares as its default.

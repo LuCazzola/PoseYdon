@@ -53,7 +53,7 @@ clips:
 reduce: []
 
 # Below: PoseYdon defaults, not part of UniMate's recipe, copied from
-# truebones.yaml so the config composes.
+# truebones.yaml because DataConfig requires them.
 labels:
   joint_names: {type: humanize, lowercase: true, expand_sides: true}
   contact:

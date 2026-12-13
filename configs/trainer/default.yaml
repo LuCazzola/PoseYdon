@@ -26,6 +26,6 @@ log_every_n_steps: 50
 # second-moment estimate, so a 115-norm step still moves the weights by about
 # `lr`, and a large gradient changes the direction rather than the distance.
 #
-# For a spike guard rather than a leash, `trainer.gradient_clip_val=30` sits
+# For a spike guard rather than a leash, `--trainer.gradient_clip_val 30` sits
 # just below the measured p99 and leaves 99% of steps untouched.
 gradient_clip_val: null

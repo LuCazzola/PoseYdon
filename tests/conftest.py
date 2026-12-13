@@ -17,6 +17,6 @@ def pytest_terminal_summary(terminalreporter):
     if any("fbx" in report.nodeid for report in skipped):
         terminalreporter.write_line(
             "NOTE: the FBX round trip was skipped (no FBX SDK here); this run checked "
-            "BVH only. Run it in the `fbxsdk` container to check both formats.",
+            "BVH only. `uv sync --group fbx` to check both formats.",
             yellow=True,
         )

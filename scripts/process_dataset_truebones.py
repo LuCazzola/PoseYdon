@@ -5,9 +5,10 @@ raw clip under ``paths.raw/source/<Rig>/``, runs it through the dataset's
 ``prepare:`` chain (`poseydon.build.prepare.chain_from`) and writes the result
 to ``paths.root/clips/<Rig>/<action>.bvh``. The fitted transform, and the chain
 itself, go to ``rigs/<Rig>/preproc.npz`` so the corpus can be turned back into
-what it came from. The dataset is `configs/build.yaml`'s ``data`` group:
+what it came from. The dataset is `configs/build.yaml`'s ``data``, changed by
+any other `--key value` (`poseydon.config`):
 
-    docker compose run --rm test python scripts/process_dataset_truebones.py [--rigs Lion ...] [data=truebones_bone]
+    uv run scripts/process_dataset_truebones.py [--rigs Lion ...] [--data truebones_bone]
 """
 
 from __future__ import annotations
@@ -20,11 +21,9 @@ import warnings as warnings_module
 from pathlib import Path
 
 import numpy as np
-from omegaconf import DictConfig
 
 from poseydon.build.clips import CLIP_OPS, MaxLength, apply_clip_ops
 from poseydon.build.corpus import rest_action
-from poseydon.build.pipeline import compose_build
 from poseydon.build.prepare import (
     CLIP,
     BoneRelative,
@@ -37,6 +36,7 @@ from poseydon.build.prepare import (
 )
 from poseydon.build.report import PreparationReport
 from poseydon.build.sources import SOURCES
+from poseydon.config import CorpusConfig, DataConfig, load
 from poseydon.core.rotations import QUAT_IDENTITY, euler_to_quat, quat_apply, quat_inverse
 from poseydon.core.skeleton import ManifestError, SkeletonManifest, resolve
 from poseydon.ingest.pipeline import available_rigs
@@ -59,7 +59,7 @@ def chain_for(prepare, source_channels: tuple[tuple[str, ...], ...] | None) -> P
 
 
 def process_species(
-    manifest: SkeletonManifest, data: DictConfig, dropped: dict[str, str] | None = None,
+    manifest: SkeletonManifest, data: DataConfig, dropped: dict[str, str] | None = None,
     prepared: dict[str, dict] | None = None,
 ) -> tuple[int, list[str], int]:
     """Prepare every raw clip for one rig. Returns (n_written, warnings, n_frames).
@@ -72,7 +72,7 @@ def process_species(
     """
     warnings: list[str] = []
     dropped = {} if dropped is None else dropped
-    ops = CLIP_OPS.build_all(data.get("clips"))
+    ops = CLIP_OPS.build_all(data.clips)
     windowed = any(isinstance(op, MaxLength) and op.mode == "windows" for op in ops)
     out_root = Path(data.paths.root)
     source = SOURCES.build(data.source)
@@ -99,7 +99,7 @@ def process_species(
     except (ValueError, ManifestError) as error:   # e.g. a facing joint the rig cleanup removed
         return 0, [f"{manifest.name}: {error}"], 0
     warnings.extend(str(w.message) for w in caught)
-    dropped.update(source.dropped)   # empty for `bvh_files`: `data=truebones` writes what it always did
+    dropped.update(source.dropped)   # empty for `bvh_files`: `--data truebones` writes what it always did
     report.dropped.update(source.dropped)
 
     # A rig-level op judges the skeleton as the clips will have it; a rest pose
@@ -286,7 +286,7 @@ def _sanity_check(
     # Upright, or a wrong or missing `up_axis:` in the manifest. On its side,
     # the right-to-left direction across hips and shoulders turns vertical;
     # upside down, the feet sit clearly above the hips and shoulders. Read on
-    # the posed rest frame: without `rest_relative` (`data=unimate`) the rest
+    # the posed rest frame: without `rest_relative` (`--data unimate`) the rest
     # rotations carry the shape and the offsets alone are not the rest pose.
     if not faced:
         print(f"{label} no facing pair: left as it stands")
@@ -317,7 +317,7 @@ def _sanity_check(
 
     # Every joint but the root (which carries `FaceAxis`'s turn) reads as
     # identity at the rest frame. Only `rest_relative` makes it so: a chain
-    # without it (`data=unimate`, whose bind pose keeps its joints' own frames)
+    # without it (`--data unimate`, whose bind pose keeps its joints' own frames)
     # skips the check.
     if "rest_relative" in stages:
         identity_err = float(
@@ -342,7 +342,7 @@ def _float32_end_frames(end: float) -> int:
     return int(np.ceil(np.float32(np.float32(ktime / 46186158000) * np.float32(30)))) + 1
 
 
-def check_against(reference: Path, data: DictConfig, prepared: dict[str, dict], dropped: dict[str, str],
+def check_against(reference: Path, data: DataConfig, prepared: dict[str, dict], dropped: dict[str, str],
                   n_written: int, n_frames: int) -> None:
     """Compare the build with UniMate's published Truebones sidecars; print four lines.
 
@@ -397,15 +397,15 @@ def check_against(reference: Path, data: DictConfig, prepared: dict[str, dict], 
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     allow_abbrev=False)
     parser.add_argument("--rigs", nargs="*", default=None, help="rig names to process (default: every rig under paths.rigs)")
     parser.add_argument("--check-against", type=Path, default=None, metavar="DIR",
-                        help="UniMate's published sidecars (data=unimate): print the replication report, "
+                        help="UniMate's published sidecars (--data unimate): print the replication report, "
                              "write <paths.root>/replication.json")
     parser.add_argument("--config-name", default="build")
-    parser.add_argument("overrides", nargs="*", help="Hydra overrides, e.g. data=truebones_bone")
-    args = parser.parse_args()
-    data = compose_build(args.overrides, config_name=args.config_name).data
+    args, overrides = parser.parse_known_args()
+    data = load(CorpusConfig, args.config_name, overrides).data
 
     rig_names = available_rigs(data.paths.rigs)
     if args.rigs is not None:
@@ -429,7 +429,7 @@ def main() -> None:
         all_warnings.extend(warnings)
 
     print(f"\ntotal: {total_written} clips written across {len(rig_names)} rigs")
-    if data.get("clips"):
+    if data.clips:
         Path(data.paths.root, "dropped.json").write_text(json.dumps(dropped, indent=2, sort_keys=True) + "\n")
         print(f"training clips: {total_written}, frames: {total_frames}; dropped: {len(dropped)}")
     if args.check_against is not None:

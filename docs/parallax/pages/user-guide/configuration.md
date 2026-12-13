@@ -1,6 +1,6 @@
 # Configuration
 
-Code: `src/poseydon/core/registry.py`, `src/poseydon/core/skeleton.py`, `src/poseydon/training/build.py`, `configs`
+Code: `src/poseydon/config.py`, `src/poseydon/core/registry.py`, `src/poseydon/core/skeleton.py`, `src/poseydon/training/build.py`, `configs`
 
 ## Every component is a registered name
 
@@ -8,17 +8,27 @@ Each config slot that builds an object names a registered class by `type:`. The 
 the entry becomes its arguments, as in mmengine's `build_from_cfg`
 (`src/poseydon/core/registry.py`). Slots whose entries take no arguments use the bare name
 (`features:`, `conditioners:`), and `losses:` maps each name to its weight. Each slot has
-its own registry, so short names only need to be unique within that slot.
+its own registry, so short names only need to be unique within that slot. The registry
+generates each class's config dataclass from its constructor signature, so the
+constructor is the one place an argument is declared: an unknown key or a wrongly typed
+value fails when the config loads, not when the object is built.
 `poseydon list` prints most registries; it leaves out sources, clip ops,
 reconstructors, IK terms, solvers and latent-mix schedules.
 
-A config's `custom_imports` are imported first, so a user can register a class of their
-own and name it the same way, without editing the library (`src/poseydon/training/build.py`).
+A config's `custom_imports` are imported before it is decoded, so a user can register a
+class of their own and name it the same way, without editing the library.
 
-Configs are composed with Hydra (`configs/train.yaml`, `configs/sample.yaml`,
-`configs/build.yaml`). A dataset is one file under `configs/data/`, and it reads top to
-bottom as the life of one clip: `paths`, `source`, `prepare` (stage 1), `reduce` and
-`labels` (stage 2), `filter`, `loader`.
+Configs are draccus dataclasses (`src/poseydon/config.py`: `TrainConfig`, `SampleConfig`,
+`CorpusConfig`) filled from `configs/train.yaml`, `configs/sample.yaml` and
+`configs/build.yaml`, which pull in one file per group with `!include`. Overrides are
+`--key value` on the command line, applied in this order: a group name swaps the whole
+block for its file (`--data unimate` reads `configs/data/unimate.yaml`); a changed
+`.type` clears the block's other keys, so `--model.type anytop` drops MoDiffAE's
+arguments; then dotted values set single keys (`--data.loader.batch_size 32`).
+`poseydon train --print-config` shows the result. A dataset is one file under
+`configs/data/`, and it reads top to bottom as the life of one clip: `paths`, `source`,
+`prepare` (stage 1), `reduce` and `labels` (stage 2), `filter`, `loader`. A variant
+starts from `<<: !include truebones.yaml`, a shallow merge, and overrides below it.
 
 ## Per-character facts live in manifests, named by joint
 

@@ -8,6 +8,7 @@ re-exported rig fails loudly rather than silently mirroring the character.
 
 from __future__ import annotations
 
+import dataclasses
 import difflib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -303,11 +304,6 @@ def contact_defaults(contact: Mapping | None) -> dict:
     """A dataset's ``labels.contact`` as `SkeletonManifest.load` defaults."""
     if contact is None:
         return {}
-    try:
-        from omegaconf import OmegaConf
-
-        if OmegaConf.is_config(contact):
-            contact = OmegaConf.to_container(contact, resolve=True)
-    except ImportError:  # pragma: no cover
-        pass
+    if dataclasses.is_dataclass(contact):
+        contact = dataclasses.asdict(contact)
     return {"contact": dict(contact)}

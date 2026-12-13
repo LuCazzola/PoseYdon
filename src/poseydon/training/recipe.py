@@ -1,6 +1,6 @@
 """What a checkpoint was trained with, recorded beside it.
 
-`poseydon sample` recomposes its config from `configs/sample.yaml`, so a
+`poseydon sample` reads its config from `configs/sample.yaml`, so a
 checkpoint sampled under a different `features:` than it was trained with
 produces silent garbage -- the right shapes, the wrong meaning. The recipe
 makes that mismatch loud. Plan B's retarget path reads it too, which is why it
@@ -9,11 +9,15 @@ lives here and not in the CLI.
 
 from __future__ import annotations
 
+import typing
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from omegaconf import DictConfig, OmegaConf
+import draccus
+import yaml
+
+from poseydon.config import TrainConfig, to_dict
 
 RECIPE_FILE = "recipe.yaml"
 
@@ -23,8 +27,8 @@ RECIPE_FILE = "recipe.yaml"
 # with unless the config names one of its own.
 DEFAULT_RECONSTRUCT = "positions_ik"
 
-# Dotted paths into the composed config, recorded verbatim. `features` is the
-# feature group (blocks and their normalization), composed into BOTH
+# Dotted paths into the decoded config, recorded verbatim. `features` is the
+# feature group (blocks and their normalization), included in BOTH
 # `train.yaml` and `sample.yaml`; `data.*` is the dataset. What they record is
 # the DECLARED policy, not provenance read back out of `rigs/<Rig>/stats.npz`:
 # they catch a policy that changed since the checkpoint was trained, not a
@@ -75,49 +79,53 @@ CHECKED: tuple[str, ...] = (
 )
 
 
-def _plain(value: Any) -> Any:
-    """Containers, not config nodes, so the YAML is self-contained and compares."""
-    if OmegaConf.is_config(value):
-        return OmegaConf.to_container(value, resolve=True)
-    return value
+def _select(tree: Mapping, path: str, default: Any = None) -> Any:
+    for key in path.split("."):
+        if not isinstance(tree, Mapping) or key not in tree:
+            return default
+        tree = tree[key]
+    return tree
 
 
-def recipe_of(config: DictConfig) -> DictConfig:
-    """The mapping recorded for a run, drawn from its composed config."""
-    recipe = OmegaConf.create({})
+def _put(tree: dict, path: str, value: Any) -> None:
+    *parents, leaf = path.split(".")
+    for key in parents:
+        tree = tree.setdefault(key, {})
+    tree[leaf] = value
+
+
+def recipe_of(config: Any) -> dict:
+    """The mapping recorded for a run, drawn from its decoded config."""
+    tree = to_dict(config)
+    recipe: dict = {}
     for path in RECORDED:
-        OmegaConf.update(
-            recipe, path, _plain(OmegaConf.select(config, path)), force_add=True
-        )
-    reconstruct = OmegaConf.select(config, "reconstruct.name")
-    OmegaConf.update(
-        recipe, "reconstruct", str(reconstruct or DEFAULT_RECONSTRUCT), force_add=True
-    )
+        _put(recipe, path, _select(tree, path))
+    _put(recipe, "reconstruct", str(_select(tree, "reconstruct.name") or DEFAULT_RECONSTRUCT))
     return recipe
 
 
-def write_recipe(config: DictConfig, run_dir: str | Path) -> Path:
+def write_recipe(config: Any, run_dir: str | Path) -> Path:
     """Write `<run_dir>/recipe.yaml` and return its path."""
     path = Path(run_dir) / RECIPE_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
-    OmegaConf.save(recipe_of(config), path)
+    path.write_text(yaml.safe_dump(recipe_of(config), sort_keys=False))
     return path
 
 
-def read_recipe(path: str | Path) -> DictConfig:
+def read_recipe(path: str | Path) -> dict:
     """Load a recipe from a file, or from `recipe.yaml` inside a directory."""
     path = Path(path)
     if path.is_dir():
         path = path / RECIPE_FILE
-    recipe = OmegaConf.load(path)
-    if not isinstance(recipe, DictConfig):
+    recipe = yaml.safe_load(path.read_text())
+    if not isinstance(recipe, dict):
         raise TypeError(f"{path} is not a recipe mapping")
     return recipe
 
 
 def recipe_from_checkpoint(
     state: Mapping[str, Any], checkpoint: str | Path
-) -> DictConfig | None:
+) -> dict | None:
     """The recipe a checkpoint carries, else the one written beside its run.
 
     Checkpoints live in `<run>/checkpoints/`, the recipe in `<run>/`, so the
@@ -126,7 +134,7 @@ def recipe_from_checkpoint(
     """
     recorded = state.get("hyper_parameters", {}).get("recipe")
     if recorded is not None:
-        return OmegaConf.create(dict(recorded))
+        return dict(recorded)
 
     directory = Path(checkpoint).parent
     for candidate in (directory / RECIPE_FILE, directory.parent / RECIPE_FILE):
@@ -169,7 +177,7 @@ def _override_hint(rows: list[tuple[str, Any, Any]]) -> str:
 
     `configs/sample.yaml` defaults to `model: anytop` while the run trains
     `modiffae`, so the first person to sample a run checkpoint meets this
-    message. Telling them `model=modiffae` is the whole difference between a
+    message. Telling them `--model modiffae` is the whole difference between a
     guard that reports a problem and one that answers it.
     """
     hints = []
@@ -177,22 +185,41 @@ def _override_hint(rows: list[tuple[str, Any, Any]]) -> str:
         group, _, field = path.rpartition(".")
         if field == "type" and isinstance(was, str):
             # `type: modiffae` is `configs/model/modiffae.yaml`
-            hints.append(f"{group}={was}")
+            hints.append(f"--{group} {was}")
     if not hints:
         return ""
     return "\nThis is a different config group. Re-run with: " + " ".join(hints)
 
 
-def check_recipe(active: DictConfig, recorded: DictConfig) -> None:
+def _complete(path: str, value: Any) -> Any:
+    """``value`` with every default of the field at ``path`` filled in, so a recipe that
+    records only what its config set (every recipe written before configs were typed)
+    compares equal to one that records everything. As written when it does not decode."""
+    kind: Any = TrainConfig
+    for key in path.split("."):
+        hints = typing.get_type_hints(kind)
+        if key not in hints:
+            return value
+        kind = hints[key]
+    try:
+        return draccus.encode(draccus.decode(kind, value), kind)
+    except Exception:  # noqa: BLE001 - a recipe from another schema still compares as written
+        return value
+
+
+def check_recipe(active: Any, recorded: Mapping) -> None:
     """Raise unless a recorded recipe agrees with the configuration in force.
 
-    `active` may be a composed config or another recipe: both carry the checked
+    `active` may be a decoded config or another recipe: both carry the checked
     keys at the same paths.
     """
+    active = active if isinstance(active, Mapping) else to_dict(active)
     rows: list[tuple[str, Any, Any]] = []
     for path in CHECKED:
-        was = _plain(OmegaConf.select(recorded, path, default=ABSENT))
-        now = _plain(OmegaConf.select(active, path, default=ABSENT))
+        was = _select(recorded, path, ABSENT)
+        now = _select(active, path, ABSENT)
+        if was is not ABSENT and now is not ABSENT:
+            was, now = _complete(path, was), _complete(path, now)
         if was != now:
             # A key the RECORDED side lacks is a key that postdates the recipe,
             # and a recipe has nothing to say about a key that did not exist

@@ -15,12 +15,10 @@ BVH file, or an FBX cache: Truebones' vendor FBX or UniMate's) and cut to the fr
 OFFSET block) is asserted for `bvh_files` alone.
 
 `test_round_trip_fbx` closes the same loop in FBX, the format animators use.
-It needs the Autodesk FBX SDK, which only the `fbxsdk` container has, and runs
-there alongside the BVH test. One test per clip, so `-k Camel` or
-`-k Camel/bite` narrows the probe:
+It needs the Autodesk FBX SDK (`uv sync --group fbx`) and is skipped without it.
+One test per clip, so `-k Camel` or `-k Camel/bite` narrows the probe:
 
-    docker compose run --rm -T test python -m pytest -q tests/test_roundtrip.py --dataset truebones
-    docker compose run --rm -T fbxsdk python -m pytest -q tests/test_roundtrip.py --dataset truebones
+    uv run pytest -q tests/test_roundtrip.py --dataset truebones
 
 What is asserted is what the round trip promises (docs/parallax/pages/user-guide/round-trip.md):
 structure exact, root trajectory exact, every observable world rotation exact,
@@ -49,9 +47,9 @@ import pytest
 from scripts.process_dataset_truebones import chain_for
 
 from poseydon.build.corpus import rest_action
-from poseydon.build.pipeline import compose_build
 from poseydon.build.prepare import RigEvidence
 from poseydon.build.sources import SOURCES
+from poseydon.config import CorpusConfig, load
 from poseydon.core.animation import RigidBodyAnimation
 from poseydon.core.rotations import quat_between, quat_inverse, quat_mul, rotation_part
 from poseydon.core.skeleton import SkeletonManifest, contact_defaults, resolve
@@ -102,9 +100,9 @@ _configs: dict = {}
 
 
 def _config(dataset: str):
-    """`configs/build.yaml` for this dataset (`data=<dataset>`)."""
+    """`configs/build.yaml` for this dataset (`--data <dataset>`)."""
     if dataset not in _configs:
-        _configs[dataset] = compose_build([f"data={dataset}"])
+        _configs[dataset] = load(CorpusConfig, "build", ["--data", dataset])
     return _configs[dataset]
 
 
@@ -383,8 +381,8 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
     if (rigs.parent / "cache").is_dir():   # rest assets are found under `paths.root`
         (tmp_path / "cache").symlink_to((rigs.parent / "cache").resolve())
     run = subprocess.run(
-        [sys.executable, "scripts/process_dataset_truebones.py", f"data={dataset}", f"data.paths.root={tmp_path}",
-         f"data.paths.rigs={tmp_path}/rigs", f"data.paths.index={tmp_path}/index.jsonl", "--rigs", "Ghost", rig],
+        [sys.executable, "scripts/process_dataset_truebones.py", "--data", dataset, f"--data.paths.root={tmp_path}",
+         f"--data.paths.rigs={tmp_path}/rigs", f"--data.paths.index={tmp_path}/index.jsonl", "--rigs", "Ghost", rig],
         capture_output=True, text=True,
     )
     assert run.returncode == 0, run.stderr[-2000:]
@@ -442,7 +440,7 @@ def test_round_trip_fbx(clip: Path, tmp_path, request):
        the prepared clip (for the model view: its expansion) has it.
     """
     fbx = pytest.importorskip(
-        "poseydon.io.fbx", reason="needs the fbxsdk container", exc_type=ImportError
+        "poseydon.io.fbx", reason="needs the FBX SDK (uv sync --group fbx)", exc_type=ImportError
     )
     dataset = request.config.getoption("--dataset")
     data = _config(dataset).data
