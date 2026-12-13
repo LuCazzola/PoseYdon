@@ -63,12 +63,9 @@ RECORDED: tuple[str, ...] = (
 # level deep, though -- `_rows` recurses a single level into a block, so a
 # leaf value (`model.n_heads`) is its own row but a key added INSIDE a
 # nested block (e.g. `model.masking.limbs`, one level under `model`) makes
-# the whole block compare as one dict-vs-dict row. An old recipe missing
-# that leaf still records the block as a real (smaller) dict, not ABSENT,
-# so the comparison is a genuine mismatch and `check_recipe` raises. The
-# cost of adding a path here is `load_state_dict` failing later instead of
-# here; the cost of adding a key inside an existing checked block is that
-# every recipe written before it now fails HERE, immediately.
+# the whole block compare as one dict-vs-dict row. `_complete` fills an old
+# recipe's block with today's defaults first, so a key added inside it
+# compares as its default instead of failing every older recipe.
 CHECKED: tuple[str, ...] = (
     "features",
     "conditioners",

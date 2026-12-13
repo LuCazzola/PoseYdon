@@ -6,12 +6,19 @@ Code: `src/poseydon/config.py`, `src/poseydon/core/registry.py`, `src/poseydon/c
 
 Each config slot that builds an object names a registered class by `type:`. The rest of
 the entry becomes its arguments, as in mmengine's `build_from_cfg`
-(`src/poseydon/core/registry.py`). Slots whose entries take no arguments use the bare name
-(`features:`, `conditioners:`), and `losses:` maps each name to its weight. Each slot has
+(`src/poseydon/core/registry.py`). `features.blocks` and `conditioners:` list bare names,
+and `losses:` maps each name to its weight. A conditioner is built with no arguments
+(`CONDITIONERS.get(name)()` in `src/poseydon/data/dataset.py` and `collate.py`), so
+`topology`'s `max_path` and `joint_names`'s `cache` (`DEFAULT_JOINT_NAME_CACHE`, Truebones' T5 cache,
+for every dataset) keep their defaults. `reconstruct:` in `configs/sample.yaml` is not a
+registry slot either: a `Reconstruct` dataclass names its reconstructor by `name:`, and
+`iterations` and `smoothness` repeat `SolvedPositions`' defaults. Each slot has
 its own registry, so short names only need to be unique within that slot. The registry
-generates each class's config dataclass from its constructor signature, so the
-constructor is the one place an argument is declared: an unknown key or a wrongly typed
-value fails when the config loads, not when the object is built.
+generates each class's config dataclass from its constructor signature. In a `type:`
+slot, an unknown key or an unknown type fails when the config loads; values are coerced
+rather than checked, so a `str` field takes anything, `null` passes for any field, and an
+unannotated constructor argument takes any value. Bare names in `features.blocks`,
+`conditioners:` and `losses:` fail only when the object is built.
 `poseydon list` prints most registries; it leaves out sources, clip ops,
 reconstructors, IK terms, solvers and latent-mix schedules.
 
@@ -24,7 +31,9 @@ Configs are draccus dataclasses (`src/poseydon/config.py`: `TrainConfig`, `Sampl
 `--key value` on the command line, applied in this order: a group name swaps the whole
 block for its file (`--data unimate` reads `configs/data/unimate.yaml`); a changed
 `.type` clears the block's other keys, so `--model.type anytop` drops MoDiffAE's
-arguments; then dotted values set single keys (`--data.loader.batch_size 32`).
+arguments and starts from AnyTop's constructor defaults, not from
+`configs/model/anytop.yaml` (`name_embedding_dim` is `null` there, 768 with `--model anytop`);
+then dotted values set single keys (`--data.loader.batch_size 32`).
 `poseydon train --print-config` shows the result. A dataset is one file under
 `configs/data/`, and it reads top to bottom as the life of one clip: `paths`, `source`,
 `prepare` (stage 1), `reduce` and `labels` (stage 2), `filter`, `loader`. A variant
