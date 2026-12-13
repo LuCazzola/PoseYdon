@@ -120,7 +120,7 @@ right joints by name (the tokens in `symmetry_sides`, `configs/verify/verify.yam
 joints' extent (the line's value) and the mirrored world rotation in degrees (in `where`), each within its limit. `C4-symmetry-mesh` measures
 the distance from every mirrored vertex of the modelled skins to the nearest vertex (`scipy.spatial.cKDTree`), as a fraction of mesh extent.
 Blind spot: a joint whose name matches no token has no partner and is not judged. The measured values per rig are in the owner's hands
-(the table is kept under `.superpowers/`, which is not published). `tests/test_verify.py` declares a Goat limit in a temporary config: a clean
+(the table is kept outside the repo and not published). `tests/test_verify.py` declares a Goat limit in a temporary config: a clean
 run passes both lines, a hind leg turned 10 degrees fails the skeleton line, an undeclared rig has no line.
 
 Known disagreement, Crow (`ascend`): C6 FAILs on `2_prepared`, `3_model` and `4_roundtrip` (4.9e-3 of extent; fitted

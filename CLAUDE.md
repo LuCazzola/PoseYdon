@@ -21,10 +21,9 @@ and the **tooling** around it (`scripts/`, `tools/`, `configs/`, `tests/`,
 - Tickets (bugs left unfixed, ideas worth keeping) are opened, edited and closed
   only with the scripts in `docs/parallax/tools/`; how is in
   `docs/parallax/pages/tickets/index.md`.
-- Design specs and implementation plans from planning workflows (e.g. the
-  superpowers skills) are working notes, not documentation: write them under
-  `.superpowers/` (gitignored), never into `docs/`, and never cite them from the
-  docs. Reasoning that matters goes into docstrings, commit messages and the
+- Design specs and implementation plans are working notes, not documentation:
+  keep them under `tmp/` (gitignored), never in `docs/`, and never cite them from
+  the docs. Reasoning that matters goes into docstrings, commit messages and the
   docs pages.
 - **The site is public.** Nothing private goes in `docs/`: no host names, no
   credentials, no licensed vendor data.
@@ -45,10 +44,10 @@ and the **tooling** around it (`scripts/`, `tools/`, `configs/`, `tests/`,
 - **Distrust every test, green ones included.** A pass proves only what the test
   actually asserts. Before relying on one, read its assertions and break the code
   it covers to watch it go red; a test that cannot go red gets deleted. Report each
-  result with what ran (which container, which dataset, which rigs).
+  result with what ran (which machine, which dataset, which rigs).
 - The same goes for scripts: don't bloat `scripts/`. Extend the existing entry
   point rather than adding a new script for a one-off check (probes go in
-  gitignored `.superpowers/`).
+  gitignored `tmp/`).
 
 ## Agent Behavior
 

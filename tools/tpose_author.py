@@ -24,7 +24,7 @@ WORKFLOW (through `uv run`; the first step needs `uv sync --group fbx`)
           twin pairs, midline joints, legs, and the vendor skin as inf_j / inf_u / inf_w) and <Rig>_faces.npz
     2. look at the animal in its own clips (what a natural stance, paw and finger placement look like):
          uv run tools/tpose_author.py ref OUT Rig __Walk.bvh 0         (sheet + paws of a clip frame)
-    3. write the rig's config (YAML, ops below) to .superpowers/tpose/manual/<Rig>.yaml (or start from RIGS here)
+    3. write the rig's config (YAML, ops below) to configs/tpose/<Rig>.yaml (or start from RIGS here)
        and pose it; iterate on the renders:
          uv run tools/tpose_author.py pose OUT Rig --paws LeftFrontPaw LeftHindPaw
        -> OUT/<Rig>_tpose.bvh, OUT/sheet_<Rig>.png (front / side / top / 3/4 of the shaded skinned mesh with the
@@ -134,7 +134,7 @@ from scipy.spatial.transform import Rotation
 from tools.verify.sheet import _plt, draw
 
 PROB = Path("tmp/tposes4")                     # problem + faces files (build output)
-CONFIGS = Path(".superpowers/tpose/manual")    # a <Rig>.yaml here overrides RIGS below
+CONFIGS = Path("configs/tpose")                 # a <Rig>.yaml here overrides RIGS below
 RAW = Path("data/_raw/truebones/source")
 M = np.diag([-1.0, 1, 1])
 
