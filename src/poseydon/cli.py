@@ -300,8 +300,8 @@ def _retarget(args: argparse.Namespace) -> int:
         result = run_retarget(
             model=model,
             process=build_process(config),
-            # DDPM, per spec section 6: retargeting has no transition zone to
-            # anchor, so DDIM inversion buys nothing.
+            # DDPM: retargeting has no transition zone to anchor, so DDIM
+            # inversion buys nothing.
             sampler=DDPM(),
             dataset=dataset,
             content=args.content,

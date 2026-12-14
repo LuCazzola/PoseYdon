@@ -1,8 +1,8 @@
 """Joint names a text encoder can read.
 
 `SkeletonManifest.strip_joint_prefix` existed, was parsed, was documented, and
-was read by nothing -- the same dead-key pattern `tpose` carried before plan A1
-removed it. The replacement COMPUTES the prefix from the rig's own names, so a
+was read by nothing -- the same dead-key pattern `tpose` carried before it was
+removed. The replacement COMPUTES the prefix from the rig's own names, so a
 new rig needs no declaration and cannot declare a wrong one.
 
 RAW names stay the canonical identity: manifests and `resolve()` match on them,

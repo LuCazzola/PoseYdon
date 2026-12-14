@@ -190,8 +190,7 @@ def root_trajectory_error(
     """Mean per-frame difference of the two root XZ velocities.
 
     Velocity, not position: `features.recover.root_trajectory` is deliberately
-    root-invariant, so a retarget always comes back at the XZ origin (design
-    spec section 9). An absolute comparison would report that and nothing else.
+    root-invariant, so a retarget always comes back at the XZ origin. An absolute comparison would report that and nothing else.
 
     Each trajectory is divided by its own rig's ``scale_factor``. That is the
     number `ScaleToMeanBoneLength` recorded in ``preproc.npz`` for the step
@@ -343,7 +342,7 @@ def retarget_metrics(
 
     ``content_rig`` and ``target_rig`` are passed rather than recovered from the
     written filename: pairs are a QUERY the caller resolved, and nothing
-    downstream parses a filename (design spec section 7).
+    downstream parses a filename.
     """
     anim = result.target_anim
     resolved = target_skeleton(dataset, target_rig)

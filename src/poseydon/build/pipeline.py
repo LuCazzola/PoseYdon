@@ -332,7 +332,7 @@ def build_all(
 ) -> BuildResult:
     """Run the passes over every rig, collecting per-rig failures.
 
-    Each rig is wrapped individually and deliberately: plan A1's Tukan crash
+    Each rig is wrapped individually and deliberately: a Tukan crash once
     killed the whole 73-rig loop mid-run because one stage raised outside a
     per-rig guard, leaving a partial corpus behind. `build_index` gets the
     same guard for the same reason -- one malformed manifest must not discard

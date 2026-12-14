@@ -249,14 +249,13 @@ class MotionDataset:
     def _extract_rest(self, skeleton: str) -> np.ndarray:
         """Frame 0 of the rig's rest clip, normalized.
 
-        `manifest.rest_pose` is authored for all 73 Truebones rigs (plan A1)
+        `manifest.rest_pose` is authored for all 73 Truebones rigs
         exactly so this is never guessed; a rig without one (`--data unimate`) has
         its bind pose, written by stage 1 as the one-frame `bind_pose` clip. `build_skeleton` copied that choice into
         `skeleton.npz`. The old fallback took the first clip the index happened
         to list, which for Crab -- whose rest pose is `__Walk.bvh` and whose
         first indexed clip is `attack1` -- described the rig with an attack
-        pose. `stats.npz` is NOT the source: it records no rest frame, whatever
-        an earlier draft of the spec promised.
+        pose. `stats.npz` is NOT the source: it records no rest frame.
         """
         manifest = self._manifest(skeleton)
         reduced = apply_reduction(self._rest_clip(skeleton), self._reduction(skeleton))

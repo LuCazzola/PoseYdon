@@ -6,7 +6,7 @@ three-day run has to be the code path that ships, or the run reports on
 something nobody can reproduce afterwards. So the whole operation lives here as
 one function, and both callers are thin.
 
-What it fixes, and why, is spec section 6:
+What it fixes, and why:
 
 * **DDPM**, not DDIM -- retargeting has no transition zone to anchor, so DDIM
   inversion buys nothing. The sampler is an argument all the same, because the
