@@ -1,0 +1,7 @@
+[Unit]
+Description=PoseYdon night run
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Desktop/PoseYdon
+ExecStart=%h/Desktop/PoseYdon/.claude/night/run.sh

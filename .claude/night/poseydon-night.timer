@@ -1,0 +1,10 @@
+# Install: copy both unit files to ~/.config/systemd/user/, then `systemctl --user enable --now poseydon-night.timer`.
+# A missed night is skipped, never run late in the morning (no Persistent=).
+[Unit]
+Description=Start the PoseYdon night run at 22:30
+
+[Timer]
+OnCalendar=*-*-* 22:30:00 Europe/Rome
+
+[Install]
+WantedBy=timers.target
