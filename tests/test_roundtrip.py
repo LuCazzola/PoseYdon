@@ -14,13 +14,12 @@ BVH file, or an FBX cache: Truebones' vendor FBX or UniMate's) and cut to the fr
 (`clip_params[action]["frames"]["window"]`); what only a BVH has (CHANNELS, the
 OFFSET block) is asserted for `bvh_files` alone.
 
-`test_round_trip_fbx` closes the same loop in FBX, the format animators use.
-It needs the Autodesk FBX SDK, which only the `fbxsdk` container has, and runs
-there alongside the BVH test. One test per clip, so `-k Camel` or
-`-k Camel/bite` narrows the probe:
+`test_round_trip_mesh` closes the same loop in the rig's mesh format, FBX or GLB:
+what animators use. FBX needs the Autodesk FBX SDK (`uv sync --group fbx`) and
+is skipped without it; GLB needs nothing.
+One test per clip, so `-k Camel` or `-k Camel/bite` narrows the probe:
 
-    docker compose run --rm -T test python -m pytest -q tests/test_roundtrip.py --dataset truebones
-    docker compose run --rm -T fbxsdk python -m pytest -q tests/test_roundtrip.py --dataset truebones
+    uv run pytest -q tests/test_roundtrip.py --dataset truebones
 
 What is asserted is what the round trip promises (docs/parallax/pages/user-guide/round-trip.md):
 structure exact, root trajectory exact, every observable world rotation exact,
@@ -49,11 +48,11 @@ import pytest
 from scripts.process_dataset_truebones import chain_for
 
 from poseydon.build.corpus import rest_action
-from poseydon.build.pipeline import compose_build
 from poseydon.build.prepare import RigEvidence
 from poseydon.build.sources import SOURCES
+from poseydon.config import CorpusConfig, load
 from poseydon.core.animation import RigidBodyAnimation
-from poseydon.core.rotations import quat_between, quat_inverse, quat_mul, rotation_part
+from poseydon.core.rotations import quat_between, quat_inverse, quat_mul, rotation_part, unmirrored
 from poseydon.core.skeleton import SkeletonManifest, contact_defaults, resolve
 from poseydon.export.rig import RigRecord
 from poseydon.features import extract_features, reconstruct
@@ -102,9 +101,9 @@ _configs: dict = {}
 
 
 def _config(dataset: str):
-    """`configs/build.yaml` for this dataset (`data=<dataset>`)."""
+    """`configs/build.yaml` for this dataset (`--data <dataset>`)."""
     if dataset not in _configs:
-        _configs[dataset] = compose_build([f"data={dataset}"])
+        _configs[dataset] = load(CorpusConfig, "build", ["--data", dataset])
     return _configs[dataset]
 
 
@@ -167,6 +166,20 @@ def _pruned_tolerance(source, pruned: set[int]) -> dict[int, tuple[int, float]]:
             a = int(parents[a])
         if a >= 0:
             out[j] = (a, total)
+    return out
+
+
+def _extent(positions: np.ndarray) -> float:
+    """The rig's size: its joints' widest spread over the clip. Frame 0 alone can be degenerate (every
+    joint of Objaverse's 983be011... starts on one point and spreads to 2.9 units)."""
+    return float(np.ptp(positions, axis=-2).max())
+
+
+def _chain(parents: np.ndarray, j: int) -> list[int]:
+    """``j`` and every node above it."""
+    out = [j]
+    while parents[out[-1]] >= 0:
+        out.append(int(parents[out[-1]]))
     return out
 
 
@@ -295,7 +308,7 @@ def test_round_trip(clip: Path, tmp_path, request):
 
     src_pos, src_rot = source.global_transforms()
     back_pos, back_rot = back.to_animation().global_transforms()
-    extent = np.ptp(src_pos[0], axis=0).max()
+    extent = _extent(src_pos)
     if is_bvh:   # the OFFSET block
         np.testing.assert_allclose(
             back.offsets, source.offsets, rtol=0, atol=POS_TOL * extent,
@@ -310,7 +323,7 @@ def test_round_trip(clip: Path, tmp_path, request):
         with np.load(Path(data.source.cache) / rig / f"{action}.npz") as cached:
             node = [str(n) for n in cached["names"]]
             fbx_world = cached["world"][start:stop:step][:, [node.index(n) for n in source.names]]
-        fbx_world[..., :3, :3] = rotation_part(fbx_world[..., :3, :3])
+        fbx_world[..., :3, :3] = rotation_part(unmirrored(fbx_world[..., :3, :3]))   # the reader's convention
         local = np.linalg.inv(fbx_world[:, np.maximum(source.parents, 0)]) @ fbx_world
         still = np.abs(local[..., :3, 3] - source.offsets).max(axis=0).max(axis=-1) <= POS_TOL * extent
         still[0] = True   # the root: its world position is its translation
@@ -383,9 +396,9 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
     if (rigs.parent / "cache").is_dir():   # rest assets are found under `paths.root`
         (tmp_path / "cache").symlink_to((rigs.parent / "cache").resolve())
     run = subprocess.run(
-        [sys.executable, "scripts/process_dataset_truebones.py", f"data={dataset}", f"data.paths.root={tmp_path}",
-         f"data.paths.rigs={tmp_path}/rigs", f"data.paths.index={tmp_path}/index.jsonl", "--rigs", "Ghost", rig],
-        capture_output=True, text=True,
+        [sys.executable, "scripts/process_dataset_truebones.py", "--data", dataset, f"--data.paths.root={tmp_path}",
+         f"--data.paths.rigs={tmp_path}/rigs", f"--data.paths.index={tmp_path}/index.jsonl", "--rigs", "Ghost", rig],
+        capture_output=True, text=True, check=False,
     )
     assert run.returncode == 0, run.stderr[-2000:]
     assert any((tmp_path / "clips" / rig).glob("*.bvh")), run.stdout[-2000:]
@@ -427,48 +440,59 @@ def test_up_axis(request):
     )
 
 
-def test_round_trip_fbx(clip: Path, tmp_path, request):
-    """The FBX ends of the loop, against the source FBX itself.
+def test_round_trip_mesh(clip: Path, tmp_path, request):
+    """The mesh-format ends of the loop, against the source file itself, in the
+    format of the rig's rest asset (`RigRecord.asset`): FBX (Truebones, UniMate)
+    or GLB (Objaverse).
 
-    1. `FBX.from_animation` writes the restored clip onto the rig's rest asset
-       (`RigRecord.asset`, its vendor FBX held in the rest pose) by node
-       name, and the file read back holds the source FBX's own world transform
+    1. The writer (`FBX.from_animation` or `GLB.from_animation`) puts the
+       restored clip on the rest asset, the vendor's file held in the rest pose, by node
+       name, and the file read back holds the source's own world transform
        wherever the round trip promises one (`test_round_trip`'s export leg):
        the root's position, and the orientation of every joint the round trip
-       keeps, leaves included (a BVH cannot show a leaf's rotation; an FBX node
-       and the mesh skinned to it do). Node scale is the asset's.
+       keeps, leaves included (a BVH cannot show a leaf's rotation; a node
+       and the mesh skinned to it do). Node scale: FBX holds the asset's world
+       scale; GLB the asset's local scale, so the world scale is the source's.
     2. The prepared clip and the model view, written onto the same asset in
        canonical space (`RigRecord.placement`), read back with every joint where
        the prepared clip (for the model view: its expansion) has it.
     """
-    fbx = pytest.importorskip(
-        "poseydon.io.fbx", reason="needs the fbxsdk container", exc_type=ImportError
-    )
     dataset = request.config.getoption("--dataset")
     data = _config(dataset).data
     if data.source.type != "fbx_cache":
-        pytest.skip(f"{dataset}'s source is not FBX: there is no source FBX to write back onto")
+        pytest.skip(f"{dataset}'s source is not FBX or GLB: there is no source file to write back onto")
     corpus = Path("data") / dataset
     rig, action = clip.parent.name, clip.stem
     record = _record(corpus, rig)
     prepared = RigidBodyAnimation.load(clip).as_rigid_body(joint_translation="drop")
     model = apply_reduction(prepared, record.reduction)
+    kind = record.asset.suffix.lower()
+    if kind == ".glb":
+        from poseydon.io.gltf import GLB as writer
+
+        def read(path):   # a GLB has no frame rate: its keys are seconds, read at the clip's
+            return writer.read(path, animation=tuple(range(len(writer.read(path, None).animations))), fps=prepared.fps)
+    else:
+        writer = pytest.importorskip(
+            "poseydon.io.fbx", reason="needs the FBX SDK (uv sync --group fbx)", exc_type=ImportError
+        ).FBX
+        read = writer.read
 
     restored = record.restore(model, facing_from=action)
-    fbx.FBX.from_animation(restored, record.asset, fixed=record.fixed).write(tmp_path / "out.fbx")
-    back = fbx.FBX.read(tmp_path / "out.fbx")
-    asset = fbx.FBX.read(record.asset)
-    assert back.fps == pytest.approx(prepared.fps), "original fbx: frame rate differs"
-    assert back.names == asset.names, "original fbx: node hierarchy differs from the asset"
+    writer.from_animation(restored, record.asset, fixed=record.fixed).write(tmp_path / f"out{kind}")
+    back = read(tmp_path / f"out{kind}")
+    asset = read(record.asset)
+    assert back.fps == pytest.approx(prepared.fps), "original file: frame rate differs"
+    assert back.names == asset.names, "original file: node hierarchy differs from the asset"
     np.testing.assert_array_equal(back.parents, asset.parents)
 
-    # The source FBX's world transforms over the frames the prepared clip kept.
+    # The source file's world transforms over the frames the prepared clip kept.
     start, stop, step = (int(x) for x in record.clip_params[action]["frames"]["window"])
     with np.load(Path(data.source.cache) / rig / f"{action}.npz") as cached:
         source_names = [str(n) for n in cached["names"]]
         source_world = cached["world"][start:stop:step]
     world = back.world()
-    assert len(world) == len(source_world), "original fbx: frame count differs"
+    assert len(world) == len(source_world), "original file: frame count differs"
     # What the round trip keeps: not the joints rig cleanup removed, nor the
     # chain above a promoted root (its recorded names end with the root itself)
     # and its dead branches.
@@ -480,39 +504,64 @@ def test_round_trip_fbx(clip: Path, tmp_path, request):
     # went into, which loses its own rotation (as in `test_round_trip`).
     ops = record.reduction.ops
     dropped |= {op.name for op in ops if op.kind == DROP} | {op.parent for op in ops if op.kind == COLLAPSE}
-    # Leaves included: an FBX node holds its own rotation, and the mesh shows it.
+    # Leaves included: a node holds its own rotation, and the mesh shows it.
     root = prepared.names[0]
     checked = [n for n in restored.names if n not in dropped]
     got = np.stack([world[:, back.names.index(n)] for n in checked], axis=1)
     want = np.stack([source_world[:, source_names.index(n)] for n in checked], axis=1)
-    extent = np.ptp(want[0, :, :3, 3], axis=0).max()
+    extent = _extent(want[..., :3, 3])
     got_root, want_root = world[:, back.names.index(root), :3, 3], source_world[:, source_names.index(root), :3, 3]
     err = np.linalg.norm(got_root - want_root, axis=-1).max() / extent
-    assert err <= FBX_TOL, f"original fbx: root `{root}` off the source FBX by {err:.2e} of extent"
+    assert err <= FBX_TOL, f"original file: root `{root}` off the source file by {err:.2e} of extent"
     # Orientation only: a node's world scale is the asset's (an `Animation` has
     # none), and Anaconda's files disagree on it from clip to clip by up to 0.4%.
-    err = np.abs(rotation_part(got[..., :3, :3]) - rotation_part(want[..., :3, :3])).max(axis=(0, 2, 3))
+    # A mirrored frame is compared with its x axis taken off (`unmirrored`, the reader's convention),
+    # frame by frame: a clip can animate a node's scale through zero, mirroring it where the asset is not.
+    err = np.abs(rotation_part(unmirrored(got[..., :3, :3])) - rotation_part(unmirrored(want[..., :3, :3]))).max(axis=(0, 2, 3))
     worst = int(err.argmax())
-    assert err[worst] <= FBX_TOL, f"original fbx: `{checked[worst]}` turned off the source FBX by {err[worst]:.2e}"
-    # Scale: the asset's (Bear's `feast` animates a neck's scale by 3.5%, which
-    # an `Animation` cannot carry).
-    rest = asset.world()[:1, [asset.names.index(n) for n in checked]]
-    spread = np.abs(np.linalg.norm(got[..., :3, :3], axis=-2) / np.linalg.norm(rest[..., :3, :3], axis=-2) - 1).max()
-    assert spread <= 1e-4, f"original fbx: a node's scale is {spread:.1%} off the asset's"
+    assert err[worst] <= FBX_TOL, f"original file: `{checked[worst]}` turned off the source file by {err[worst]:.2e}"
+    # Scale. FBX: the asset's world scale (Bear's `feast` animates a neck's scale by 3.5%, which
+    # an `Animation` cannot carry). GLB: the asset's local scale, as glTF's own clips keep it, so
+    # the world scale is the source's, shear under an unevenly scaled parent included, wherever
+    # the source keeps that local scale (a clip that animates scale is the same loss as Bear's).
+    if kind == ".glb":
+        source_all = source_world[:, [source_names.index(n) for n in asset.names]]
+        source_local = np.linalg.inv(source_all[:, np.maximum(asset.parents, 0)]) @ source_all
+        source_local[:, asset.parents < 0] = source_all[:, asset.parents < 0]
+        first = asset.world()[:1]
+        asset_local = np.linalg.inv(first[:, np.maximum(asset.parents, 0)]) @ first
+        asset_local[:, asset.parents < 0] = first[:, asset.parents < 0]
+        local_scale = np.linalg.norm(source_local[..., :3, :3], axis=-2) / np.linalg.norm(asset_local[..., :3, :3], axis=-2)
+        # Kept: the source holds the asset's local scale (1e-5: per node, so a chain stays under 1e-4), and
+        # an undriven node (held at the asset's local) its local transform too: the source moving a node
+        # above the skeleton turns an uneven parent scale under the joints, which changes their shear.
+        kept = np.abs(local_scale - 1).max(axis=(0, 2)) <= 1e-5
+        undriven = np.array([n not in restored.names or n in record.fixed for n in asset.names])
+        kept &= ~undriven | (np.abs(source_local[..., :3, :3] - asset_local[..., :3, :3]).max(axis=(0, 2, 3)) <= 1e-5)
+        # a node's world scale holds only if every node above it is kept too
+        held = [n for n in checked if all(kept[a] for a in _chain(asset.parents, asset.names.index(n)))]
+        rest = source_world[:, [source_names.index(n) for n in held]]
+        got = got[:, [checked.index(n) for n in held]]
+        what = "the source's"
+    else:
+        rest = asset.world()[:1, [asset.names.index(n) for n in checked]]
+        what = "the asset's"
+    spread = np.abs(np.linalg.norm(got[..., :3, :3], axis=-2) / np.linalg.norm(rest[..., :3, :3], axis=-2) - 1).max(initial=0.0)
+    assert spread <= 1e-4, f"original file: a node's scale is {spread:.1%} off {what}"
 
-    # 2. Prepared and model FBX: the same asset, mesh and all, placed in
+    # 2. Prepared and model files: the same asset, mesh and all, placed in
     #    canonical space with every joint where the prepared clip has it.
     for name, target in (("prepared", prepared), ("model", model)):
         placed, space = record.placement(target, facing_from=action)
         # The model view against its own expansion: the reduction's still joints
         # are approximate (FireAnt's `ProjectileNode_Fire`: 2.6e-4 of extent).
         expected = prepared if target is prepared else record.expand(model)
-        fbx.FBX.from_animation(placed, record.asset, space, record.fixed).write(tmp_path / f"{name}.fbx")
-        read = fbx.FBX.read(tmp_path / f"{name}.fbx")
-        assert read.names == asset.names, f"{name} fbx: node hierarchy differs from the asset"
-        assert read.fps == pytest.approx(prepared.fps), f"{name} fbx: frame rate differs"
-        joints = [n for n in expected.names if n in read.names]
-        got = read.world()[:, [read.names.index(n) for n in joints]][..., :3, 3]
+        writer.from_animation(placed, record.asset, space, record.fixed).write(tmp_path / f"{name}{kind}")
+        back = read(tmp_path / f"{name}{kind}")
+        assert back.names == asset.names, f"{name} file: node hierarchy differs from the asset"
+        assert back.fps == pytest.approx(prepared.fps), f"{name} file: frame rate differs"
+        joints = [n for n in expected.names if n in back.names]
+        got = back.world()[:, [back.names.index(n) for n in joints]][..., :3, 3]
         want = expected.global_positions()[:, [expected.names.index(n) for n in joints]]
         err = np.linalg.norm(got - want, axis=-1).max() / np.ptp(want[0], axis=0).max()
-        assert err <= FBX_TOL, f"{name} fbx: joints off by {err:.2e} of extent"
+        assert err <= FBX_TOL, f"{name} file: joints off by {err:.2e} of extent"

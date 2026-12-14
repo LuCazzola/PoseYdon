@@ -1,12 +1,10 @@
-# Compose with CLI overrides, e.g.
-#   poseydon train model=anytop process=flow features.blocks=[rot6d_joint,heading,local_vel]
-defaults:
-  - data: truebones          # the dataset, raw file to training sample (configs/data/)
-  - features: default        # feature blocks + their normalization; `configs/sample.yaml` composes the same
-  - model: modiffae
-  - process: gaussian
-  - trainer: default
-  - _self_
+# Change it from the command line (`poseydon.config`), e.g.
+#   poseydon train --model anytop --process flow --features.blocks [rot6d_joint,heading,local_vel]
+data: !include data/truebones.yaml           # the dataset, raw file to training sample
+features: !include features/default.yaml     # feature blocks + their normalization; `sample.yaml` includes the same
+model: !include model/modiffae.yaml
+process: !include process/gaussian.yaml
+trainer: !include trainer/default.yaml
 
 seed: 0
 

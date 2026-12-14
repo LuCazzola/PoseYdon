@@ -9,6 +9,11 @@ from pathlib import Path
 from poseydon.ingest.pipeline import ingest_corpus
 
 CONFIG_DIR = "configs"
+CONFIG_HELP = (
+    "any other `--key value` changes the config (`poseydon.config`): `--data unimate` "
+    "swaps in configs/data/unimate.yaml, `--model.type anytop` switches the model, "
+    "`--data.loader.batch_size 32` sets one value"
+)
 
 
 def _ingest(args: argparse.Namespace) -> int:
@@ -30,17 +35,21 @@ def _ingest(args: argparse.Namespace) -> int:
     return 0 if result.index.records else 1
 
 
-def _compose(config_dir: str, config_name: str, overrides: list[str]):
-    from hydra import compose, initialize_config_dir
+def _config(schema, args: argparse.Namespace):
+    from draccus.utils import DecodingError, ParsingError
 
-    with initialize_config_dir(config_dir=str(Path(config_dir).resolve()), version_base=None):
-        return compose(config_name=config_name, overrides=overrides)
+    from poseydon.config import load
+
+    try:
+        return load(schema, args.config_name, args.overrides, Path(args.config_dir))
+    except (DecodingError, ParsingError, ValueError, FileNotFoundError) as error:
+        raise SystemExit(f"poseydon {args.command}: {error}") from None
 
 
 def _train(args: argparse.Namespace) -> int:
     import lightning as L
-    from omegaconf import OmegaConf
 
+    from poseydon.config import TrainConfig, to_yaml
     from poseydon.training.build import (
         build_callbacks,
         build_datamodule,
@@ -51,9 +60,9 @@ def _train(args: argparse.Namespace) -> int:
     )
     from poseydon.training.recipe import write_recipe
 
-    config = _compose(args.config_dir, args.config_name, args.overrides)
+    config = _config(TrainConfig, args)
     if args.print_config:
-        print(OmegaConf.to_yaml(config))
+        print(to_yaml(config))
         return 0
 
     # `--out` is a directory OF runs; this run gets its own inside it, holding
@@ -104,7 +113,7 @@ def _train(args: argparse.Namespace) -> int:
 def _checkpoint_recipe(config, checkpoint: str | None, verb: str):
     """A checkpoint's weights and the recipe it was trained under.
 
-    Both `sample` and `retarget` recompose their config from a yaml that knows
+    Both `sample` and `retarget` read their config from a yaml that knows
     nothing about the checkpoint, so a `features:` disagreeing with the one it
     was trained under would otherwise produce the right shapes with the wrong
     meaning. Raises ValueError when the recorded recipe and the config in force
@@ -141,9 +150,12 @@ def _load_weights(model, state) -> None:
 
 
 def _sample(args: argparse.Namespace) -> int:
+    import dataclasses
+
     import numpy as np
     import torch
 
+    from poseydon.config import SampleConfig
     from poseydon.core.batch import Cond, Masks
     from poseydon.data.collate import collate
     from poseydon.features import reconstruct
@@ -153,10 +165,10 @@ def _sample(args: argparse.Namespace) -> int:
     from poseydon.sampling.base import SAMPLERS
     from poseydon.training.build import build_dataset, build_model, build_process
 
-    config = _compose(args.config_dir, args.config_name, args.overrides)
+    config = _config(SampleConfig, args)
     torch.manual_seed(config.seed)
 
-    # Before anything is built: this config recomposes from `configs/sample.yaml`
+    # Before anything is built: this config is read from `configs/sample.yaml`
     # and knows nothing about the checkpoint, so a `features:` that disagrees
     # with the one it was trained under would otherwise sample silent garbage.
     try:
@@ -205,7 +217,7 @@ def _sample(args: argparse.Namespace) -> int:
     normalizer = dataset._normalizer(skeleton, template.spec)
     reference = dataset._anim(record)
 
-    settings = dict(config.reconstruct)
+    settings = dataclasses.asdict(config.reconstruct)
     method = str(settings.pop("name"))
     if method != "positions_ik":
         # These knobs only mean anything to the solver.
@@ -243,6 +255,7 @@ def _sample(args: argparse.Namespace) -> int:
 def _retarget(args: argparse.Namespace) -> int:
     import torch
 
+    from poseydon.config import SampleConfig
     from poseydon.ops.retarget_run import run_retarget
     from poseydon.sampling.diffusion import DDPM
     from poseydon.training.build import build_dataset, build_model, build_process
@@ -251,12 +264,11 @@ def _retarget(args: argparse.Namespace) -> int:
     # AnyTop has no semantic encoder, so `configs/sample.yaml`'s default model
     # group cannot express a retarget AT ALL -- `Retarget.run` refuses it rather
     # than returning unconditional motion. This verb therefore defaults to the
-    # model that can, and an explicit `model=...` still wins.
-    overrides = list(args.overrides)
-    if not any(o.startswith(("model=", "model.")) for o in overrides):
-        overrides.insert(0, "model=modiffae")
+    # model that can, and an explicit `--model ...` still wins.
+    if not any(o == "--model" or o.startswith(("--model.", "--model=")) for o in args.overrides):
+        args.overrides = ["--model", "modiffae", *args.overrides]
 
-    config = _compose(args.config_dir, args.config_name, overrides)
+    config = _config(SampleConfig, args)
     torch.manual_seed(config.seed)
 
     try:
@@ -329,7 +341,7 @@ def _export(args: argparse.Namespace) -> int:
     # animation exactly as saved; a BVH has no rotation for a leaf joint.
     anim = BVH.read(path).to_animation() if path.suffix.lower() == ".bvh" else Animation.load(path)
     if args.bare_skeleton:
-        # An FBX always carries the rig's mesh, so there is no bare FBX.
+        # An FBX or GLB always carries the rig's mesh, so there is no bare one.
         if args.format != "bvh":
             print("--bare-skeleton writes BVH only", file=sys.stderr)
             return 2
@@ -344,15 +356,24 @@ def _export(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
     try:
-        if args.format == "fbx":
-            from poseydon.io.fbx import FBX
+        if args.format in ("fbx", "glb"):
+            asset = record.asset
+            if asset.suffix.lower() != f".{args.format}":
+                print(f"{args.rig}'s rest asset is {asset.name}: export it with --format {asset.suffix[1:].lower()} "
+                      "(there is no FBX/GLB conversion)", file=sys.stderr)
+                return 2
             # The asset is in source space; a prepared clip is placed in canonical space.
             space = None
             if args.representation == "source":
                 anim = record.restore(anim, facing_from=args.facing_from)
             else:
                 anim, space = record.placement(anim, facing_from=args.facing_from)
-            FBX.from_animation(anim, record.asset, space, record.fixed).write(args.out, embed_textures=True)
+            if args.format == "glb":
+                from poseydon.io.gltf import GLB
+                GLB.from_animation(anim, asset, space, record.fixed).write(args.out)
+            else:
+                from poseydon.io.fbx import FBX
+                FBX.from_animation(anim, asset, space, record.fixed).write(args.out, embed_textures=True)
         else:
             if args.representation == "source":
                 anim = record.restore(anim, facing_from=args.facing_from)
@@ -404,7 +425,7 @@ def _list(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="poseydon")
+    parser = argparse.ArgumentParser(prog="poseydon", allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
 
     ingest = sub.add_parser("ingest", help="align a BVH corpus and build its index")
@@ -419,8 +440,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     ingest.set_defaults(func=_ingest)
 
-    train = sub.add_parser("train", help="train a model from a composed config")
-    train.add_argument("overrides", nargs="*", help="Hydra overrides, e.g. model=anytop")
+    train = sub.add_parser("train", help="train a model", epilog=CONFIG_HELP, allow_abbrev=False)
     train.add_argument("--config-dir", default=CONFIG_DIR)
     train.add_argument("--config-name", default="train")
     train.add_argument("--out", default="runs", help="directory of runs; this run gets one inside")
@@ -431,8 +451,9 @@ def main(argv: list[str] | None = None) -> int:
     train.add_argument("--quiet", action="store_true")
     train.set_defaults(func=_train)
 
-    sample = sub.add_parser("sample", help="generate motion and write BVH")
-    sample.add_argument("overrides", nargs="*")
+    sample = sub.add_parser(
+        "sample", help="generate motion and write BVH", epilog=CONFIG_HELP, allow_abbrev=False
+    )
     sample.add_argument("--config-dir", default=CONFIG_DIR)
     sample.add_argument("--config-name", default="sample")
     sample.add_argument("--checkpoint", default=None)
@@ -444,9 +465,9 @@ def main(argv: list[str] | None = None) -> int:
     sample.set_defaults(func=_sample)
 
     retarget = sub.add_parser(
-        "retarget", help="carry one clip's motion onto another rig and write BVH"
+        "retarget", help="carry one clip's motion onto another rig and write BVH",
+        epilog=CONFIG_HELP, allow_abbrev=False,
     )
-    retarget.add_argument("overrides", nargs="*")
     retarget.add_argument("--config-dir", default=CONFIG_DIR)
     retarget.add_argument("--config-name", default="sample")
     retarget.add_argument("--checkpoint", default=None)
@@ -460,7 +481,7 @@ def main(argv: list[str] | None = None) -> int:
         default=1.0,
         help="classifier-free guidance strength: 1.0 (the default) is the model "
         "as trained, 0.0 is the unconditional branch, above 1.0 extrapolates. "
-        "Anything but 1.0 needs a checkpoint trained with model.cond_drop > 0, "
+        "Anything but 1.0 needs a checkpoint trained with --model.cond_drop > 0, "
         "and costs a second forward pass per step",
     )
     retarget.add_argument("--out", default="retargets", help="directory for the three files")
@@ -475,7 +496,8 @@ def main(argv: list[str] | None = None) -> int:
     export.add_argument("--rig", required=True)
     export.add_argument("--out", required=True)
     export.add_argument("--representation", choices=("prepared", "source"), default="prepared")
-    export.add_argument("--format", choices=("bvh", "fbx"), default="bvh")
+    export.add_argument("--format", choices=("bvh", "fbx", "glb"), default="bvh",
+                        help="fbx or glb: the rig's own mesh format, its rest asset's")
     export.add_argument("--facing-from", default=None)
     export.add_argument(
         "--layout",
@@ -494,7 +516,11 @@ def main(argv: list[str] | None = None) -> int:
     listing.add_argument("kind", nargs="?", default=None)
     listing.set_defaults(func=_list)
 
-    args = parser.parse_args(argv)
+    args, rest = parser.parse_known_args(argv)
+    if args.command in ("train", "sample", "retarget"):
+        args.overrides = rest
+    elif rest:
+        parser.error(f"unrecognized arguments: {' '.join(rest)}")
     return int(args.func(args))
 
 

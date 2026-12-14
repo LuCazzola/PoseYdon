@@ -6,7 +6,7 @@ the file contains -- a skinned character from `scripts/anim_2_fbx.py --skin`, a
 bare armature from the same script without it, or any asset of your own -- and
 renders it.
 
-    docker compose run --rm fbx blender -b --python scripts/render_fbx.py -- \\
+    third_party/blender/blender -b --python scripts/render_fbx.py -- \\
         out/Flamingo_onelegbent__to__Scorpion_skinned.fbx --out out/scorpion.mp4
 
 It takes an FBX rather than a generated `.npz` on purpose: the two scripts then
@@ -22,10 +22,9 @@ space so travel is visible; both are that module's decisions, not this one's.
 
 **EEVEE, always.** This is a verification tool -- its job is to show that a
 mesh follows its skeleton coherently -- and a path tracer is the wrong price for
-that. EEVEE rasterizes instead, on llvmpipe (Mesa's software rasterizer), which
-is why the `fbx` image installs `libegl1` and `libgl1-mesa-dri`: without a GL
-context Blender aborts the whole process with `Couldn't open libEGL.so.1`
-before drawing a frame. There is deliberately no Cycles fallback -- an engine
+that. EEVEE rasterizes instead, which needs an EGL context (`libEGL.so.1`, on the
+GPU or on Mesa's llvmpipe): without one Blender aborts the whole process with
+`Couldn't open libEGL.so.1` before drawing a frame. There is deliberately no Cycles fallback -- an engine
 that silently swaps itself for a path tracer when something is missing is how a
 preview ends up eating every core on the machine.
 """
@@ -37,9 +36,13 @@ import math
 import sys
 from pathlib import Path
 
-import numpy as np
+# Blender's bundled Python 3.11 sees neither src/ nor the project's venv (also 3.11).
+_ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(_ROOT / "src"), *map(str, _ROOT.glob(".venv/lib/python3.11/site-packages"))]
 
-from poseydon.io.framing import GROUND_MARGIN, TILE, camera
+import numpy as np  # noqa: E402
+
+from poseydon.io.framing import GROUND_MARGIN, TILE, camera  # noqa: E402
 
 #: Matches `render_skeleton`'s defaults, so the skinned render and the stick
 #: figure are the same shot of the same clip.

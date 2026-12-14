@@ -250,7 +250,7 @@ class MotionDataset:
         """Frame 0 of the rig's rest clip, normalized.
 
         `manifest.rest_pose` is authored for all 73 Truebones rigs (plan A1)
-        exactly so this is never guessed; a rig without one (`data=unimate`) has
+        exactly so this is never guessed; a rig without one (`--data unimate`) has
         its bind pose, written by stage 1 as the one-frame `bind_pose` clip. `build_skeleton` copied that choice into
         `skeleton.npz`. The old fallback took the first clip the index happened
         to list, which for Crab -- whose rest pose is `__Walk.bvh` and whose

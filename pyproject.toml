@@ -2,75 +2,48 @@
 name = "poseydon"
 version = "0.1.0"
 description = "Modular deep learning on motion"
-requires-python = ">=3.11"
+# 3.11 only: Autodesk's FBX SDK wheel and Blender 4.1's bundled Python are both CPython 3.11.
+requires-python = ">=3.11,<3.12"
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
     "pyyaml>=6",
     "torch>=2.4",
     "lightning>=2.3",
-    "hydra-core>=1.3",
+    "draccus>=0.11",
+    # Training's retarget validation and `sample --render` write MP4s.
+    "matplotlib>=3.8",
+    "imageio>=2.34",
+    "imageio-ffmpeg>=0.5",
 ]
 
-[project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "poseydon[render]"]
-# Rendering is optional: training and sampling never need it.
-render = ["matplotlib>=3.8", "imageio>=2.34", "imageio-ffmpeg>=0.5"]
-# Which torch build. Exactly one of these two is always selected (see
-# `conflicts` below): `cpu` for the test and compat images, a fraction of the
-# CUDA wheel's size, and `cu130` for training on the GB10.
-cpu = ["torch>=2.4"]
-cu130 = ["torch>=2.4"]
-# Training-only: run logging.
+[project.scripts]
+poseydon = "poseydon.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+# Run logging; training runs unlogged without it.
 train = ["wandb>=0.17"]
-# Building the joint-name cache (`poseydon.conditioners.text`); training reads
-# the cache and never needs it.
+# Building the joint-name cache (`tools/build_joint_name_cache.py`); training reads the cache.
 text = ["transformers", "sentencepiece"]
-# The published reference implementation and what its scripts import, for the
-# parity tools in tools/reference/. Never a dependency of the suite.
-compat = [
-    "motion",
-    "poseydon[text]",
-    "num2words",
-    "einops",
-    "blobfile",
-    "moviepy<2",
-    "poseydon[render]",
-]
+# Autodesk's FBX SDK, fetched per user into third_party/fbxsdk/ (scripts/fetch_third_party.sh):
+# opt in with `uv sync --group fbx`.
+fbx = ["fbx==2020.3.11"]
 
 [tool.uv]
-# Every image is Linux on aarch64 (the GB10) or x86_64; the lock need not
-# solve for anything else.
-environments = [
-    "sys_platform == 'linux' and platform_machine == 'aarch64'",
-    "sys_platform == 'linux' and platform_machine == 'x86_64'",
-]
-conflicts = [[{ extra = "cpu" }, { extra = "cu130" }]]
+default-groups = ["dev", "train"]
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+# The SDK wheel is not redistributable, so it is found here rather than locked by path: a
+# clone without it still syncs every other group.
+find-links = ["third_party/fbxsdk"]
 
 [tool.uv.sources]
-torch = [
-    { index = "pytorch-cpu", extra = "cpu" },
-    { index = "pytorch-cu130", extra = "cu130" },
-]
-# Unpinned upstream; uv.lock pins the commit.
-motion = { git = "https://github.com/inbar-2344/Motion.git" }
-
-# Its setup.py needs setuptools older than 81 to build.
-[tool.uv.extra-build-dependencies]
-motion = ["setuptools<81", "wheel"]
-
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
+torch = { index = "pytorch-cu130" }
 
 [[tool.uv.index]]
 name = "pytorch-cu130"
 url = "https://download.pytorch.org/whl/cu130"
 explicit = true
-
-[project.scripts]
-poseydon = "poseydon.cli:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -78,13 +51,35 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/poseydon"]
+# The editable install also puts the checkout root on sys.path: `tools` and
+# `scripts` import each other as packages. The wheel ships `poseydon` alone.
+dev-mode-dirs = ["src", "."]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# Makes `import poseydon` work from the src layout without installing the
-# project, which keeps the Docker image's dependency layer independent of source.
-pythonpath = ["src", "."]
 
 [tool.ruff]
 line-length = 100
-src = ["src", "tests"]
+src = ["src", "."]
+extend-exclude = ["third_party", "data", "runs", "docs/parallax/tools"]
+
+# Rules that flag likely bugs, not style: the code is dense on purpose
+# (`a; b`, `if x: y`, short maths names), and `uv run ruff check` must stay green.
+[tool.ruff.lint]
+select = ["F", "E4", "E7", "E9", "W", "B", "BLE", "UP", "C4", "PIE", "SIM", "PERF", "RUF", "PLE", "PLW"]
+# Codes the source still names in `# noqa` with a reason; RUF100 keeps them.
+external = ["PLC0415", "TRY004", "E731"]
+ignore = [
+    "E701", "E702", "E731", "E741",  # one-liners and maths names are house style
+    "B905",                          # zip() lengths are asserted where they matter
+    "RUF001", "RUF002", "RUF003",    # unicode maths symbols in text
+    "E401",                          # `import a, b` is house style too
+    "PLW2901",                       # rebinding the loop variable is idiomatic here
+    "C408", "C416", "PERF401", "RUF005", "RUF007", "RUF022", "RUF036",  # taste
+]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["poseydon.build.prepare.RigEvidence"]
+
+[tool.ruff.lint.per-file-ignores]
+"tools/tpose_author.py" = ["B023"]  # closures are called in the iteration that made them

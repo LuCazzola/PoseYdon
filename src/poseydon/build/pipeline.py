@@ -8,6 +8,7 @@ re-runs one pass over already-prepared motion rather than rebuilding a corpus.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -19,7 +20,6 @@ from poseydon.build.corpus import CORPORA, PerRigDirectory, read_labels, rest_ac
 from poseydon.build.index import ClipRecord, CorpusIndex, clip_id
 from poseydon.build.names import JOINT_NAMES, Humanize
 from poseydon.build.prepare import RigTransform
-from poseydon.core.registry import import_custom
 from poseydon.core.skeleton import SkeletonManifest, contact_defaults, resolve
 from poseydon.data.normalize import BlockPolicy, Normalizer
 from poseydon.features import extract_features
@@ -57,17 +57,17 @@ class BuildConfig:
 
     @classmethod
     def from_config(cls, config, out: Path | None = None, relabel: bool = False) -> BuildConfig:
-        """From a composed `configs/build.yaml` (its ``data`` and ``features``)."""
+        """From a decoded `configs/build.yaml` (`poseydon.config.CorpusConfig`)."""
         data, features = config.data, config.features
         return cls(
             root=Path(data.paths.root),
             schema=tuple(features.blocks),
             corpus=CORPORA.build(data.corpus),
             names=JOINT_NAMES.build(data.labels.joint_names),
-            normalize=tuple(BlockPolicy(**dict(entry)) for entry in features.normalize),
+            normalize=tuple(features.normalize),
             out=out,
             reduce=rules_from(data.reduce),
-            contact=data.labels.get("contact"),
+            contact=data.labels.contact and dataclasses.asdict(data.labels.contact),
             relabel=relabel,
         )
 
@@ -366,14 +366,3 @@ def build_all(
             result.failures.append(f"index: {type(error).__name__}: {error}")
     return result
 
-
-def compose_build(overrides=(), config_dir: str | Path = "configs", config_name: str = "build"):
-    """`configs/build.yaml` composed with Hydra overrides (``data=truebones_bone``),
-    its ``custom_imports`` imported: what both corpus scripts read."""
-    from hydra import compose, initialize_config_dir
-
-    with initialize_config_dir(config_dir=str(Path(config_dir).resolve()), version_base=None):
-        config = compose(config_name=config_name, overrides=list(overrides))
-    import_custom(config.get("custom_imports"))
-    import_custom(config.data.get("custom_imports"))
-    return config

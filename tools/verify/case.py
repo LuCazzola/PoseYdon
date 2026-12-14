@@ -47,11 +47,11 @@ class LossRecord:
 
 def loss_record(case: Case) -> LossRecord:
     """Read the rig's preparation and reduction records (the only place the verifier reads them)."""
-    from poseydon.build.pipeline import compose_build  # noqa: PLC0415 - the SDK-free tools stay importable without it
+    from poseydon.config import load_data  # noqa: PLC0415 - the SDK-free tools stay importable without it
     from poseydon.export import RigRecord  # noqa: PLC0415
     from poseydon.features.reduce import load_still  # noqa: PLC0415
 
-    data = compose_build([f"data={case.data_name}"]).data
+    data = load_data(case.data_name)
     root = Path(data.paths.root)
     record = RigRecord.load(root, case.rig)
     stages = [s.name for s in record.chain.stages]
@@ -84,18 +84,18 @@ def loss_record(case: Case) -> LossRecord:
             if stage in record.params:
                 turn = Rotation.from_quat(np.asarray(record.params[stage]["rotation"])) * turn
         params["drop_still"]["turn"] = turn.as_matrix().tolist()
-    return LossRecord(stages, params, record.asset, None if data.source.get("rest_asset", False) else case.skin_fbx,
+    return LossRecord(stages, params, record.asset, None if getattr(data.source, "rest_asset", False) else case.skin_fbx,
                       tuple(rule.name for rule in record.reduction_rules))
 
 
 def recorded_space(case: Case, stage: str) -> np.ndarray:
     """The 4x4 similarity `RigRecord.placement` puts a stage file's scene in (``2_prepared`` or ``3_model``)."""
-    from poseydon.build.pipeline import compose_build  # noqa: PLC0415
+    from poseydon.config import load_data  # noqa: PLC0415
     from poseydon.core.animation import RigidBodyAnimation  # noqa: PLC0415
     from poseydon.export import RigRecord  # noqa: PLC0415
     from poseydon.features.reduce import apply_reduction  # noqa: PLC0415
 
-    root = Path(compose_build([f"data={case.data_name}"]).data.paths.root)
+    root = Path(load_data(case.data_name).paths.root)
     record = RigRecord.load(root, case.rig)
     prepared = RigidBodyAnimation.load(root / "clips" / case.rig / f"{case.action}.npz").as_rigid_body(joint_translation="drop")
     anim = prepared if stage == "2_prepared" else apply_reduction(prepared, record.reduction)
@@ -137,12 +137,12 @@ def zero_clip(record):
 
 
 def zero_record(case: Case) -> ZeroRecord:
-    from poseydon.build.pipeline import compose_build  # noqa: PLC0415
     from poseydon.build.sources import REST_CACHE, rig_cache  # noqa: PLC0415
+    from poseydon.config import load_data  # noqa: PLC0415
     from poseydon.core.skeleton import SkeletonManifest  # noqa: PLC0415
     from poseydon.export import RigRecord  # noqa: PLC0415
 
-    data = compose_build([f"data={case.data_name}"]).data
+    data = load_data(case.data_name)
     root = Path(data.paths.root)
     manifest = SkeletonManifest.load(root / "rigs" / case.rig / "manifest.yaml")
     stage = next((s for s in data.prepare if s.type == "ground"), None)
@@ -153,7 +153,7 @@ def zero_record(case: Case) -> ZeroRecord:
     return ZeroRecord(tuple(s.name for s in record.chain.stages),
                       rig_cache(root, case.rig) / REST_CACHE, joints,
                       tuple((p.right, p.left) for p in manifest.facing), manifest.extra_yaw_deg, manifest.up_axis,
-                      None if stage is None else str(manifest.ground or stage.get("mode", "joints")), record.fixed,
+                      None if stage is None else str(manifest.ground or stage.mode), record.fixed,
                       record.placement(zero_clip(record))[1], pose)
 
 
@@ -173,7 +173,7 @@ def sha256(path: str | Path) -> str:
 
 
 def commit(root: str | Path = ".") -> str:
-    """HEAD of the checkout, read from `.git` (the containers have no git binary)."""
+    """HEAD of the checkout, read from `.git` (needs no git binary)."""
     git = Path(root) / ".git"
     try:
         head = (git / "HEAD").read_text().strip()

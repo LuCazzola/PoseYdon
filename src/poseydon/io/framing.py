@@ -2,9 +2,8 @@
 
 Split out of :mod:`poseydon.io.render` so it can be used WITHOUT matplotlib.
 The maths here is plain numpy, but `render` imports matplotlib and imageio at
-module scope and raises without them -- and the `fbx` container, which is the
-only image with Blender and so the only place a skinned character can be
-rendered, has neither.
+module scope and raises without them -- and `scripts/render_fbx.py`, the
+Blender renderer of a skinned character, needs neither.
 
 Copying the framing into that renderer instead was the obvious alternative and
 is exactly what `camera`'s own docstring warns against: the tests used to

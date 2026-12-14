@@ -53,7 +53,7 @@ class Humanize:
         """
         if len(names) < 2:
             return ""
-        shared = commonprefix(list(names))
+        shared = commonprefix(list(names))  # noqa: RUF071 - per character on purpose: cut at a separator below
         cut = max(shared.rfind(c) for c in "_-.:")
         return shared[: cut + 1] if cut >= 0 else ""
 

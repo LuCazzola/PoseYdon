@@ -1,4 +1,4 @@
-"""The GLB reader against a file built here from known numbers."""
+"""The GLB reader and writer against a file built here from known numbers."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import struct
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from poseydon.core.animation import Animation
 from poseydon.io.gltf import GLB
 
 
@@ -98,3 +99,18 @@ def test_reader_gives_world_bind_takes_and_skin(tmp_path):
     assert (body.mesh, body.n_vertices, eye.n_vertices) == ("body", 3, 2)
     assert np.allclose(body.max_weight[1:4], [0.75, 0.25, 0]) and np.allclose(body.weight_sum[1:4], [2.25, 0.75, 0])
     assert np.allclose(eye.max_weight[1:4], [0, 0, 1])
+
+    # The writer: a clip on this file by node name reads back where it was put, at the nodes' own scale; the
+    # undriven `nub.001` rides on `nub`; mesh, skin and node tree are the file's; the old takes' bytes are gone.
+    swing = Rotation.from_euler("x", [[0], [30], [60]], degrees=True).as_quat()
+    anim = Animation(np.stack([np.tile(ident, (3, 1)), swing], axis=1), np.array([[[0, 1, i], [0, 1, 0]] for i in range(3)], float),
+                     np.array([[0, 1, 0], [0, 1, 0]], float), np.array([-1, 0]), ("hip", "nub"), 10.0)
+    GLB.from_animation(anim, path).write(tmp_path / "out.glb")
+    back = GLB.read(tmp_path / "out.glb", animation=0, fps=10.0)
+    assert back.names == glb.names and np.array_equal(back.parents, glb.parents) and len(back.animations) == 1
+    world, (pos, rot) = back.world(), anim.global_transforms()
+    assert len(world) == 3 and np.allclose(world[:, 1:3, :3, 3], pos, atol=1e-6)
+    assert np.allclose(world[:, 1:3, :3, :3], Rotation.from_quat(rot.reshape(-1, 4)).as_matrix().reshape(3, 2, 3, 3) * 0.02, atol=1e-6)
+    assert np.allclose(world[:, 3, :3, 3], pos[:, 1] + Rotation.from_quat(rot[:, 1]).apply([0, 0.5, 0]), atol=1e-6)
+    assert back.doc["meshes"] == glb.doc["meshes"] and all(np.array_equal(back.accessor(i), glb.accessor(i)) for i in (0, *range(5, 11)))
+    assert "bufferView" not in back.doc["accessors"][2]

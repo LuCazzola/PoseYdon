@@ -1,38 +1,29 @@
 #!/usr/bin/env bash
-# Fetch the UniMate inputs from the Hugging Face dataset Linzhan/Truebones-ZOO-Annotations
-# into data/_raw/UniML3D/truebones_annotations/ (gitignored, under data/_raw/):
+# Fetch UniMate's published inputs into data/_raw/UniML3D/ (gitignored), each pinned to a commit
+# so the files never change under the recipe:
 #
-#   clips.csv               the Truebones clip index UniMate exports from
-#   scripts/probes/*.py     the FBX repair scripts (strip variant, graft, texture embed)
+#   truebones_annotations/   Linzhan/Truebones-ZOO-Annotations: clips.csv (the Truebones clip
+#                            index UniMate exports from) and scripts/probes/*.py (FBX repairs)
+#   export/<dataset>/        Linzhan/UniML3D, annotations only (*.json, *.txt) for truebones and
+#                            objaverse: skip lists, trims, facing pairs, joint names, frame counts
 #
-# The commit is pinned so the files never change under the recipe. Also links
-# data/_raw/unimate -> truebones, the path the UniMate dataset configs read.
+# Neither holds motion: Truebones files come from your own purchased copy, Objaverse GLBs from
+# Linzhan/Objaverse-XL-Rigged-Animated. Also links data/_raw/unimate -> truebones.
 #
 #   scripts/fetch_unimate_annotations.sh
 set -euo pipefail
 
-REPO=Linzhan/Truebones-ZOO-Annotations
-SHA=b127ca411ab15e9e3900a92d87f24778db1787a6
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DEST="$ROOT/data/_raw/UniML3D/truebones_annotations"
-BASE="https://huggingface.co/datasets/$REPO/resolve/$SHA"
-FILES=(
-  clips.csv
-  scripts/probes/fbx_strip_variant.py
-  scripts/probes/fbx_graft_mesh.py
-  scripts/probes/fbx_embed_texture.py
-)
+DEST="$ROOT/data/_raw/UniML3D"
+hf() { uvx --from huggingface_hub hf download --repo-type dataset --quiet "$@" >/dev/null; }
 
-for f in "${FILES[@]}"; do
-  if [[ -f "$DEST/$f" ]]; then
-    echo "already present: $DEST/$f"
-    continue
-  fi
-  mkdir -p "$(dirname "$DEST/$f")"
-  curl -fL --retry 3 -o "$DEST/$f.part" "$BASE/$f"
-  mv "$DEST/$f.part" "$DEST/$f"
-  echo "downloaded: $DEST/$f"
-done
+hf Linzhan/Truebones-ZOO-Annotations --revision b127ca411ab15e9e3900a92d87f24778db1787a6 \
+  --local-dir "$DEST/truebones_annotations" --include clips.csv --include "scripts/probes/*.py"
+hf Linzhan/UniML3D --revision d0f19d943038fb782a26c2a615bd9b3d4f3a8728 --local-dir "$DEST" \
+  --include "export/truebones/*.json" --include "export/truebones/*.txt" \
+  --include "export/objaverse/*.json" --include "export/objaverse/*.txt"
+rm -rf "$DEST/.cache" "$DEST/truebones_annotations/.cache"
+echo "fetched: $DEST"
 
 ln -sfn truebones "$ROOT/data/_raw/unimate"
 echo "linked: $ROOT/data/_raw/unimate -> truebones"

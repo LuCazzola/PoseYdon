@@ -13,7 +13,7 @@ so writing it back is by node name (`FBX.from_animation`); `FBX.pose` holds the
 file in any pose, on its own bind and mesh.
 
 The SDK is proprietary and x86-64 only: it is imported here and nowhere else,
-and only the `fbxsdk` container has it (see the Dockerfile).
+and installed only by `uv sync --group fbx` (`scripts/fetch_third_party.sh` fetches it).
 
 Supported transform model: per node, ``T @ R @ S`` with XYZ rotation order and
 no pre/post rotation, offsets or pivots -- which is every node of every
@@ -37,10 +37,10 @@ if TYPE_CHECKING:
 
 try:
     import fbx
-except ImportError as error:  # pragma: no cover - depends on the image
+except ImportError as error:  # pragma: no cover - depends on the `fbx` group
     raise ImportError(
-        "poseydon.io.fbx needs the Autodesk FBX SDK, which only the `fbxsdk` "
-        "container has: docker compose run --rm fbxsdk ..."
+        "poseydon.io.fbx needs the Autodesk FBX SDK: scripts/fetch_third_party.sh "
+        "--accept-fbx-license, then uv sync --group fbx"
     ) from error
 
 

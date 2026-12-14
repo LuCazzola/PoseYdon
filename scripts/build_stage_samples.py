@@ -13,7 +13,7 @@ is an independent reference: open it and 4_ side by side and they should agree
 up to the losses the round trip makes by design
 (docs/parallax/pages/user-guide/round-trip.md). Needs the Autodesk FBX SDK:
 
-    docker compose run --rm -T fbxsdk python scripts/build_stage_samples.py [--data truebones] [--rigs Camel Flamingo]
+    uv run scripts/build_stage_samples.py [--data truebones] [--rigs Camel Flamingo]
 """
 
 from __future__ import annotations
@@ -23,8 +23,8 @@ import json
 import shutil
 from pathlib import Path
 
-from poseydon.build.pipeline import compose_build
 from poseydon.build.sources import SOURCES, fbx_index
+from poseydon.config import load_data
 from poseydon.core.animation import RigidBodyAnimation
 from poseydon.core.skeleton import SkeletonManifest
 from poseydon.export import RigRecord
@@ -72,7 +72,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=None, help="default: tmp/<data>")
     parser.add_argument("--rigs", nargs="*", default=None)
     args = parser.parse_args()
-    data = compose_build([f"data={args.data}"]).data
+    data = load_data(args.data)
     args.out = args.out or Path("tmp") / args.data
     rigs = args.rigs or sorted(p.parent.name for p in (Path(data.paths.root) / "rigs").glob("*/preproc.npz"))
     failed = []

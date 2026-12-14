@@ -1,12 +1,12 @@
-"""Build each rig's rest asset: its vendor FBX held in the rig's rest pose.
+"""Build each rig's rest asset: its vendor FBX held in the rig's rest pose, or its GLB.
 
-    docker compose run --rm -T --entrypoint python -e HOME=/tmp fbxsdk tools/build_rest_fbx.py \
-        [--data truebones|unimate] [Rig ...]
+    uv run tools/build_rest_fbx.py [--data truebones|unimate|objaverse] [Rig ...]
 
 Writes, under `rig_cache` (`<paths.root>/cache/rigs/<Rig>/`):
 
 - `rest.fbx`: the asset `poseydon export --format fbx` writes onto, by node name
-  (`RigRecord.asset`), textures embedded. Mesh, skin and bind pose are the
+  (`RigRecord.asset`), textures embedded. A rig whose source is a GLB (objaverse)
+  gets `rest.glb` instead, for `--format glb`. Mesh, skin and bind pose are the
   vendor's, so a posed mesh is exactly the vendor's; its one frame holds the rest
   pose (`FBX.pose`).
 - `rest.npz`: its read (`scripts/build_fbx_cache.py`'s fields), `source_fbx` (the vendor
@@ -28,7 +28,9 @@ smallest residual among those whose FBX has a skin and at least
 asset. This is the one place the BVH-era files are still read; rerun a rig when
 its `rest_pose:` changes (the build refuses a rest mesh made for another one).
 
-unimate: the source FBX of the rig's rest clip (`FbxCache`), unchanged.
+unimate: the source FBX of the rig's rest clip (`FbxCache`), unchanged. objaverse:
+the source GLB of the rig's rest clip with every other animation and its bytes
+dropped (`GLB.selected`); mesh, skin and textures are the file's.
 """
 
 from __future__ import annotations
@@ -39,16 +41,16 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from omegaconf import OmegaConf
 from scripts.build_fbx_cache import read, repaired
 
 from poseydon.build.corpus import cache_dir, rig_cache
 from poseydon.build.prepare import REST_MESH, similarity
-from poseydon.build.sources import REST_CACHE, REST_FBX, SOURCES
+from poseydon.build.sources import REST_CACHE, REST_FBX, REST_GLB, SOURCES, index_animations
+from poseydon.config import load_data
 from poseydon.core.rotations import quat_to_matrix
 from poseydon.core.skeleton import SkeletonManifest
 from poseydon.io.bvh import BVH
-from poseydon.io.fbx import FBX
+from poseydon.io.gltf import GLB
 
 ROOT = Path(__file__).resolve().parents[1]
 #: Largest disagreement, as a fraction of the extent, between a BVH and an FBX
@@ -76,6 +78,11 @@ def calibrate(bvh: np.ndarray, fbx: np.ndarray):
     linear = np.abs(scale * rotation @ bvh[..., :3, :3] @ offsets - fbx[..., :3, :3]).max() / scale
     residual = max(float(np.linalg.norm(mapped - fbx[..., :3, 3], axis=-1).max() / extent), float(linear))
     return scale, rotation, translation, offsets, residual
+
+
+def _fbx():
+    from poseydon.io.fbx import FBX   # the FBX SDK; a GLB rig builds without it
+    return FBX
 
 
 def truebones_rest(data, rig: str) -> tuple[Path, dict[str, np.ndarray], str]:
@@ -119,7 +126,7 @@ def main() -> int:
     parser.add_argument("--data", default="truebones")
     parser.add_argument("rigs", nargs="*")
     args = parser.parse_args()
-    data = OmegaConf.load(ROOT / "configs" / "data" / f"{args.data}.yaml")
+    data = load_data(args.data, configs=ROOT / "configs")
     source = SOURCES.build(data.source)
     rigs = args.rigs or source.rigs(data)
     failed = []
@@ -127,9 +134,10 @@ def main() -> int:
         out = rig_cache(ROOT / data.paths.root, rig)
         out.mkdir(parents=True, exist_ok=True)
         try:
+            built, animation = out / REST_FBX, (0,)
             if args.data == "truebones":
                 asset, world, note = truebones_rest(data, rig)
-                scene = FBX.read(asset)
+                scene = _fbx().read(asset)
                 rest = {"rest": scene.pose(world, 30.0)}
                 scene.write(out / REST_FBX, embed_textures=True)
                 scene.close()
@@ -137,17 +145,22 @@ def main() -> int:
                 _, first = source._rig(rig)
                 with np.load(ROOT / data.source.cache / rig / f"{first}.npz") as z:
                     asset = repaired(Path(str(z["source"])), cache_dir(ROOT / data.paths.root))
-                scene = FBX.read(asset)
-                scene.write(out / REST_FBX, embed_textures=True)
-                scene.close()
+                if asset.suffix.lower() == ".glb":
+                    built, animation = out / REST_GLB, index_animations(ROOT / data.source.index)[rig, first]
+                    GLB.read(asset, animation=animation).selected().write(built)
+                    animation = tuple(range(len(animation)))
+                else:
+                    scene = _fbx().read(asset)
+                    scene.write(built, embed_textures=True)
+                    scene.close()
                 note, rest = f"bind of {asset.name}", {}
-            d = read(out / REST_FBX)
+            d = read(built, animation)
             np.savez_compressed(out / REST_CACHE, **d, **rest, source_fbx=np.array(str(asset)))
             if args.data == "truebones":
                 index = {n: j for j, n in enumerate(str(x) for x in d["names"])}
                 extent = np.ptp([m[:3, 3] for m in world.values()], axis=0).max()
                 held = max(np.abs(d["world"][0, index[n]] - m).max() / extent for n, m in world.items())
-                scene = FBX.read(out / REST_FBX)
+                scene = _fbx().read(out / REST_FBX)
                 vertices = scene.skinned_vertices(0)
                 scene.close()
                 manifest = SkeletonManifest.load(ROOT / data.paths.rigs / rig / "manifest.yaml")

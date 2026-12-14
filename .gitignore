@@ -148,7 +148,6 @@ activemq-data/
 *.sage.py
 
 # Environments
-# Local container user and API keys. .env.example is committed; .env is not.
 .env
 .envrc
 .venv
@@ -219,7 +218,6 @@ __marimo__/
 .streamlit/secrets.toml
 .scratch/
 
-external/
 
 # Ingest output: derived from source BVHs, regenerate with `poseydon ingest`
 data/*/aligned/
@@ -271,12 +269,8 @@ out/
 /data/_raw/*
 !/data/_raw/README.md
 
-# Working notes from planning workflows (specs, plans, ledgers): never committed.
-.superpowers/
-
-# Autodesk FBX SDK: proprietary, fetched per user by scripts/fetch_fbx_sdk.sh, never committed.
-third_party/fbxsdk/
-fbx*_fbx*sdk*.tar.gz
+# Blender and the Autodesk FBX SDK (proprietary): fetched per user by scripts/fetch_third_party.sh.
+third_party/
 
 # Scratch output: stage samples, renders and checks. Holds vendor assets and
 # textures (tmp/truebones/), which must never be committed.

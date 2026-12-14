@@ -1,31 +1,35 @@
 # Testing
 
-The library, tests and scripts never run on host Python: they run through docker compose
-(`docker-compose.yml`). The docs site and the ticket scripts are the two exceptions, and
-run on the host.
+The library, tests and scripts run through `uv run`, which syncs `.venv` from `uv.lock`
+first (Linux x86-64, Python 3.11). The docs site and the ticket scripts are the two
+exceptions: they need nothing from `poseydon` and run with plain `python3`.
+
+## Lint
+
+```bash
+uv run ruff check
+```
+
+The rules (`[tool.ruff.lint]` in `pyproject.toml`) flag likely bugs, not style: unused
+or undefined names, closures over a loop variable, blind `except`. The code's dense
+one-liners are house style and stay allowed. Keep it green; a deliberate exception takes
+a `# noqa: <code> - <reason>`.
 
 ## Test suite
 
 ```bash
-docker compose run --rm -T test python -m pytest -q
+uv run pytest -q
 ```
 
-The `test` image has no FBX SDK, so the FBX half of `tests/test_roundtrip.py` and all of
-`tests/test_verify.py` skip there. A note at the end of the run says when the FBX half
-was skipped. To check both formats, run the suite in `fbxsdk`:
-
-```bash
-docker compose run --rm -T fbxsdk python -m pytest -q -k Camel
-```
+Without the FBX SDK, the FBX rigs of `test_round_trip_mesh` (`tests/test_roundtrip.py`) and all of
+`tests/test_verify.py` skip (GLB rigs need no SDK), and a note at the end of the run says so. To check both
+formats, install it once (`scripts/fetch_third_party.sh --accept-fbx-license`, then
+`uv sync --group fbx`); a plain `uv sync` removes it again.
 
 - `--dataset <name>` (default `truebones`, `tests/conftest.py`) picks the corpus
   `data/<name>/` and the config `configs/data/<name>.yaml`; raw files come from that
   config's `paths.raw`.
 - There is one round-trip test per clip, so `-k Rig` or `-k Rig/action` narrows a run.
-- `fbxsdk` is an amd64 image. On an ARM host it runs under QEMU, which has to be
-  registered after every reboot:
-  `docker run --privileged --rm tonistiigi/binfmt --install amd64,386`. The full corpus
-  takes hours there, so narrow with `-k`.
 - The round-trip tests need a prepared corpus and the raw vendor files, which are
   licensed and not in git.
 
@@ -41,7 +45,8 @@ One FBX or BVH, with no source clip (a BVH has no mesh, so only its joints are j
 scripts/verify_motion.sh file FILE.bvh --reference SOURCE.bvh        # or --rig Camel --data truebones
 ```
 
-It runs on the host and calls docker compose for each step. The run directory goes to
+It builds and judges with `uv run` and reads each file a second time in Blender
+(`third_party/blender/blender`, or `$BLENDER`). The run directory goes to
 `tmp/verify` by default (`--out DIR` moves it). Its knobs and smoke set are in `configs/verify/verify.yaml`.
 A rig takes about 4 minutes; the first run on a rig also measures its vendor clips for C5's limits
 (about 20 s a clip), cached under `tmp/verify/limits/`. A run reads the prepared corpus from disk: it does

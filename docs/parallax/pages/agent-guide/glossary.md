@@ -14,12 +14,12 @@ Terms, units and conventions the code uses without explaining.
 | source space | The user's rig as supplied. |
 | rig scope / clip scope | Whether a prepare stage fits once per rig (on the rest pose) or once per clip. |
 | rest pose | The pose a rig's clips are made relative to: the manifest's `rest_pose:` (a T-pose, an authored one, or a clip's frame). |
-| rest asset | The vendor FBX held in the rest pose, written by `tools/build_rest_fbx.py`; FBX export writes onto it by node name. |
+| rest asset | The file export writes onto by node name, written by `tools/build_rest_fbx.py`: the vendor FBX held in the rest pose (`rest.fbx`), or a GLB rig's own file keeping only its rest clip (`rest.glb`). |
 | End Site | A BVH leaf with no channels. `drop_end_sites` removes only the zero-length ones; an End Site with a real offset is a limb tip and stays. |
 | still joint | A joint, with its subtree, that never rotates more than the configured `degrees` (`drop_still`) over any clip of its rig. |
 | promoted root | A rig whose file root is a ground locator; `promote_root:` moves the root onto the body joint. |
 | fold into root | Merging a zero-length sole child of the root into the root (Biped `Hips` over `Bip01_Pelvis`). |
-| reference | The published implementation in `external/neural_motion_blending/` (read-only), the parity target. Not the same as the verifier's *reference skin*. |
+| reference | The published implementation this was ported from and measured against while porting. Not the same as the verifier's *reference skin*. |
 
 ## Conventions
 

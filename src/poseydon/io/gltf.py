@@ -1,26 +1,31 @@
-"""Read a binary glTF (``.glb``) scene: nodes, one animation, skin binds and weights.
+"""Read and write a binary glTF (``.glb``) scene: nodes, one animation, skin binds and weights.
 
 `GLB` gives a clip cache (`scripts/build_fbx_cache.py`) what `poseydon.io.fbx.FBX`
 gives it, read with numpy alone: node names and parents, the world matrix of every
 node at any frame, the world bind of every skin joint and a per-node skin-weight
-summary. Everything after the cache is format-blind.
+summary. Everything after the cache is format-blind. `GLB.from_animation` writes a
+clip back onto a rig's own file, as `FBX.from_animation` does.
 
 Supported: embedded binary buffers, ``matrix`` or ``TRS`` nodes, ``LINEAR`` and
 ``STEP`` samplers, any number of skins. Refused by raising: ``CUBICSPLINE`` samplers,
-external buffers, sparse accessors. glTF is +Y up, metres, time in seconds; ``fps``
+external buffers, sparse accessors (read), a second buffer (write). glTF is +Y up, metres, time in seconds; ``fps``
 is the rate a clip is sampled at (the format has none).
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 from scipy.spatial.transform import Rotation
+
+from poseydon.core.animation import Animation
+from poseydon.core.rotations import rotation_part
 
 _DTYPE = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 _WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 9, "MAT4": 16}
@@ -343,6 +348,179 @@ class GLB:
                     k += 1
             out.append(Skin(self.names[j], vertices, top, total))
         return out
+
+    @classmethod
+    def from_animation(cls, anim: Animation, asset: str | Path, space: np.ndarray | None = None,
+                       fixed: tuple[str, ...] = ()) -> GLB:
+        """``anim`` on ``asset``, `FBX.from_animation`'s contract: its nodes, mesh, skin and materials,
+        each joint driving the node of its name (`names`), except those in ``fixed``, which keep the
+        asset's own local transform, as every other node does. A driven node keeps the asset's local scale
+        on its first frame, as glTF's own clips do, and its local rotation is solved to give the clip's world
+        rotation exactly (`_solve_rotation`); ``space`` moves the whole scene. Every animation of the asset is replaced by one,
+        keyed on every frame (``LINEAR``, time ``frame / anim.fps``); morph-weight motion is dropped. The
+        asset's animations are read as one clip, so it should hold one (``rest.glb`` holds the rest clip's)."""
+        scene = cls.read(asset, animation=None)
+        scene = replace(scene, animation=tuple(range(len(scene.animations))))
+        driven = {scene.names.index(n): anim.names.index(n) for n in anim.names if n in scene.names and n not in fixed}
+        if not driven:
+            raise ValueError(f"{asset}: no node shares a name with the clip's joints")
+        moved, space = space is not None, np.eye(4) if space is None else space
+        first = scene.world(scene.frames()[:1])[0]
+        positions, rotations = anim.global_transforms()
+        animated = {c["target"].get("node") for a in scene.doc.get("animations", []) for c in a["channels"]}
+
+        depth = np.zeros(len(scene.nodes), dtype=int)
+        for j in range(len(scene.nodes)):
+            p = int(scene.parents[j])
+            while p >= 0:
+                depth[j], p = depth[j] + 1, int(scene.parents[p])
+        world = np.empty((anim.n_frames, len(scene.nodes), 4, 4))
+        doc, arrays, channels = copy.deepcopy(scene.doc), [np.arange(anim.n_frames, dtype=np.float32) / anim.fps], []
+        for j in np.argsort(depth, kind="stable"):
+            p = int(scene.parents[j])
+            above = np.eye(4) if p < 0 else world[:, p]
+            local = space @ first[j] if p < 0 else np.linalg.inv(first[p]) @ first[j]
+            if j in driven:
+                k = driven[j]
+                aim = space[:3, :3] @ Rotation.from_quat(rotations[:, k]).as_matrix()
+                where = (space @ np.append(positions[:, k], np.ones((anim.n_frames, 1)), axis=1)[..., None])[..., 0]
+                sc = _decompose(local[None])[2]   # the asset's local scale; the world turn is solved under it
+                mirror = mirror_signs(first[j, :3, :3])
+                q = Rotation.from_matrix(_solve_rotation(above[:, :3, :3], rotation_part(aim), sc[0] * mirror)).as_quat()
+                t = (np.linalg.inv(above) @ where[..., None])[:, :3, 0]
+                world[:, j] = above @ _trs(t, q, np.broadcast_to(sc[0], t.shape))
+                q[1:] *= np.cumprod(np.where((q[1:] * q[:-1]).sum(-1) < 0, -1.0, 1.0))[:, None]   # no long-way slerp
+                channels += [(int(j), "translation", t), (int(j), "rotation", q)]
+            else:
+                world[:, j] = above @ local
+                if j not in animated and (p >= 0 or not moved):
+                    continue   # its own transform already
+                t, q, sc = _decompose(local[None])
+            node = doc["nodes"][j]
+            node.pop("matrix", None)   # an animated node must be TRS
+            node.update(translation=t[0].tolist(), rotation=q[0].tolist(), scale=sc[0].tolist())
+        arrays += [v.astype(np.float32) for _, _, v in channels]
+
+        _set_animations(doc, [])
+        blob, start = bytearray(scene.blob), len(doc.setdefault("accessors", []))
+        for a in arrays:
+            blob += b"\0" * (-len(blob) % 4)
+            doc.setdefault("bufferViews", []).append({"buffer": 0, "byteOffset": len(blob), "byteLength": a.nbytes})
+            accessor = {"bufferView": len(doc["bufferViews"]) - 1, "componentType": 5126, "count": len(a),
+                        "type": "SCALAR" if a.ndim == 1 else {3: "VEC3", 4: "VEC4"}[a.shape[1]]}
+            if a.ndim == 1:   # the spec requires an input's bounds
+                accessor.update(min=[float(a.min())], max=[float(a.max())])
+            doc["accessors"].append(accessor)
+            blob += a.tobytes()
+        doc["buffers"] = [{**(doc.get("buffers") or [{}])[0], "byteLength": len(blob)}]
+        doc["animations"] = [{"name": "Take 001",
+                              "samplers": [{"input": start, "output": start + 1 + i} for i in range(len(channels))],
+                              "channels": [{"sampler": i, "target": {"node": j, "path": path}}
+                                           for i, (j, path, _) in enumerate(channels)]}]
+        return replace(scene, doc=doc, blob=bytes(blob), animation=(0,), fps=float(anim.fps))
+
+    def selected(self) -> GLB:
+        """This scene with only its selected animations (a rig's rest asset: its rest clip)."""
+        doc = copy.deepcopy(self.doc)
+        _set_animations(doc, [doc["animations"][a] for a in self.animation])
+        return replace(self, doc=doc, animation=tuple(range(len(self.animation))))
+
+    def write(self, path: str | Path) -> None:
+        """Write the scene as one ``.glb``, without the bytes nothing points at any more."""
+        if len(self.doc.get("buffers", [])) > 1:
+            raise ValueError(f"{self.path}: a second buffer (EXT_meshopt_compression's fallback) is not supported")
+        doc = copy.deepcopy(self.doc)
+        views, blob, index = [], bytearray(), {}
+        for old in sorted(set(_refs(doc))):
+            view = doc["bufferViews"][old]
+            at = view.get("byteOffset", 0)
+            blob += b"\0" * ((at - len(blob)) % 4)   # an accessor's alignment holds against its view's offset mod 4
+            index[old] = len(views)
+            views.append({**view, "byteOffset": len(blob)})
+            blob += self.blob[at: at + view["byteLength"]]
+        _refs(doc, index)
+        doc["bufferViews"] = views
+        if doc.get("buffers"):
+            doc["buffers"] = [{**doc["buffers"][0], "byteLength": len(blob)}]
+        text = json.dumps(doc, separators=(",", ":")).encode()
+        text += b" " * (-len(text) % 4)
+        blob += b"\0" * (-len(blob) % 4)
+        body = struct.pack("<I4s", len(text), b"JSON") + text + (struct.pack("<I4s", len(blob), b"BIN\0") + blob if blob else b"")
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_bytes(struct.pack("<4sII", b"glTF", 2, 12 + len(body)) + body)
+
+
+def _set_animations(doc: dict, keep: list[dict]) -> None:
+    """``doc``'s animations become ``keep``; an accessor only a dropped one read loses its bytes
+    (`GLB.write` then leaves them out), its index kept so nothing else is renumbered."""
+    read = {s[k] for a in keep for s in a["samplers"] for k in ("input", "output")}
+    for mesh in doc.get("meshes", []):
+        for primitive in mesh["primitives"]:
+            read |= set(primitive.get("attributes", {}).values()) | {primitive.get("indices")}
+            read |= {i for target in primitive.get("targets", []) for i in target.values()}
+    read |= {skin.get("inverseBindMatrices") for skin in doc.get("skins", [])}
+    for animation in doc.get("animations", []):
+        for sampler in animation["samplers"]:
+            for k in ("input", "output"):
+                if sampler[k] not in read:
+                    accessor = doc["accessors"][sampler[k]]
+                    accessor.pop("bufferView", None)
+                    accessor.pop("byteOffset", None)
+    doc["animations"] = keep
+    if not keep:
+        doc.pop("animations")
+
+
+def _refs(node, index: dict[int, int] | None = None) -> list[int]:
+    """Every ``bufferView`` index in ``node``; with ``index``, each renumbered through it in place."""
+    out = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "bufferView" and isinstance(value, int):
+                out.append(value)
+                if index is not None:
+                    node[key] = index[value]
+            elif key != "bufferViews":
+                out += _refs(value, index)
+    elif isinstance(node, list):
+        for value in node:
+            out += _refs(value, index)
+    return out
+
+
+def mirror_signs(world: np.ndarray) -> np.ndarray:
+    """``(3,)`` column signs that make a node's world linear part proper, `unmirrored`'s convention
+    (the x column for a mirrored node), which is how the clip cache read the node's rotation."""
+    return np.array([-1.0 if np.linalg.det(world) < 0 else 1.0, 1.0, 1.0])
+
+
+def _solve_rotation(parent: np.ndarray, aim: np.ndarray, columns: np.ndarray, steps: int = 12) -> np.ndarray:
+    """``(F, 3, 3)`` local rotations R with ``rotation_part(parent @ R @ diag(columns)) == aim``, ``columns``
+    the local scale times `mirror_signs` (a proper matrix, so the target is unambiguous): a child's world
+    turn under a non-uniformly scaled parent, whose world carries a shear no TRS node holds. Newton steps on
+    the world error, Jacobian by finite differences: a parent scaled 20 times more along one axis converges."""
+    local = rotation_part(np.linalg.inv(parent) @ aim / columns)
+
+    def error(r: np.ndarray) -> np.ndarray:
+        return Rotation.from_matrix(aim.transpose(0, 2, 1) @ rotation_part(parent @ r * columns)).as_rotvec()
+
+    for _ in range(steps):
+        now = error(local)
+        if np.abs(now).max() < 1e-12:
+            break
+        jac = np.stack([(error(Rotation.from_rotvec(np.eye(3)[i] * 1e-7).as_matrix() @ local) - now) / 1e-7
+                        for i in range(3)], axis=-1)
+        local = Rotation.from_rotvec(np.linalg.solve(jac, -now[..., None])[..., 0]).as_matrix() @ local
+    return local
+
+
+def _decompose(m: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``(..., 4, 4)`` to translation, xyzw quaternion and scale (a mirror as a negative x scale), the
+    inverse of `_trs`; a sheared linear part keeps its nearest rotation."""
+    s = np.linalg.norm(m[..., :3, :3], axis=-2)
+    s[..., 0] *= np.where(np.linalg.det(m[..., :3, :3]) < 0, -1.0, 1.0)
+    linear = rotation_part(m[..., :3, :3] / np.where(s == 0, 1.0, s)[..., None, :])
+    return m[..., :3, 3].copy(), Rotation.from_matrix(linear.reshape(-1, 3, 3)).as_quat().reshape(*m.shape[:-2], 4), s
 
 
 def _quat(m: np.ndarray) -> np.ndarray:

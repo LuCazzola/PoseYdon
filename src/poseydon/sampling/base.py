@@ -24,7 +24,7 @@ from poseydon.models.base import Denoiser
 from poseydon.process.base import Process
 
 
-class Control(ABC):
+class Control(ABC):  # noqa: B024 - every hook has a default; a control overrides what it needs
     """A hook applied inside the sampling loop."""
 
     def before_step(

@@ -21,10 +21,9 @@ and the **tooling** around it (`scripts/`, `tools/`, `configs/`, `tests/`,
 - Tickets (bugs left unfixed, ideas worth keeping) are opened, edited and closed
   only with the scripts in `docs/parallax/tools/`; how is in
   `docs/parallax/pages/tickets/index.md`.
-- Design specs and implementation plans from planning workflows (e.g. the
-  superpowers skills) are working notes, not documentation: write them under
-  `.superpowers/` (gitignored), never into `docs/`, and never cite them from the
-  docs. Reasoning that matters goes into docstrings, commit messages and the
+- Design specs and implementation plans are working notes, not documentation:
+  keep them under `tmp/` (gitignored), never in `docs/`, and never cite them from
+  the docs. Reasoning that matters goes into docstrings, commit messages and the
   docs pages.
 - **The site is public.** Nothing private goes in `docs/`: no host names, no
   credentials, no licensed vendor data.
@@ -45,10 +44,10 @@ and the **tooling** around it (`scripts/`, `tools/`, `configs/`, `tests/`,
 - **Distrust every test, green ones included.** A pass proves only what the test
   actually asserts. Before relying on one, read its assertions and break the code
   it covers to watch it go red; a test that cannot go red gets deleted. Report each
-  result with what ran (which container, which dataset, which rigs).
+  result with what ran (which machine, which dataset, which rigs).
 - The same goes for scripts: don't bloat `scripts/`. Extend the existing entry
   point rather than adding a new script for a one-off check (probes go in
-  gitignored `.superpowers/`).
+  gitignored `tmp/`).
 
 ## Agent Behavior
 
@@ -68,21 +67,24 @@ and the **tooling** around it (`scripts/`, `tools/`, `configs/`, `tests/`,
 - **Generalizability is key**; this repo is meant to be foundational work: new rigs,
   datasets, representations, models and processes will keep arriving. Keep the design
   modular, and keep what a character or dataset needs in data and configs, not code.
-- `external/neural_motion_blending/` is a read-only checkout of the published
-  implementation, the parity reference; don't edit it.
 
 ## Running things
 
-The library, tests and scripts never run on host Python; they go through
-docker compose. Two things stay on the host: the docs site, which needs nothing
-from `poseydon` (it runs as the `docs` service or with `docs/parallax/tools/serve.py`), and the ticket
-scripts, which use only the standard library and the host's `gh` login.
+Everything Python runs through `uv run` (Linux x86-64, Python 3.11, never a
+bare host `python`); `uv run` syncs `.venv` from `uv.lock` first. Two things
+need nothing from `poseydon` and run with plain `python3`: the docs tools and
+the ticket scripts (standard library and the host's `gh` login).
 
-- Python dependencies live in `pyproject.toml` + `uv.lock`, never in the
-  Dockerfile: `uv add <pkg> [--optional <extra>]`, then `docker compose build`.
-  Docker carries only OS and system packages (and Blender's distro Python).
-- Tests: `docker compose run --rm -T test python -m pytest -q`
-- Docs site: `docker compose up -d docs` (http://127.0.0.1:8019, stays up
-  across reboots until `docker compose stop docs`), or `python3 docs/parallax/tools/serve.py` (http://127.0.0.1:8000)
+- Dependencies live in `pyproject.toml` + `uv.lock`: `uv add <pkg> [--group <g>]`.
+  Opt-in groups: `fbx` (the Autodesk SDK), `text` (`transformers`, for
+  `tools/build_joint_name_cache.py`). A plain `uv sync` drops them; `uv sync --group fbx`.
+- Third-party binaries go in `third_party/` (ignored), fetched by
+  `scripts/fetch_third_party.sh`: Blender 4.1 always, the FBX SDK wheel only
+  with `--accept-fbx-license`.
+- Configs are draccus dataclasses (`src/poseydon/config.py`) over `configs/`;
+  overrides are `--key value`: `--data unimate`, `--model.type anytop`.
+- Lint: `uv run ruff check` must stay green; the rules flag likely bugs, not style.
+- Tests: `uv run pytest -q` (`--dataset objaverse|truebones|unimate`)
+- Docs site: `python3 docs/parallax/tools/serve.py` (http://127.0.0.1:8000)
 - Docs check: `python3 docs/parallax/tools/check_docs.py` and `python3 docs/parallax/tools/serve.py --build` (strict)
 - The site deploys from `main` through `.github/workflows/docs.yml`.

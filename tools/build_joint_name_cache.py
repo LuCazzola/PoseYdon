@@ -5,10 +5,10 @@ name embeddings are on EVERY forward pass, never masked. `MoDiffAE` treats them
 as optional conditioning and skips the term silently when absent, which is why
 their absence never raised anything -- it just trained a different model.
 
-Run once per corpus rebuild, in the `compat` image: it carries `transformers`
-(the `text` extra), and the `test`/`train` images must never need it.
+Run once per corpus rebuild. It needs `transformers` (the `text` group), which
+training must never need:
 
-    docker compose run --rm --entrypoint python compat tools/build_joint_name_cache.py
+    uv run --group text tools/build_joint_name_cache.py
 
 Names are taken POST-REDUCTION -- `skeleton.npz`'s `names` indexed by
 `reduction_source_of` -- because that is the joint set the read path yields and

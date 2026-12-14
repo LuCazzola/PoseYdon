@@ -23,10 +23,10 @@ graph-attention backbone — and rebuilds the scaffolding so the interesting par
 are the parts you change:
 
 ```bash
-poseydon train                                 # defaults
-poseydon train process=flow                    # flow matching instead of diffusion
-poseydon train features.blocks=[rot6d_joint,heading,local_vel]   # a different representation, no re-ingest
-poseydon retarget --content Flamingo/onelegbent --target Scorpion
+uv run poseydon train                                  # defaults
+uv run poseydon train --process flow                   # flow matching instead of diffusion
+uv run poseydon train --features.blocks [rot6d_joint,heading,local_vel]   # a different representation, no re-ingest
+uv run poseydon retarget --content Flamingo/onelegbent --target Scorpion
 ```
 
 The process, the feature set, the model and the loss are separate objects the
@@ -34,10 +34,9 @@ config composes — not flags bolted onto a monolith.
 
 ## Verified against the work it builds on
 
-A rewrite claiming faithfulness is worth nothing unless it is measured.
-`external/neural_motion_blending/` is a read-only checkout of the published
-implementation, and the parity tools drive **both** codebases from the same
-weights and the same noise:
+A rewrite claiming faithfulness is worth nothing unless it is measured. While
+it was ported, parity tools drove **both** this code and the published
+implementation from the same weights and the same noise:
 
 | | agreement |
 |---|---|
@@ -51,27 +50,24 @@ choice with the measurement behind it.
 
 ## Start here
 
-Docker is the only host requirement.
+Linux x86-64 and [uv](https://docs.astral.sh/uv/) are the only host requirements;
+`uv run` builds `.venv` (Python 3.11, CUDA torch) from `uv.lock` on first use.
 
 ```bash
-docker compose build test
-docker compose run --rm test pytest
-docker compose run --rm test python -m poseydon.cli list
+uv run poseydon list
+uv run pytest -q
+uv run ruff check
+scripts/fetch_unimate_annotations.sh   # UniMate's clip annotations into data/_raw/UniML3D/
 ```
 
-FBX is optional and goes through the Autodesk FBX SDK, which is free to use but
-may not be redistributed. Read Autodesk's license
-(https://aps.autodesk.com/developer/overview/fbx-sdk), then fetch it yourself:
+Rendering a skinned character needs Blender, and FBX needs the Autodesk FBX SDK,
+which is free to use but may not be redistributed. Read Autodesk's license
+(https://aps.autodesk.com/developer/overview/fbx-sdk), then fetch both yourself:
 
 ```bash
-scripts/fetch_fbx_sdk.sh --accept-license                          # curl into third_party/fbxsdk/ (gitignored)
-docker run --privileged --rm tonistiigi/binfmt --install amd64,386  # ARM hosts only, and again after every reboot
-docker compose build fbxsdk
+scripts/fetch_third_party.sh --accept-fbx-license   # Blender 4.1 and the SDK wheel into third_party/ (gitignored)
+uv sync --group fbx
 ```
-
-On an ARM host, `exec format error` from the `fbxsdk` container means the
-emulation registration was lost (it does not survive a reboot): rerun the
-`binfmt` line.
 
 | | |
 |---|---|
@@ -98,8 +94,3 @@ src/poseydon/
 ├── ops/           generate, inbetween, blend, retarget
 └── training/      task, Lightning wrappers, validation, config wiring
 ```
-
-## Reference
-
-`external/neural_motion_blending/` is a **read-only** checkout of the published
-work this builds on, kept for parity checking. Never edit it.

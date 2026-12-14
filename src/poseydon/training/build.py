@@ -1,23 +1,22 @@
-"""Turn a composed config into the objects that train.
+"""Turn a decoded config (`poseydon.config`) into the objects that train.
 
 Every component is a registry name: a config entry names its class by
 ``type:`` (`poseydon.core.registry.Registry.build`), and list slots whose
 entries take no arguments -- features, conditioners, losses -- by the bare
-name. A config's ``custom_imports`` are imported first, so a user's own
-registered class can be named the same way.
+name. `poseydon.config.load` imports a config's ``custom_imports`` before
+decoding it, so a user's own registered class can be named the same way.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import warnings
 from pathlib import Path
 
-from omegaconf import DictConfig, OmegaConf
-
 from poseydon.augment.base import AUGMENTATIONS
 from poseydon.build.index import CorpusIndex, clip_id
-from poseydon.core.registry import import_custom
+from poseydon.config import RunConfig, TrainConfig
 from poseydon.data.dataset import MotionDataset
 from poseydon.data.window import WINDOWS
 from poseydon.losses.base import LOSSES, LossTerm
@@ -27,8 +26,8 @@ from poseydon.training.lightning import MotionDataModule, MotionLitModule
 from poseydon.training.recipe import recipe_of
 
 
-def build_losses(config: DictConfig) -> list[tuple[str, float, LossTerm]]:
-    return [(name, float(weight), LOSSES.get(name)()) for name, weight in config.items()]
+def build_losses(weights: dict[str, float]) -> list[tuple[str, float, LossTerm]]:
+    return [(name, float(weight), LOSSES.get(name)()) for name, weight in weights.items()]
 
 
 def blacklist_files(paths, index: CorpusIndex) -> tuple[list[str], list[str]]:
@@ -61,9 +60,7 @@ def blacklist_files(paths, index: CorpusIndex) -> tuple[list[str], list[str]]:
     return skeletons, clips
 
 
-def build_dataset(config: DictConfig, split: str | None = None) -> MotionDataset:
-    import_custom(config.get("custom_imports"))
-    import_custom(config.data.get("custom_imports"))
+def build_dataset(config: RunConfig, split: str | None = None) -> MotionDataset:
     index = CorpusIndex.load(Path(config.data.paths.index))
     # Clips this run must never see. Applied here rather than inside
     # `MotionDataset` because this is the one place a config becomes a dataset,
@@ -71,9 +68,9 @@ def build_dataset(config: DictConfig, split: str | None = None) -> MotionDataset
     # Gated on the CONTENTS, not on the block: the default block is present and
     # empty, and `without` on two empty sets is a full copy of the index for
     # nothing.
-    block = OmegaConf.select(config, "data.filter.blacklist") or {}
-    skeletons, clips = list(block.get("skeletons") or ()), list(block.get("clips") or ())
-    listed = blacklist_files(block.get("files") or (), index)
+    block = config.data.filter.blacklist
+    skeletons, clips = list(block.skeletons), list(block.clips)
+    listed = blacklist_files(block.files, index)
     skeletons, clips = skeletons + listed[0], clips + listed[1]
     if skeletons or clips:
         index = index.without(skeletons=skeletons, clips=clips)
@@ -84,66 +81,70 @@ def build_dataset(config: DictConfig, split: str | None = None) -> MotionDataset
         features=list(config.features.blocks),
         window=WINDOWS.build(config.data.loader.window),
         conditioners=list(config.conditioners),
-        augmentations=AUGMENTATIONS.build_all(config.get("augmentations")),
+        augmentations=AUGMENTATIONS.build_all(config.augmentations),
         split=split,
         seed=config.seed,
-        contact=config.data.labels.get("contact"),
+        contact=config.data.labels.contact and dataclasses.asdict(config.data.labels.contact),
     )
 
 
-def build_datamodule(config: DictConfig) -> MotionDataModule:
+def build_datamodule(config: TrainConfig) -> MotionDataModule:
     return MotionDataModule(
         train=build_dataset(config, split="train"),
         batch_size=config.data.loader.batch_size,
         num_workers=config.data.loader.num_workers,
-        # Balanced sampling is the run's default (parity spec §10) but it was
-        # unreachable from Hydra: this key was never forwarded, so
-        # `data.loader.balanced=false` composed cleanly and changed nothing.
-        balanced=bool(config.data.loader.get("balanced", True)),
+        balanced=config.data.loader.balanced,
     )
 
 
-def run_name(config: DictConfig) -> str:
+def run_name(config: RunConfig) -> str:
     """What distinguishes one run from another: model, pooling, batch, width.
 
     Used for the wandb run name and for the run's own directory, so a run's
     checkpoints, its recipe and its dashboard all carry the same name.
     """
-    parts = [str(OmegaConf.select(config, "model.type") or "model")]
+    parts = [MODELS.name_of(type(config.model).__component__)]
     # Only MoDiffAE has a pooling choice; AnyTop has no latent to pool into,
     # so it gets no pooling segment rather than a misleading one.
-    virtual = OmegaConf.select(config, "model.n_virtual_joints")
+    virtual = getattr(config.model, "n_virtual_joints", None)
     if virtual is not None:
         parts.append(f"attn{virtual}" if virtual else "mean")
     parts.append(f"b{config.data.loader.batch_size}")
-    parts.append(f"d{OmegaConf.select(config, 'model.d_model')}")
+    parts.append(f"d{getattr(config.model, 'd_model', None)}")
     return "-".join(parts)
 
 
-def build_logger(config: DictConfig, run_dir: Path):
+def build_logger(config: RunConfig, run_dir: Path):
     """wandb, or nothing at all.
 
-    Absent `WANDB_API_KEY` this returns None and training proceeds unlogged --
-    a missing key must never cost a run. The entity comes from the environment
-    because it is account-specific: `entity: poseydon` fails against the live
-    API ("the provided API key cannot access this resource"); `poseydon` is the
-    PROJECT.
+    Without a wandb key (`wandb login`, or `WANDB_API_KEY`) this returns None and
+    training proceeds unlogged -- a missing key must never cost a run. The entity
+    is the account's default, or `WANDB_ENTITY`: `entity: poseydon` fails against
+    the live API ("the provided API key cannot access this resource");
+    `poseydon` is the PROJECT.
     """
-    if not os.environ.get("WANDB_API_KEY"):
+    if not _wandb_key():
         return None
     from lightning.pytorch.loggers import WandbLogger
 
-    return WandbLogger(
-        project="poseydon",
-        # Compose forwards `${WANDB_ENTITY:-}`, so an unset entity arrives as
-        # the empty string, which wandb would read as a literal name.
-        entity=os.environ.get("WANDB_ENTITY") or None,
-        name=run_name(config),
-        save_dir=str(run_dir),
-    )
+    return WandbLogger(project="poseydon", name=run_name(config), save_dir=str(run_dir))
 
 
-def build_validation(config: DictConfig, run_dir: Path, dataset) -> object | None:
+def _wandb_key() -> bool:
+    """`WANDB_API_KEY`, or the `~/.netrc` entry `wandb login` writes."""
+    import netrc
+    from urllib.parse import urlparse
+
+    if os.environ.get("WANDB_API_KEY"):
+        return True
+    host = urlparse(os.environ.get("WANDB_BASE_URL", "https://api.wandb.ai")).hostname
+    try:
+        return netrc.netrc().authenticators(host) is not None
+    except (FileNotFoundError, netrc.NetrcParseError):
+        return False
+
+
+def build_validation(config: TrainConfig, run_dir: Path, dataset) -> object | None:
     """The retarget-validation callback, or None when the run does not declare one.
 
     Gated on the `validation:` block, so a config without it behaves exactly as
@@ -151,21 +152,21 @@ def build_validation(config: DictConfig, run_dir: Path, dataset) -> object | Non
     validation retarget must solve the whole trajectory, and the sampler a run
     trains under says nothing about how it should be sampled.
     """
-    block = config.get("validation")
-    if not block or not block.get("pairs"):
+    block = config.validation
+    if block is None or not block.pairs:
         return None
     from poseydon.sampling.diffusion import DDPM
     from poseydon.training.validation import RetargetValidation
 
     # `is None`, not `or`: an empty list stays empty and is refused downstream.
-    configured = block.get("guidance_scales")
+    configured = block.guidance_scales
     scales = [1.0] if configured is None else [float(g) for g in configured]
     # Any scale but 1 samples the unconditional branch, which needs the null
     # latent only `cond_drop > 0` trains. Asked of a model without one, every
     # such scale raised and took its whole pair down with it, the 1.0 baseline
     # included, so the default config observed nothing. Keep what this model
     # can answer, and say what was dropped.
-    if float(config.model.get("cond_drop", 0.0)) == 0.0 and any(g != 1.0 for g in scales):
+    if float(getattr(config.model, "cond_drop", 0.0)) == 0.0 and any(g != 1.0 for g in scales):
         warnings.warn(
             f"validation.guidance_scales {scales}: model.cond_drop is 0, so the "
             "model has no unconditional branch to guide with; sampling only 1.0",
@@ -174,14 +175,14 @@ def build_validation(config: DictConfig, run_dir: Path, dataset) -> object | Non
         scales = [1.0]
 
     return RetargetValidation(
-        pairs=OmegaConf.to_container(block.pairs, resolve=True),
+        pairs=[dataclasses.asdict(pair) for pair in block.pairs],
         dataset=dataset,
         process=build_process(config),
         sampler=DDPM(),
         out_dir=Path(run_dir) / "retargets",
-        every_n_steps=int(block.get("every_n_steps", 25_000)),
-        run_at_start=bool(block.get("run_at_start", True)),
-        seed=int(config.get("seed", 0)),
+        every_n_steps=block.every_n_steps,
+        run_at_start=block.run_at_start,
+        seed=config.seed,
         # `[1.0]` unless asked for. Scale 1 is the IDENTITY -- the model
         # sampled as trained -- so this is one unwrapped conditional retarget
         # per pair, which is all a run with no trained null latent can measure
@@ -231,21 +232,21 @@ def build_callbacks(run_dir: Path, logger: object = None, validation=None) -> li
     return callbacks
 
 
-def build_model(config: DictConfig, feature_dim: int) -> Denoiser:
+def build_model(config: RunConfig, feature_dim: int) -> Denoiser:
     """The model needs the feature width, which the representation decides."""
     return MODELS.build(config.model, feature_dim=feature_dim)
 
 
-def build_process(config: DictConfig) -> Process:
+def build_process(config: RunConfig) -> Process:
     return PROCESSES.build(config.process)
 
 
-def build_module(config: DictConfig, feature_dim: int) -> MotionLitModule:
+def build_module(config: TrainConfig, feature_dim: int) -> MotionLitModule:
     return MotionLitModule(
         model=build_model(config, feature_dim),
         process=build_process(config),
         losses=build_losses(config.losses),
         learning_rate=float(config.optimizer.learning_rate),
         weight_decay=float(config.optimizer.weight_decay),
-        recipe=OmegaConf.to_container(recipe_of(config), resolve=True),
+        recipe=recipe_of(config),
     )

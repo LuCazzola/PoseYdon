@@ -6,11 +6,11 @@
                                                                               a BVH gets B1, B2, B4; it also judges (the shell script runs Blender in between)
     judge  DIR                                                                run the checks, write report.json / report.txt
 
-Runs in the `fbxsdk` container; the run directory is `<out>/<Rig>__<clip>/`, `--out` defaults to
+Needs the FBX SDK (`uv sync --group fbx`); the run directory is `<out>/<Rig>__<clip>/`, `--out` defaults to
 `tmp/verify`. Exit status is non-zero unless every check is PASS or ALLOWED
 (docs/parallax/pages/user-guide/verification.md).
 
-    docker compose run --rm -T --entrypoint python -e HOME=/tmp fbxsdk scripts/verify_motion.py build --data truebones --rig Camel
+    uv run scripts/verify_motion.py build --data truebones --rig Camel
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from poseydon.build.pipeline import compose_build
+from poseydon.config import load_data
 from poseydon.build.sources import SOURCES, fbx_index
 from poseydon.core.skeleton import SkeletonManifest
 from poseydon.core.animation import RigidBodyAnimation
@@ -59,7 +59,7 @@ def _write_case(run: Path, case: Case, extra: dict) -> None:
         "frames": case.frames.tolist(), "source_frames": case.source_frames.tolist(),
         "window": None if case.window is None else [int(x) for x in case.window], "floor": case.floor,
         "sha256": {k: sha256(v) for k, v in named.items()},
-        "commit": commit(), "container": os.environ.get("HOSTNAME", "unknown"), **extra,
+        "commit": commit(), "host": os.environ.get("HOSTNAME", "unknown"), **extra,
     }, indent=2))
 
 
@@ -68,7 +68,7 @@ def build(data_name: str, rig: str, clip: str | None, out: Path, all_frames: boo
     """Write the stage files of one clip and ``case.json``; returns the run directory.
     ``floor`` swaps the stages for the source clip alone, written onto the rest asset with no
     preparation: what the writer and reader cost with nothing of the pipeline in between."""
-    data = compose_build([f"data={data_name}"]).data
+    data = load_data(data_name)
     skin = rig_skin(data, rig)
     stage = out / f".stage_{rig}"
     shutil.rmtree(stage, ignore_errors=True)  # a failed earlier build leaves one
@@ -129,7 +129,7 @@ def judge(run: Path, accept_changed: bool = False, sheets: bool = True) -> Repor
     meta = json.loads((run / "case.json").read_text())
     report = Report({"data": case.data_name, "rig": case.rig, "action": case.action, "sha256": now,
                      "changed_since_build": changed, "built_by": meta["commit"], "verifier": commit(),
-                     "container": os.environ.get("HOSTNAME", "unknown")})
+                     "host": os.environ.get("HOSTNAME", "unknown")})
     cfg = load_config() | {"limits": yaml.safe_load((CONFIG / "limits.yaml").read_text()) or {}}
     if case.files.get("file", Path()).suffix == ".bvh":  # a BVH has no mesh: the joints decide
         report.run["not_applicable"] = ("C1, C2a, C6, C7-sheets: no mesh in this input; B3-mesh: needs a pipeline BVH in the asset's frames (bvh_checks with a case); C5: reads FBX files, not BVH; "
@@ -170,7 +170,7 @@ def judge(run: Path, accept_changed: bool = False, sheets: bool = True) -> Repor
 
 def _corpus(case: Case) -> str:
     """Says which prepared files a built run read: stage 1 and 2 are not re-run, so a change to them is unseen until rebuilt."""
-    rigs = Path(compose_build([f"data={case.data_name}"]).data.paths.root) / "rigs" / case.rig
+    rigs = Path(load_data(case.data_name).paths.root) / "rigs" / case.rig
     dated = ", ".join(f"{p.name} of {date.fromtimestamp(p.stat().st_mtime)}" for p in (rigs / "preproc.npz", rigs / "skeleton.npz") if p.is_file())
     return f"stage 1 and 2 read from disk, not re-run ({dated})"
 
@@ -198,7 +198,7 @@ def _c5(case: Case, cfg: dict, run: dict, generated: str | None = None) -> list[
     out = c5_sanity(path, case.rig, rig_limits(case.data_name, case.rig, cfg), run)
     if "file" in case.files and generated is None:
         return out + [Check("C5-stability", Status.NOT_RUN, None, note="no clip to compare with: pass --clip CLIP.npz (the generator's output)")]
-    data = compose_build([f"data={case.data_name}"]).data
+    data = load_data(case.data_name)
     root = Path(data.paths.root)
     prepared = RigidBodyAnimation.load(generated or root / "clips" / case.rig / f"{case.action}.npz").as_rigid_body(joint_translation="drop")
     return out + [c5_stability(path, RigRecord.load(root, case.rig), prepared, data, cfg)]
@@ -212,7 +212,7 @@ def _vendor_clip(file: Path, data, rig: str) -> Path | None:
 
 def file_case(file: Path, reference: Path | None, out: Path, data_name: str = "", rig: str = "", clip: Path | None = None) -> Path:
     if reference is None:
-        data = compose_build([f"data={data_name}"]).data
+        data = load_data(data_name)
         reference = (file.suffix == ".bvh" and _vendor_clip(file, data, rig)) or rig_skin(data, rig)
     run = out / f"{file.stem}_{hashlib.sha256(str(file.resolve()).encode()).hexdigest()[:8]}"
     run.mkdir(parents=True, exist_ok=True)
@@ -273,7 +273,7 @@ def main() -> None:
         parser.error("file needs --reference, or --rig and --data")
     for given in [args.file, args.reference, args.clip] if args.command == "file" else []:
         if given is not None and not given.is_file():
-            parser.error(f"{given}: no such file inside the checkout (paths are relative to its root)")
+            parser.error(f"{given}: no such file")
     run = file_case(args.file, args.reference, args.out, args.data or "", args.rig or "", args.clip) if args.command == "file" else args.dir
     if args.command == "file" and args.case_only:
         print(f"{run}: case", flush=True)

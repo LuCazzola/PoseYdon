@@ -27,7 +27,7 @@ import numpy as np
 
 from poseydon.build.corpus import corpus_root, rig_cache
 from poseydon.core.animation import Animation, RigidBodyAnimation, rest_geometry
-from poseydon.core.registry import Registry
+from poseydon.core.registry import Registry, entry_of
 from poseydon.core.rotations import (
     QUAT_IDENTITY,
     matrix_to_quat,
@@ -62,11 +62,7 @@ def chain_from(entries) -> PrepareChain:
 
 
 def _entry(entry) -> dict:
-    from omegaconf import OmegaConf
-
-    if OmegaConf.is_config(entry):
-        return OmegaConf.to_container(entry, resolve=True)
-    return {"type": entry} if isinstance(entry, str) else dict(entry)
+    return entry_of(entry)
 
 
 @dataclass(frozen=True)
@@ -958,7 +954,7 @@ class ScaleToMeanBoneLength(PrepareStage):
 
 
 #: Each rig's rest-pose mesh, cached under `rig_cache()` by `tools/build_rest_fbx.py`
-#: (the FBX SDK runs only in the `fbxsdk` container; the build never needs it).
+#: (which needs the FBX SDK; the build never does).
 REST_MESH = "rest_mesh.npz"
 
 
