@@ -11,8 +11,9 @@ permissions:
   pages: write
   id-token: write
 
+# One group per branch: two pull requests at once must not cancel each other's check.
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
