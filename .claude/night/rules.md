@@ -10,7 +10,10 @@ issue saying what is needed, and take other work.
 You are in a fresh checkout of `main` made for this step, in a sandbox: shell
 commands write only inside it, read nothing else under the home folder, and reach
 only GitHub and the package indexes. A refused command is a rule, not an obstacle:
-do not look for another way to run it.
+do not look for another way to run it. One thing is refused by its shape alone: a
+command that spans several lines. Text longer than a line (the body of an issue,
+a comment or a pull request) goes in a file inside this checkout, written with
+the Write tool and passed with `--body-file`; do not commit that file.
 
 ## Rules that do not bend
 
