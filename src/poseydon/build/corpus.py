@@ -63,7 +63,7 @@ def read_labels(path: str | Path) -> dict:
         return {}
     loaded = yaml.safe_load(path.read_text()) or {}
     if not isinstance(loaded, dict):
-        raise ValueError(f"{path}: a label file must be a YAML mapping")  # noqa: TRY004
+        raise ValueError(f"{path}: a label file must be a YAML mapping")  # noqa: TRY004 - the file's content is wrong, not the caller's argument type
     return loaded
 
 

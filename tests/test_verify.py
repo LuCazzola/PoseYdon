@@ -19,11 +19,11 @@ from scipy.spatial.transform import Rotation
 fbx = pytest.importorskip("poseydon.io.fbx", reason="needs the FBX SDK (uv sync --group fbx)", exc_type=ImportError)
 import fbx as sdk  # noqa: E402 - the Autodesk module, present whenever poseydon.io.fbx imported
 from scripts.verify_motion import build, judge  # noqa: E402 - needs the SDK too
-from tools.verify.case import load_case, sample_frames  # noqa: E402
-from poseydon.export import RigRecord  # noqa: E402
-from tools.verify import checks, laws  # noqa: E402
-from tools.verify.report import Report, Status  # noqa: E402
-from tools.verify.skin import deform, extent  # noqa: E402
+from tools.verify.case import load_case, sample_frames  # noqa: E402 - after the skip when the SDK is missing
+from poseydon.export import RigRecord  # noqa: E402 - after the skip when the SDK is missing
+from tools.verify import checks, laws  # noqa: E402 - after the skip when the SDK is missing
+from tools.verify.report import Report, Status  # noqa: E402 - after the skip when the SDK is missing
+from tools.verify.skin import deform, extent  # noqa: E402 - after the skip when the SDK is missing
 
 
 def test_reference_skin_matches_the_sdk_reading():

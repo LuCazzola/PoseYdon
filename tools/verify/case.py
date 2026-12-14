@@ -48,8 +48,8 @@ class LossRecord:
 def loss_record(case: Case) -> LossRecord:
     """Read the rig's preparation and reduction records (the only place the verifier reads them)."""
     from poseydon.config import load_data  # noqa: PLC0415 - the SDK-free tools stay importable without it
-    from poseydon.export import RigRecord  # noqa: PLC0415
-    from poseydon.features.reduce import load_still  # noqa: PLC0415
+    from poseydon.export import RigRecord  # noqa: PLC0415 - the pipeline loads only when this runs
+    from poseydon.features.reduce import load_still  # noqa: PLC0415 - the pipeline loads only when this runs
 
     data = load_data(case.data_name)
     root = Path(data.paths.root)
@@ -90,10 +90,10 @@ def loss_record(case: Case) -> LossRecord:
 
 def recorded_space(case: Case, stage: str) -> np.ndarray:
     """The 4x4 similarity `RigRecord.placement` puts a stage file's scene in (``2_prepared`` or ``3_model``)."""
-    from poseydon.config import load_data  # noqa: PLC0415
-    from poseydon.core.animation import RigidBodyAnimation  # noqa: PLC0415
-    from poseydon.export import RigRecord  # noqa: PLC0415
-    from poseydon.features.reduce import apply_reduction  # noqa: PLC0415
+    from poseydon.config import load_data  # noqa: PLC0415 - the pipeline loads only when this runs
+    from poseydon.core.animation import RigidBodyAnimation  # noqa: PLC0415 - the pipeline loads only when this runs
+    from poseydon.export import RigRecord  # noqa: PLC0415 - the pipeline loads only when this runs
+    from poseydon.features.reduce import apply_reduction  # noqa: PLC0415 - the pipeline loads only when this runs
 
     root = Path(load_data(case.data_name).paths.root)
     record = RigRecord.load(root, case.rig)
@@ -123,8 +123,8 @@ class ZeroRecord:
 def zero_clip(record):
     """The zero pose: identity rotations on the rig's `skeleton.npz` offsets, the root where its rest-pose clip
     (`rest_action`) stands at frame 0."""
-    from poseydon.core.animation import RigidBodyAnimation  # noqa: PLC0415
-    from poseydon.core.rotations import QUAT_IDENTITY  # noqa: PLC0415
+    from poseydon.core.animation import RigidBodyAnimation  # noqa: PLC0415 - the pipeline loads only when this runs
+    from poseydon.core.rotations import QUAT_IDENTITY  # noqa: PLC0415 - the pipeline loads only when this runs
 
     with np.load(record.corpus / "rigs" / record.rig / "skeleton.npz", allow_pickle=True) as z:
         offsets, parents, names = z["offsets"], z["parents"].astype(np.int32), tuple(str(n) for n in z["names"])
@@ -137,10 +137,10 @@ def zero_clip(record):
 
 
 def zero_record(case: Case) -> ZeroRecord:
-    from poseydon.build.sources import REST_CACHE, rig_cache  # noqa: PLC0415
-    from poseydon.config import load_data  # noqa: PLC0415
-    from poseydon.core.skeleton import SkeletonManifest  # noqa: PLC0415
-    from poseydon.export import RigRecord  # noqa: PLC0415
+    from poseydon.build.sources import REST_CACHE, rig_cache  # noqa: PLC0415 - the pipeline loads only when this runs
+    from poseydon.config import load_data  # noqa: PLC0415 - the pipeline loads only when this runs
+    from poseydon.core.skeleton import SkeletonManifest  # noqa: PLC0415 - the pipeline loads only when this runs
+    from poseydon.export import RigRecord  # noqa: PLC0415 - the pipeline loads only when this runs
 
     data = load_data(case.data_name)
     root = Path(data.paths.root)
@@ -159,7 +159,7 @@ def zero_record(case: Case) -> ZeroRecord:
 
 def rig_skin(data, rig: str) -> Path:
     """The vendor file the rig's rest asset was built from: its reference skin."""
-    from poseydon.build.sources import REST_CACHE, rig_cache  # noqa: PLC0415
+    from poseydon.build.sources import REST_CACHE, rig_cache  # noqa: PLC0415 - the pipeline loads only when this runs
 
     rest = rig_cache(data.paths.root, rig) / REST_CACHE
     with np.load(rest) as z:

@@ -15,7 +15,8 @@ uv run ruff check
 The rules (`[tool.ruff.lint]` in `pyproject.toml`) flag likely bugs, not style: unused
 or undefined names, closures over a loop variable, blind `except`. The code's dense
 one-liners are house style and stay allowed. Keep it green; a deliberate exception takes
-a `# noqa: <code> - <reason>`.
+a `# noqa: <code> - <reason>`, and `tests/test_rules.py` fails on one in a tracked Python file that lacks
+the code or the reason.
 
 ## Test suite
 
@@ -59,9 +60,10 @@ A known gap is reported as an expected failure, and the test requires the gap's 
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
 `generate` (`CANNOT_GENERATE`), and `poseydon train` from the wheel finds no `configs/train.yaml`.
 
-`tests/test_rules.py` holds the written repo rules a text scan can check. Today it holds one:
+`tests/test_rules.py` holds the written repo rules a text scan can check. Today it holds two:
 no tracked file under `src`, `configs`, `scripts`, `tools` or the docs pages sends the reader to a
-specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
+specification or an implementation plan (those are gitignored notes, so put the reasoning in the comment
+itself), and every `noqa` comment in a tracked Python file names its rule code and, after ` - `, its reason.
 
 Without the FBX SDK, the FBX rigs of `test_round_trip_mesh` (`tests/test_roundtrip.py`) and all of
 `tests/test_verify.py` skip (GLB rigs need no SDK), and a note at the end of the run says so. To check both
