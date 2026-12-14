@@ -1,0 +1,16 @@
+# A corpus made in code (`tests/synthetic.py`): two small rigs and a few clips
+# each, so the suite runs where no licensed vendor file is. Everything it does
+# not set is Truebones', so the gate runs the production chain. Each manifest
+# sets `ground: joints`: there is no mesh to ground on.
+<<: !include truebones.yaml
+paths:
+  raw: data/_raw/synthetic
+  root: data/synthetic
+  rigs: data/synthetic/rigs
+  index: data/synthetic/index.jsonl
+source: {type: bvh_files, fps: 30}
+loader:
+  batch_size: 4
+  num_workers: 0
+  balanced: true
+  window: {type: random_crop, length: 16}

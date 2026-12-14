@@ -84,7 +84,7 @@ the ticket scripts (standard library and the host's `gh` login).
 - Configs are draccus dataclasses (`src/poseydon/config.py`) over `configs/`;
   overrides are `--key value`: `--data unimate`, `--model.type anytop`.
 - Lint: `uv run ruff check` must stay green; the rules flag likely bugs, not style.
-- Tests: `uv run pytest -q` (`--dataset objaverse|truebones|unimate`)
+- Tests: `uv run pytest -q` (the synthetic corpus, built by the run; `--dataset synthetic_glb` for the skinned one, `--dataset objaverse|truebones|unimate` for a real one)
 - Docs site: `python3 docs/parallax/tools/serve.py` (http://127.0.0.1:8000)
 - Docs check: `python3 docs/parallax/tools/check_docs.py` and `python3 docs/parallax/tools/serve.py --build` (strict)
 - The site deploys from `main` through `.github/workflows/docs.yml`.

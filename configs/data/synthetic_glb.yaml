@@ -1,0 +1,22 @@
+# A corpus made in code (`tests/synthetic_glb.py`): skinned GLB rigs built byte by
+# byte, so the suite runs Objaverse's recipe where no licensed file is. Everything
+# it does not set is Objaverse's; its trim, keep and blacklist files name no clip here.
+<<: !include objaverse.yaml
+paths:
+  raw: data/_raw/synthetic_glb
+  root: data/synthetic_glb
+  rigs: data/synthetic_glb/rigs
+  index: data/synthetic_glb/index.jsonl
+source:
+  type: fbx_cache
+  fps: null
+  index: data/synthetic_glb/clips.csv
+  cache: data/synthetic_glb/cache/fbx
+  skin_meshes: largest
+filter:
+  blacklist: {skeletons: [], clips: [], files: []}
+loader:
+  batch_size: 4
+  num_workers: 0
+  balanced: true
+  window: {type: random_crop, length: 16}

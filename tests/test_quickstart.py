@@ -1,0 +1,131 @@
+"""The quickstart on the synthetic corpus, for every registered model: train a few
+steps, generate, and bring the result back onto the source rig as a file.
+
+A model's own output has nothing to be compared with, so real clips go down the
+same way back first, as if a model had generated them: normalized, denormalized,
+rebuilt, exported with no clip of their own to borrow a facing from.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import synthetic
+
+from poseydon.build.prepare import similarity
+from poseydon.cli import main
+from poseydon.config import SampleConfig, load
+from poseydon.export.rig import RigRecord
+from poseydon.features import reconstruct
+from poseydon.io.bvh import BVH
+from poseydon.models import MODELS
+from poseydon.ops.retarget_run import _whole_clip, find_clip, find_clip_of_rig
+from poseydon.training.build import build_dataset
+
+RUN = ["--data", synthetic.NAME, "--conditioners", "[topology,tpose,norm_stats]"]
+FRAMES = 16
+TOL = 1e-5
+MAIN = "import sys; from poseydon.cli import main; sys.exit(main(sys.argv[1:]))"
+CANNOT_GENERATE = {
+    "modiffae": ("clean_motion", "an autoencoder: it denoises around a clip's latent, and `generate` supplies none"),
+}
+
+
+def _export(anim_file: Path, rig: str, out: Path) -> BVH:
+    """`poseydon export` onto the source rig, as a user runs it for a generated clip."""
+    assert main(["export", str(anim_file), "--corpus", str(synthetic.ROOT), "--rig", rig,
+                 "--out", str(out), "--representation", "source"]) == 0
+    return BVH.read(out)
+
+
+@pytest.mark.parametrize("model", sorted(MODELS.names()))
+def test_quickstart(model: str, tmp_path, request, monkeypatch):
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the quickstart runs on the synthetic corpus")
+    monkeypatch.setenv("WANDB_MODE", "disabled")
+    dataset = build_dataset(load(SampleConfig, "sample", RUN))
+
+    for rig in synthetic.RIGS:
+        up = np.eye(3)[rig.up]
+        held = set(RigRecord.load(synthetic.ROOT, rig.name).fixed)
+        reference = dataset._anim(find_clip_of_rig(dataset, rig.name))
+        for clip in synthetic.CLIPS[1:]:
+            item = _whole_clip(dataset, find_clip(dataset, rig.name, clip.action))
+            features = dataset._normalizer(rig.name, item.spec).denormalize(item.features.astype("float64"))
+            _, anim = reconstruct("fk", features, item.spec, reference)
+            anim.save(tmp_path / "real.anim.npz")
+            back = _export(tmp_path / "real.anim.npz", rig.name, tmp_path / "real.bvh")
+            source = BVH.read(synthetic.RAW / "source" / rig.name / f"{clip.action}.bvh")
+            what = f"{rig.name}/{clip.action}, real motion sent back as if generated"
+            assert back.names == source.names and back.channels == source.channels, f"{what}: structure differs"
+            np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
+            assert back.fps == pytest.approx(source.fps), f"{what}: frame time differs"
+            lost = source.rotations.shape[0] - back.rotations.shape[0]
+            assert 0 <= lost <= 1, f"{what}: {lost} frames short of the source (a velocity costs one)"
+            keep = [j for j, name in enumerate(source.names) if name not in held]
+            got = back.to_animation().global_positions()[:, keep]
+            want = source.to_animation().global_positions()[: len(got), keep]
+            extent = np.ptp(want[0], axis=0).max()
+            np.testing.assert_allclose(back.offsets, source.offsets, rtol=0, atol=TOL * extent, err_msg=f"{what}: OFFSET block")
+            scale, rotation, shift = similarity(got.reshape(-1, 3), want.reshape(-1, 3))
+            miss = np.abs(scale * got @ rotation.T + shift - want).max() / extent
+            assert miss <= TOL, f"{what}: joints {miss:.2e} of extent off the source after one rigid fit"
+            assert abs(scale - 1.0) <= TOL, f"{what}: came back at {scale:.6f} times the source's size"
+            assert np.abs(rotation @ up - up).max() <= TOL, f"{what}: tilted off the source's up axis"
+            assert abs(shift @ up) <= TOL * extent, f"{what}: {shift @ up:.2e} off the source's height"
+
+    assert main(["train", *RUN, "--model", model, "--trainer", "debug", "--validation", "null",
+                 "--out", str(tmp_path / "runs"), "--quiet"]) == 0
+    checkpoint = next((tmp_path / "runs").glob("*/checkpoints/last.ckpt"))
+    for rig in synthetic.RIGS:
+        sample = ["sample", *RUN, "--model", model, "--checkpoint", str(checkpoint), "--skeleton", rig.name,
+                  "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(tmp_path / "samples")]
+        if model in CANNOT_GENERATE:
+            missing, reason = CANNOT_GENERATE[model]
+            with pytest.raises(KeyError, match=missing):
+                main(sample)
+            pytest.xfail(reason)
+        assert main(sample) == 0
+        back = _export(tmp_path / "samples" / f"{rig.name}__sample_000.anim.npz", rig.name, tmp_path / "generated.bvh")
+        source = BVH.read(synthetic.RAW / "source" / rig.name / "rest.bvh")
+        what = f"{model} on {rig.name}, generated"
+        assert back.names == source.names, f"{what}: joint names differ from the source rig"
+        np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
+        assert back.channels == source.channels, f"{what}: CHANNELS layout differs"
+        extent = np.ptp(source.to_animation().global_positions()[0], axis=0).max()
+        np.testing.assert_allclose(back.offsets, source.offsets, rtol=0, atol=TOL * extent, err_msg=f"{what}: OFFSET block")
+        assert back.rotations.shape[0] == FRAMES, f"{what}: {back.rotations.shape[0]} frames, asked for {FRAMES}"
+        assert np.isfinite(back.rotations).all() and np.isfinite(back.translations).all(), f"{what}: not finite"
+        assert np.ptp(back.translations[:, 1:], axis=0).max() <= TOL * extent, f"{what}: a non-root joint translates"
+
+
+@pytest.mark.parametrize(("command", "missing"), [
+    pytest.param(["list", "models"], None, id="list"),
+    pytest.param(["train", "--print-config"], "configs/train.yaml", id="train"),
+])
+def test_wheel_outside_the_checkout(command: list[str], missing: str | None, tmp_path):
+    """The wheel's own files, run from an empty folder with the checkout out of reach.
+    Its dependencies are this environment's, so the wheel's declared ones are not checked.
+    `missing` is a file a command still looks for in the working folder: an expected failure."""
+    python, empty = tmp_path / "venv" / "bin" / "python", tmp_path / "empty"
+    empty.mkdir()
+    for step in (["uv", "build", "--wheel", "-o", str(tmp_path / "dist")],
+                 ["uv", "venv", str(tmp_path / "venv"), "--python", sys.executable]):
+        subprocess.run(step, check=True, capture_output=True)
+    wheel = next((tmp_path / "dist").glob("*.whl"))
+    subprocess.run(["uv", "pip", "install", "--python", str(python), "--no-deps", str(wheel)], check=True, capture_output=True)
+    env = {**os.environ, "PYTHONPATH": str(Path(np.__file__).parents[1])}
+    where = subprocess.run([python, "-c", "import poseydon; print(poseydon.__file__)"], cwd=empty, env=env,
+                           capture_output=True, text=True, check=True).stdout
+    assert str(tmp_path) in where, f"poseydon was imported from {where.strip()}, not from the wheel"
+    run = subprocess.run([python, "-c", MAIN, *command], cwd=empty, env=env, capture_output=True, text=True, check=False)
+    what = f"`poseydon {' '.join(command)}` from the wheel"
+    if missing:
+        assert run.returncode != 0 and missing in run.stderr, f"{what} no longer fails on {missing}: {run.stderr[-500:]}"
+        pytest.xfail(f"{what} reads {missing} from the working folder, and the wheel carries none")
+    assert run.returncode == 0, f"{what}: {run.stderr[-500:]}"

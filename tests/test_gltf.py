@@ -2,31 +2,13 @@
 
 from __future__ import annotations
 
-import json
-import struct
 
 import numpy as np
 from scipy.spatial.transform import Rotation
+from synthetic_glb import write_glb
 
 from poseydon.core.animation import Animation
 from poseydon.io.gltf import GLB
-
-
-def _glb(path, doc: dict, arrays: list[np.ndarray]) -> None:
-    """Write ``doc`` with ``arrays`` as accessors 0.., one buffer view each."""
-    blob, views, accessors = b"", [], []
-    for a in arrays:
-        a = np.ascontiguousarray(a)
-        kind = {1: "SCALAR", 3: "VEC3", 4: "VEC4", 16: "MAT4"}[1 if a.ndim == 1 else a.shape[1]]
-        component = {np.dtype("float32"): 5126, np.dtype("uint16"): 5123}[a.dtype]
-        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": a.nbytes})
-        accessors.append({"bufferView": len(views) - 1, "componentType": component, "count": len(a), "type": kind})
-        blob += a.tobytes() + b"\0" * (-a.nbytes % 4)
-    doc = {"asset": {"version": "2.0"}, **doc, "buffers": [{"byteLength": len(blob)}], "bufferViews": views, "accessors": accessors}
-    text = json.dumps(doc).encode()
-    text += b" " * (-len(text) % 4)
-    path.write_bytes(struct.pack("<4sII", b"glTF", 2, 28 + len(text) + len(blob))
-                     + struct.pack("<I4s", len(text), b"JSON") + text + struct.pack("<I4s", len(blob), b"BIN\0") + blob)
 
 
 def test_reader_gives_world_bind_takes_and_skin(tmp_path):
@@ -76,7 +58,7 @@ def test_reader_gives_world_bind_takes_and_skin(tmp_path):
         ],
     }
     path = tmp_path / "rig.glb"
-    _glb(path, doc, arrays)
+    write_glb(path, doc, arrays)
 
     # same take on different nodes: one clip; same take on the same node: two clips
     assert GLB.read(path, animation=None).takes() == {"Walk_Cycle": (0, 1), "Idle_00": (2,), "Idle_01": (3,)}
