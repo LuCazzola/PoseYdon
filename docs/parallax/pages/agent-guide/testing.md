@@ -3,6 +3,8 @@
 The library, tests and scripts run through `uv run`, which syncs `.venv` from `uv.lock`
 first (Linux x86-64, Python 3.11). The docs site and the ticket scripts are the two
 exceptions: they need nothing from `poseydon` and run with plain `python3`.
+`tests/test_commands.py` keeps it so: it fails on a line of a tracked Markdown page or shell
+script that starts a bare `python` or `python3` on anything but a file under `docs/parallax/tools/`.
 
 ## Lint
 
