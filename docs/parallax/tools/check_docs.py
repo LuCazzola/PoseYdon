@@ -3,6 +3,7 @@
 Guide pages name their code, API stubs match the packages. A pass means paths match, not that
 what the docs say is right."""
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -45,6 +46,11 @@ def looks_like_path(token):
     return "/" in token and (REPO / token.removeprefix("./").split("/")[0]).exists()
 
 
+def ignored(token):
+    """A path git ignores is one a clone may not hold, so its absence proves nothing."""
+    return subprocess.run(["git", "-C", str(REPO), "check-ignore", "-q", token]).returncode == 0
+
+
 def path_exists(token, roots, names):
     return ("/" not in token and token in names) or any((root / token).exists() for root in roots)
 
@@ -68,7 +74,8 @@ def check_page(page, rel, require_code_line, names):
             problems += [f"{rel}:{number}: missing path {t}" for t in tokens if not (REPO / t).exists()]
             continue
         problems += [f"{rel}:{number}: missing path {t}" for t in INLINE.findall(line)
-                     if looks_like_path(t) and not path_exists(t, (REPO, PAGES, page.parent), names)]
+                     if looks_like_path(t) and not path_exists(t, (REPO, PAGES, page.parent), names)
+                     and not ignored(t)]
     if require_code_line and not has_code_line:
         problems.append(f"{rel}:1: User Guide page has no Code: line")
     return problems

@@ -123,7 +123,8 @@ python3 docs/parallax/tools/check_docs.py
 ```
 
 This checks that the paths docs name exist, that each User Guide page has a `Code:` line,
-and that API stubs match the packages. A pass means they match, not that what they say
+and that API stubs match the packages. A path that git ignores is not checked: a clone may not
+hold it. A pass means they match, not that what they say
 is right.
 
 The site must also build with `--strict`:
