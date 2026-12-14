@@ -94,3 +94,4 @@ src/poseydon/
 ├── ops/           generate, inbetween, blend, retarget
 └── training/      task, Lightning wrappers, validation, config wiring
 ```
+
