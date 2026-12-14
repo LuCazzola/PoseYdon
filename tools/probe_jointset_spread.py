@@ -15,7 +15,7 @@ for d in sorted(p for p in RAW.iterdir() if p.is_dir()):
     for p in bvhs:
         try:
             sets[p] = tuple(BVH.read_names(p))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - an unreadable clip is a row of its own, not a crash
             sets[p] = ("<unreadable>", str(exc))
     tp = [p for p in bvhs if "TPOS" in p.name.upper()]
     counts = Counter(sets.values())
