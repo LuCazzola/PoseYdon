@@ -1,6 +1,6 @@
 # What only the owner changes. A pull request that touches one of these waits for the owner's approval
-# (the `guard` check). A name with no `/` is that file at any depth; a name ending in `/` is that folder
-# at any depth; anything else is one path from the top of the repo.
+# (the `guard` check). A name with no `/` is that file at any depth; a single name ending in `/` is that
+# folder at any depth; anything else is one path, or one folder, from the top of the repo.
 GOALS.md
 CLAUDE.md
 CLAUDE.local.md
@@ -13,7 +13,14 @@ configs/verify/allowances.yaml
 # Files that decide what the gates run.
 conftest.py
 pytest.ini
+.pytest.ini
+pytest.toml
+.pytest.toml
 tox.ini
 setup.cfg
 ruff.toml
 .ruff.toml
+.gitignore
+docs/parallax/tools/
+docs/parallax/parallax.toml
+docs/parallax/mkdocs.yml

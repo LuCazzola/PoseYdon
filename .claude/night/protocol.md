@@ -50,7 +50,7 @@ left). Run at most two at a time.
 The subagent:
 
 1. works in its own worktree: `git worktree add tmp/night/<issue> -b night/<issue>-<slug> origin/main`,
-   then `uv sync` there;
+   then `mkdir -p third_party/fbxsdk` and `uv sync` there (`uv sync` fails without that folder);
 2. writes the test first and watches it fail, then changes the code until it passes;
 3. runs, in that worktree, `uv run ruff check`, `uv run pytest -q`,
    `uv run pytest -q tests/test_roundtrip.py tests/test_cases.py --dataset synthetic_glb`
@@ -63,9 +63,12 @@ The subagent:
 
 - Never touch a path listed in `.github/owner-only.txt`. If the work needs one of
   them changed, open an issue labelled `needs-owner` that says exactly what and
-  why, and take another issue. A pull request that touches one, or that the
-  `guard` check flags for loosening a gate, waits for the owner and does not
-  merge tonight: do not open one knowingly.
+  why, and take another issue.
+- The `guard` check holds a pull request for the owner when it touches one of
+  those paths, changes the synthetic corpora, the dependencies or the pytest
+  settings, or loosens a gate (`docs/parallax/pages/agent-guide/testing.md` has
+  the list). A held pull request does not merge tonight. Never mix such a change
+  with other work: it goes in a pull request of its own, and the report names it.
 - Never make a check pass by weakening it: no deleted or loosened assertion, no
   test or registered component removed, no new skip, no lint rule removed or
   silenced, no tolerance raised, no declared outcome of a synthetic variation
@@ -77,12 +80,15 @@ The subagent:
 - After three failed attempts at one issue: comment what was tried and what was
   seen, label it `stuck`, close its pull request, and take another.
 - When a test passes on the synthetic corpora and something still breaks, the
-  corpus is missing a case: add it as a variation with its declared outcome.
+  corpus is missing a case: add it as a variation with its declared outcome, in
+  a pull request of its own. The guard holds it for the owner.
 
 ## 4. Report
 
-When every pull request of the night has merged, failed or been closed, post
+When every pull request of the night has merged, failed, been closed or is
+held by the guard for the owner, post
 one issue titled `Night report <date>` with the label `night-report`, and close
 the previous night's. For each goal, in the order of `GOALS.md`: what merged, what moved toward its "done
-when", what is `stuck`, what is `needs-owner` and what is `no-goal`. Then one line on what tomorrow
+when", what is `stuck`, what is `needs-owner` and what is `no-goal`. Before the goals, list each
+pull request the guard holds, with what it flagged: those wait for the owner's approval. Then one line on what tomorrow
 night should start with. Plain sentences; the owner reads this and nothing else.

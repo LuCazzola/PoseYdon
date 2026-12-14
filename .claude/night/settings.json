@@ -19,7 +19,7 @@
       "Edit(configs/verify/limits.yaml)", "Edit(**/configs/verify/limits.yaml)",
       "Edit(configs/verify/allowances.yaml)", "Edit(**/configs/verify/allowances.yaml)",
       "Bash(gh pr merge *--admin*)", "Bash(gh issue delete*)", "Bash(gh issue transfer*)",
-      "Bash(git push *main*)", "Bash(git push *--force*)", "Bash(git push *-f *)",
+      "Bash(git push * main)", "Bash(git push * main *)", "Bash(git push *:main*)", "Bash(git push *--force*)", "Bash(git push *-f *)",
       "WebFetch", "WebSearch"
     ]
   }

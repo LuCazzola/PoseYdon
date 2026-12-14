@@ -78,15 +78,18 @@ reads the pull request as data and runs none of it. The required check is its la
 
 The scan flags a pull request that, against the commit it branched from:
 
-- touches a path listed in `.github/owner-only.txt` (the goals, the agent instructions, `.github`,
-  the verifier's limits, and the files that decide what the gates run, such as any `conftest.py`);
-- holds fewer `def test_` functions under `tests/`;
-- holds more skips or expected failures under `tests/`, or more `noqa` comments in `src`, `tests`,
-  `scripts` and `tools`;
-- drops a rule from ruff's `select`, adds one to an `ignore` or an `exclude` list, or changes
-  `[tool.pytest]` (`pyproject.toml`);
-- removes or changes a line of `tests/synthetic.py`, `tests/synthetic_glb.py` or
-  `tests/test_cases.py`; added lines are free, so a new variation is not flagged.
+- touches a path listed in `.github/owner-only.txt`: the goals, the agent instructions, `.github`,
+  the verifier's limits, and the files that decide what the gates run (any `conftest.py`, any
+  pytest or ruff configuration file, any `.gitignore`, the docs tools), or adds a second
+  `pyproject.toml`;
+- changes the synthetic corpora in any way: `tests/synthetic.py`, `tests/synthetic_glb.py`,
+  `tests/test_cases.py` or their two files under `configs/data`. A new variation is flagged too;
+- holds fewer `def test_` functions in the files pytest collects;
+- holds more skips or expected failures under `tests/`, more `noqa` comments, or more imports of
+  pytest outside `tests/`;
+- changes ruff's settings (`pyproject.toml`) in any way but a tightening one: a rule added to
+  `select`, or an entry removed from an `ignore` or `exclude` list;
+- changes `[tool.pytest]`, the dependencies, the dependency groups, `[tool.uv]` or the build system.
 
 A pull request that is not flagged passes. A flagged one waits in the `owner-approval` environment,
 whose only reviewer is the owner: `guard` passes once the owner approves there, and fails if the

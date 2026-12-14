@@ -20,7 +20,9 @@ export GIT_CONFIG_KEY_1="credential.https://github.com.helper" GIT_CONFIG_VALUE_
 export GIT_CONFIG_KEY_2="credential.https://github.com.helper" GIT_CONFIG_VALUE_2="!gh auth git-credential"
 [ "$(git branch --show-current)" = main ] && [ -z "$(git status --porcelain)" ] || { echo "the checkout is not a clean main"; exit 1; }
 git pull --ff-only
-[ "$(gh run list --branch main --limit 2 --json conclusion --jq 'map(.conclusion) | unique | join(",")')" = success ] || { echo "main is not green"; exit 1; }
+for workflow in tests.yml docs.yml; do
+  [ "$(gh run list --workflow "$workflow" --branch main --event push --limit 1 --json conclusion --jq '.[0].conclusion')" = success ] || { echo "main is not green: $workflow"; exit 1; }
+done
 timeout --signal=TERM --kill-after=30m 8h claude -p "$(cat .claude/night/protocol.md)" \
   --permission-mode dontAsk --settings .claude/night/settings.json \
   --output-format stream-json --verbose < /dev/null > "tmp/night/$(date +%F).jsonl"
