@@ -21,17 +21,54 @@ a `# noqa: <code> - <reason>`.
 uv run pytest -q
 ```
 
+Two corpora are made in code, so the suite needs no licensed file. Both are what CI runs
+(`.github/workflows/tests.yml`, with ruff, one `pytest` call per corpus) and what an agent runs anywhere:
+
+| `--dataset` | Made by | Raw source | Recipe |
+|---|---|---|---|
+| `synthetic` (the default) | `tests/synthetic.py` | BVH text, two rigs with no mesh | Truebones' (`configs/data/synthetic.yaml`) |
+| `synthetic_glb` | `tests/synthetic_glb.py` | skinned GLB files, written byte by byte | Objaverse's `prepare`, `clips` and `reduce`, inherited; its own paths, blacklist and loader (`configs/data/synthetic_glb.yaml`) |
+
+Each is written and taken through every stage afresh at the start of a run that names it
+(`tests/conftest.py`, into `data/<name>/` and `data/_raw/<name>/`, ignored by git), a single test file
+or `--collect-only` included, so two runs at once in one checkout disturb each other.
+
+`synthetic_glb` is one rig and one walk plus variations. Each variation gives the rig (`RIGS`) or the
+clip (`TAKES`) one property real assets have, and declares what the pipeline must make of it: kept,
+cut, dropped by a named filter, or the rig skipped. `tests/test_cases.py` checks every declaration,
+and that the index holds no other clip of those rigs.
+A property seen on real data that the pipeline must survive, filter or catch is added there as one
+more variation, with its expected outcome.
+
+A synthetic corpus is trusted only for what it has been shown to catch. Before relying on it for a
+part of the library, break that part and watch a synthetic run go red; where real data is on the
+machine, the same break must go red there too. Neither corpus reads an FBX file, grounds on a mesh
+(`ground: mesh`) or builds a Truebones rest asset: those run only on the real corpora.
+
+`tests/test_quickstart.py` holds two tests ([what they assert](../user-guide/verification.md)):
+
+- `test_quickstart`, once per registered model, on `synthetic` only: real clips are normalized, denormalized, rebuilt and
+  exported with `poseydon export` as a generated clip would be, and must match the raw source after
+  one rigid fit about the up axis. Then the model trains a few steps, generates on each rig, and the
+  exported file must have the source rig's structure.
+- `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder.
+
+A known gap is reported as an expected failure, and the test requires the gap's own error first, so
+it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
+`generate` (`CANNOT_GENERATE`), and `poseydon train` from the wheel finds no `configs/train.yaml`.
+
 Without the FBX SDK, the FBX rigs of `test_round_trip_mesh` (`tests/test_roundtrip.py`) and all of
 `tests/test_verify.py` skip (GLB rigs need no SDK), and a note at the end of the run says so. To check both
 formats, install it once (`scripts/fetch_third_party.sh --accept-fbx-license`, then
 `uv sync --group fbx`); a plain `uv sync` removes it again.
 
-- `--dataset <name>` (default `truebones`, `tests/conftest.py`) picks the corpus
+- `--dataset <name>` (default `synthetic`, `tests/conftest.py`) picks the corpus
   `data/<name>/` and the config `configs/data/<name>.yaml`; raw files come from that
   config's `paths.raw`.
 - There is one round-trip test per clip, so `-k Rig` or `-k Rig/action` narrows a run.
-- The round-trip tests need a prepared corpus and the raw vendor files, which are
-  licensed and not in git.
+- On any other dataset the round-trip tests need its prepared corpus and its raw vendor files,
+  which are licensed and not in git. `tests/test_verify.py` reads the Truebones and UniMate
+  corpora whatever `--dataset` says.
 
 ## Motion verifier
 

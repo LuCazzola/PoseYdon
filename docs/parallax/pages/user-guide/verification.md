@@ -1,8 +1,8 @@
 # Verification
 
-Code: `tests/test_roundtrip.py`, `tests/test_verify.py`, `tools/verify`, `tools/verify/blender_read.py`, `scripts/verify_motion.py`, `scripts/verify_motion.sh`, `configs/verify`
+Code: `tests/test_roundtrip.py`, `tests/test_quickstart.py`, `tests/test_cases.py`, `tests/synthetic.py`, `tests/synthetic_glb.py`, `tests/test_verify.py`, `tools/verify`, `tools/verify/blender_read.py`, `scripts/verify_motion.py`, `scripts/verify_motion.sh`, `configs/verify`
 
-Both checks below are tooling. They judge the library's output against something the
+The checks below are tooling. They judge the library's output against something the
 library did not produce.
 
 ## The round-trip test compares against the raw source
@@ -13,6 +13,82 @@ read through the dataset's own `source:`. The docstring calls the raw source "th
 reference the pipeline did not produce". It asserts exactly what the trip promises and
 leaves out what is lost by design (see [The round trip](round-trip.md#what-the-trip-loses-by-design)).
 There is one test per clip, so `-k Rig/action` narrows a run.
+
+## Two corpora made in code stand in for the licensed ones
+
+The real corpora are licensed, so CI cannot hold them. The round-trip test runs there on two corpora
+written by the tests themselves, neither through `poseydon.io`:
+
+- `synthetic` (`tests/synthetic.py`): two rigs as BVH text, through Truebones' preparation and
+  reduction lists. One is Z-up with a zero-length child of the root; the other has a locator above
+  the body and a joint that never moves.
+- `synthetic_glb` (`tests/synthetic_glb.py`): skinned GLB rigs, through the `prepare`, `clips` and
+  `reduce` lists of `configs/data/objaverse.yaml`, inherited untouched. Its own are the paths, the
+  clip index, an empty blacklist and a smaller loader (`configs/data/synthetic_glb.yaml`). This is the corpus on which the mesh round trip
+  (`test_round_trip_mesh`) runs without the FBX SDK.
+
+`synthetic_glb` is one rig and one walk plus variations, each a property of real assets with a
+declared outcome. `test_each_variation_ends_as_declared` (`tests/test_cases.py`) holds the pipeline
+to it:
+
+| Variation | Declared outcome |
+|---|---|
+| a clip past 200 frames | exactly 200 frames in the index |
+| a clip still before and after it moves | the moving frames, within 2 (the only row with a tolerance) |
+| one take split over two animations | one clip of the take's length |
+| a clip in which nothing moves | dropped by `trim_static` |
+| a clip that barely moves | dropped by `low_activity` |
+| a root that jumps between two frames | dropped by `jump` |
+| a rig left with 3 joints | absent from the index, recorded among the corpus's dropped clips as `3 joints outside [8, 150]` (the `joint_range` filter; the record does not name it) |
+| a root, a mid-chain joint and a zero-length leaf no vertex follows, each with a bind turn | removed by `prune_unskinned` as `root`, `passthrough` and `leaf` |
+
+The rigs also carry an armature scaled to centimetres, nodes stored out of hierarchy order, a skin on
+two meshes, a mirrored and unevenly scaled armature given as a matrix, a channel that drives no node,
+a manifest with no facing pair and one with an extra yaw; these have no row because the round-trip
+test is what judges them.
+
+Neither corpus reads an FBX file, grounds a rig on its mesh or builds a Truebones rest asset, so
+those paths are judged only where the real corpora are.
+
+## The quickstart test checks the way back that generated motion takes
+
+`test_quickstart` (`tests/test_quickstart.py`) runs on the `synthetic` corpus only, and skips on any
+other `--dataset`. `tests/synthetic.py` writes that corpus's raw BVH files as text, without `poseydon.io`, so the
+reference is again a file the library did not produce.
+
+`test_quickstart` runs once per registered model (`MODELS.names()`) and has two halves:
+
+- **Real clips, sent back as if generated.** Each indexed clip of each rig is normalized,
+  denormalized, rebuilt by forward kinematics on the rig's reference clip, saved, and exported with
+  `poseydon export --representation source` and no `--facing-from`. The file must have the raw
+  source's joint names, hierarchy, channels, offsets and frame time, and at most one frame fewer
+  (the source is cut to the file's length before the comparison). Its joint positions are fitted to the raw source's with one
+  similarity transform, and must then lie within `TOL` (1e-5) of the rig's extent, with a scale
+  within `TOL` of 1, the up axis left in place and no shift along it. A turn about the up axis and
+  a horizontal shift therefore pass, each clip with its own: nothing records a heading or a place
+  for a generated clip. Joints the rig record holds fixed (`RigRecord.fixed`) are left out of the
+  comparison. Rotations are not compared, so a twist that moves no joint passes.
+- **The model's own output.** The model trains for the 5 steps of `configs/trainer/debug.yaml`,
+  samples 16 frames in 4 sampler steps on each rig, and the sample is exported the same way. The
+  file must have the source rig's names, hierarchy, channels and offsets, 16 finite frames, and no
+  translation on a joint other than the root. Nothing here judges whether the motion is good.
+
+`modiffae` is listed in `CANNOT_GENERATE`: the test requires `poseydon sample` to raise a
+`KeyError` naming the `clean_motion` conditioner, then reports an expected failure. It fails once
+`modiffae` generates, and on any error before that call.
+
+Training runs with `WANDB_MODE=disabled`, so a machine with a wandb key logs no run.
+
+`test_wheel_outside_the_checkout` needs no corpus and runs under any `--dataset`. It builds the
+wheel, installs it without its dependencies into a fresh environment and runs it from an empty
+folder; the dependencies are the test environment's own (`PYTHONPATH`), so the ones the wheel
+declares are not checked. `poseydon list models` must exit 0. `poseydon train --print-config` must
+fail with `configs/train.yaml` in its error, and is then reported as an expected failure: it reads
+that file from the working folder, and the wheel ships `src/poseydon` only.
+
+!!! warning "Inferred, not confirmed"
+    Real clips stand in for generated ones in the first half because a model's own output has
+    no reference to be compared with.
 
 ## The motion verifier judges FBX output against the vendor rig
 

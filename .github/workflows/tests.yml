@@ -1,0 +1,31 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      # uv reads `find-links` (pyproject.toml) even when the FBX SDK group is not asked for.
+      - run: mkdir -p third_party/fbxsdk
+      - run: uv sync --locked --no-group train
+      - run: uv run --no-group train ruff check
+      # No licensed data and no FBX SDK here: the suite runs on the synthetic corpus it builds itself.
+      - run: uv run --no-group train pytest -q -rxXs
+      - run: uv run --no-group train pytest -q -rxXs tests/test_roundtrip.py tests/test_cases.py --dataset synthetic_glb
