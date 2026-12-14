@@ -50,9 +50,11 @@ free() {
 }
 
 # One agent in checkout $1, for at most $2 seconds, on the rules, the step $3 and the closing line $4.
+# Every agent is Opus 5.5 at high effort: the owner's choice.
 agent() {
   (cd "$work/$1" && timeout --signal=TERM --kill-after=2m "$2" \
     claude -p "$(cat "$root/.claude/night/rules.md" "$root/.claude/night/$3"; echo; echo "$4")" \
+      --model claude-opus-5-5 --effort high \
       --permission-mode dontAsk --settings "$root/.claude/night/settings.json" \
       --output-format stream-json --verbose < /dev/null > "$night/$today-$1-${3%.md}.jsonl" 9>&-) \
     || echo "$1 $3 ended with status $?"
