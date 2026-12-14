@@ -9,6 +9,15 @@ exec >> "$log" 2>&1
 exec 9> tmp/night/lock
 flock -n 9 || { echo "another night run holds the lock"; exit 1; }
 [ ! -e .claude/night/STOP ] || { echo "STOP file present"; exit 0; }
+# The run acts on GitHub with a token limited to this repository, never with the owner's login or SSH key.
+[ ! -r "$HOME/.config/poseydon-night/env" ] || . "$HOME/.config/poseydon-night/env"
+token="$HOME/.config/poseydon-night/token"
+[ -r "$token" ] || { echo "no token at $token"; exit 1; }
+GH_TOKEN="$(cat "$token")"
+export GH_TOKEN GIT_SSH_COMMAND=false GIT_CONFIG_COUNT=3
+export GIT_CONFIG_KEY_0="url.https://github.com/.insteadOf" GIT_CONFIG_VALUE_0="git@github.com:"
+export GIT_CONFIG_KEY_1="credential.https://github.com.helper" GIT_CONFIG_VALUE_1=""
+export GIT_CONFIG_KEY_2="credential.https://github.com.helper" GIT_CONFIG_VALUE_2="!gh auth git-credential"
 [ "$(git branch --show-current)" = main ] && [ -z "$(git status --porcelain)" ] || { echo "the checkout is not a clean main"; exit 1; }
 git pull --ff-only
 [ "$(gh run list --branch main --limit 2 --json conclusion --jq 'map(.conclusion) | unique | join(",")')" = success ] || { echo "main is not green"; exit 1; }

@@ -61,16 +61,17 @@ The subagent:
 
 ## Rules that do not bend
 
-- Never edit `GOALS.md`, `CLAUDE.md`, `AGENTS.md`, anything under `.claude/` or
-  `.github/`, `configs/verify/limits.yaml` or `configs/verify/allowances.yaml`.
-  If the work needs one of them changed, open an issue labelled `needs-owner`
-  that says exactly what and why, and take another issue.
+- Never touch a path listed in `.github/owner-only.txt`. If the work needs one of
+  them changed, open an issue labelled `needs-owner` that says exactly what and
+  why, and take another issue. A pull request that touches one, or that the
+  `guard` check flags for loosening a gate, waits for the owner and does not
+  merge tonight: do not open one knowingly.
 - Never make a check pass by weakening it: no deleted or loosened assertion, no
   test or registered component removed, no new skip, no lint rule removed or
   silenced, no tolerance raised, no declared outcome of a synthetic variation
   changed to match what the code does. A lint rule may be added, never removed.
-  A new expected failure is allowed only for a gap the same pull request
-  discovers and does not cause, with an issue opened for it.
+  A gap the work discovers and does not cause gets an issue, not an expected
+  failure.
 - A new dependency is the owner's call: `needs-owner`.
 - Never push to `main`, never force-push, never merge by any way but auto-merge.
 - After three failed attempts at one issue: comment what was tried and what was
