@@ -8,7 +8,7 @@ library package has an API page under **API** in the nav.
 | Area | Path | What it holds |
 |---|---|---|
 | Contracts | `src/poseydon/core` | `Animation` / `RigidBodyAnimation`, skeleton manifests, `FeatureSpec`, the `MotionBatch`, rotations, FK (numpy and torch), topology relations, the `Registry` |
-| File formats | `src/poseydon/io` | BVH (`bvh.py`), FBX through the Autodesk SDK (`fbx.py`), GLB read natively (`gltf.py`: reading only, no writer yet), stick-figure MP4 (`render.py`), camera and floor framing (`framing.py`) |
+| File formats | `src/poseydon/io` | BVH (`bvh.py`), FBX through the Autodesk SDK (`fbx.py`), GLB read and written natively (`gltf.py`), stick-figure MP4 (`render.py`), camera and floor framing (`framing.py`) |
 | Corpus build | `src/poseydon/build` | stage 1 sources, clip filters, invertible prepare stages, rig cleanup, joint-name labels; stage 2 passes and the clip index |
 | Legacy ingest | `src/poseydon/ingest` | `poseydon ingest` (one-step align and index), plus `align.py` helpers that `build`, `features` and `training` import |
 | Features | `src/poseydon/features` | feature blocks, extraction, reduction (the model's lens), recovery and reconstruction back to a skeleton |
@@ -38,6 +38,6 @@ library package has an API page under **API** in the nav.
 | Probes | `tools/probe_*.py` | one-off investigations (rig shapes, rest poses, root chains) |
 | Configs | `configs` | YAML for the schemas in `poseydon.config`: groups `data`, `features`, `model`, `process`, `trainer`, swapped whole by `--<group> <name>`, plus `train.yaml`, `sample.yaml`, `build.yaml`; `verify/` is plain YAML read by the verifier, and the hand-written T-pose configs `tools/tpose_author.py` reads go in a tpose folder here, one per rig |
 | Data | `data` | per dataset: `rigs/<Rig>/manifest.yaml` and `clips/<Rig>/<action>.yaml` labels (tracked for `truebones` only; `truebones_bone`, `unimate` and `objaverse` are ignored whole); prepared clips, caches and raw vendor files (ignored) |
-| Tests | `tests` | `test_roundtrip.py`, `test_verify.py`, `test_gltf.py` (the GLB reader on a file built in the test; needs no SDK), `test_config.py` (command-line overrides through to the recipe check; needs no data) (the docs are checked by `docs/parallax/tools/check_docs.py`) |
+| Tests | `tests` | `test_roundtrip.py`, `test_verify.py`, `test_gltf.py` (the GLB reader and writer on a file built in the test; needs no SDK), `test_config.py` (command-line overrides through to the recipe check; needs no data) (the docs are checked by `docs/parallax/tools/check_docs.py`) |
 | Environment | `pyproject.toml`, `uv.lock` | dependencies (opt-in groups `fbx`, `text`) and the ruff rules; `third_party/` (ignored) holds Blender and the SDK wheel |
 | Docs | `docs/parallax` | this site; `tools/` holds the docs check, preview and ticket scripts |

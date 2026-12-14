@@ -44,15 +44,15 @@ stages and reduce rules.
    run `scripts/build_fbx_cache.py --data <dataset> --species <Rig>` and
    `tools/build_rest_fbx.py --data <dataset> <Rig>`, both with `uv run` and the FBX SDK
    (`uv sync --group fbx`). The first defaults to `--data unimate`, so pass the dataset.
-   A `.glb` source goes through the same cache script without the SDK
-   (`configs/data/objaverse.yaml`); it has no rest asset or writer yet, so FBX export and
-   the verifier do not cover it.
+   A `.glb` source goes through both scripts without the SDK
+   (`configs/data/objaverse.yaml`): its rest asset is `rest.glb`, which
+   `poseydon export --format glb` writes onto. The verifier does not read GLB yet.
 4. Run stage 1, then stage 2, for that rig:
    `uv run scripts/process_dataset_truebones.py --data <dataset> --rigs <Rig>`,
    then the same with `scripts/build_features.py`.
 5. Run the round trip on it:
    `uv run pytest -q tests/test_roundtrip.py --dataset <dataset> -k <Rig>`
-   (BVH, and FBX when the SDK is installed).
+   (BVH, plus the rig's FBX or GLB; FBX only when the SDK is installed).
 
 ## A dataset
 

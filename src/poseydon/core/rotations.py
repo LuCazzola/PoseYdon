@@ -67,6 +67,15 @@ def rotation_part(linear: np.ndarray) -> np.ndarray:
     return (u * fix[..., None, :]) @ vt
 
 
+def unmirrored(linear: np.ndarray) -> np.ndarray:
+    """``(..., 3, 3)`` with the x column negated where the determinant is negative: a mirrored node's
+    linear part made proper by one fixed axis. `rotation_part` of a mirrored matrix flips its smallest
+    singular direction instead, which near-equal scales leave to rounding noise, frame by frame."""
+    out = np.array(linear, dtype=float, copy=True)
+    out[..., :, 0] *= np.where(np.linalg.det(out) < 0, -1.0, 1.0)[..., None]
+    return out
+
+
 def quat_to_euler(q: np.ndarray, order: str) -> np.ndarray:
     """Quaternion to intrinsic Euler angles in degrees, in ``order``."""
     q = np.asarray(q, dtype=np.float64)

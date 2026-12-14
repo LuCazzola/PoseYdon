@@ -32,7 +32,7 @@ from poseydon.build.corpus import rest_source, rig_cache
 from poseydon.build.index import action_slug, strip_skeleton_prefix
 from poseydon.core.animation import Animation
 from poseydon.core.registry import Registry
-from poseydon.core.rotations import matrix_to_quat, rotation_part
+from poseydon.core.rotations import matrix_to_quat, rotation_part, unmirrored
 from poseydon.core.skeleton import SkeletonManifest
 from poseydon.io.bvh import BVH
 
@@ -167,9 +167,9 @@ def index_animations(path: str | Path) -> dict[tuple[str, str], tuple[int, ...]]
                 for row in csv.DictReader(handle) if row.get("animation")}
 
 
-#: A rig's rest asset under `rig_cache`: its vendor FBX held in the rest pose
-#: (`tools/build_rest_fbx.py`), the asset FBX export writes onto, and its cached read.
-REST_FBX, REST_CACHE = "rest.fbx", "rest.npz"
+#: A rig's rest asset under `rig_cache`: its vendor FBX held in the rest pose, or its GLB holding
+#: only its rest clip (`tools/build_rest_fbx.py`), the asset export writes onto, and its cached read.
+REST_FBX, REST_GLB, REST_CACHE = "rest.fbx", "rest.glb", "rest.npz"
 
 
 @dataclass(frozen=True)
@@ -255,7 +255,7 @@ def _local(world: np.ndarray, parents: np.ndarray) -> np.ndarray:
     throughout) would otherwise shrink its children's offsets by its scale while
     the root's translation stays in world units, so the body moved 5 times too far."""
     world = world.copy()
-    world[..., :3, :3] = rotation_part(world[..., :3, :3])
+    world[..., :3, :3] = rotation_part(unmirrored(world[..., :3, :3]))   # a mirrored node's turn, one axis off
     local = world.copy()
     has = parents >= 0
     local[..., has, :, :] = np.linalg.inv(world[..., parents[has], :, :]) @ world[..., has, :, :]

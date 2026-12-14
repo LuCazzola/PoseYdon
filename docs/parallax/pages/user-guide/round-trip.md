@@ -95,3 +95,43 @@ gives the reason. Blender's exporter converts rotations to float32 XYZ Euler wit
 Flamingo's root). The SDK is licensed, x86-64 only, and fetched by each user
 (`scripts/fetch_third_party.sh --accept-fbx-license`, then `uv sync --group fbx`). Blender stays only for rendering (`scripts/render_fbx.py`) and as the
 verifier's second reader.
+
+## GLB back onto the rig's own file
+
+A GLB rig (`configs/data/objaverse.yaml`) gets its result back as a GLB, written without the FBX SDK
+by `GLB.from_animation` in `src/poseydon/io/gltf.py`. It works as FBX export
+does: the rig's rest asset is its own file, `rest.glb`, keeping only the rest clip's
+animation (`tools/build_rest_fbx.py`). The writer replaces that animation with one keyed
+on every frame, each joint driving the node of its name. Mesh, skin, materials and
+textures stay the file's bytes. Each driven node keeps the local scale the asset has on its
+first frame, as the file's own clips do, and FBX does not: FBX export holds world scale.
+The reason is shear. Under a parent scaled unevenly (some Objaverse rigs differ by a few
+parts in ten thousand between axes, one by a factor of 20), a turning child's world matrix
+carries a shear that no translation-rotation-scale node can hold, so holding world scale
+would push the error into the rotation. Instead each local rotation is solved, by Newton
+steps, to give the clip's world rotation exactly under the asset's local scale, and the
+world scale then comes out as the source's. A mirrored node (a negative determinant) has its x axis taken off before its rotation is read
+(`unmirrored` in `src/poseydon/core/rotations.py`), in the clip cache and in the writer alike.
+`rotation_part` alone would flip the node's smallest scale direction, and with near-equal
+scales rounding noise picks that direction frame by frame: those frames came back 180
+degrees off about one axis (15 Objaverse clips on 5 rigs, in BVH and GLB alike). A driven node is rewritten as translation,
+rotation and scale, since glTF cannot animate a node stored as a matrix (2,068 of the
+7,373 Objaverse files have such nodes). Morph-target (blend-shape) motion is dropped: a clip has none.
+
+The test compares a mirrored node's orientation the same way, with the x axis taken off both
+sides frame by frame (`unmirrored`), so it compares well-defined rotations. Frame by frame
+matters because a clip can animate a node's scale through zero, mirroring it on frames where the
+asset is not (2 Objaverse clips). The writer keeps the asset's mirror, so those frames come back
+unmirrored, which is the same scale loss as below. The test's scale check differs by format for
+the same reason as the writer: an FBX node's world scale
+must be the asset's, a GLB node's the source's wherever the source keeps the asset's local
+scale on it and above it. A clip that animates scale, or moves a node above the skeleton,
+loses that by design, as Bear's `feast` does in FBX.
+
+`poseydon export --format glb` writes onto `rest.glb` and `--format fbx` onto `rest.fbx`.
+Asking a rig for the other format is refused, because nothing converts between the two.
+A folder holding both `rest.fbx` and `rest.glb` is refused rather than guessed.
+The verifier does not read GLB yet, so a GLB rig's evidence is the round-trip test
+(`test_round_trip_mesh`). That test reads the written file back with `GLB.read`, the
+same reader that made the source cache it compares against, so a misread glTF convention
+would cancel out; importing both files in Blender is the independent check.

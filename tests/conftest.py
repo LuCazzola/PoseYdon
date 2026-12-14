@@ -12,11 +12,11 @@ def pytest_addoption(parser):
 
 
 def pytest_terminal_summary(terminalreporter):
-    """Say so when the FBX half was skipped: a green run is then BVH-only."""
+    """Say so when tests skipped for want of the FBX SDK: a green run then checked no FBX."""
     skipped = terminalreporter.stats.get("skipped", [])
-    if any("fbx" in report.nodeid for report in skipped):
+    if any("FBX SDK" in str(report.longrepr) for report in skipped):
         terminalreporter.write_line(
-            "NOTE: the FBX round trip was skipped (no FBX SDK here); this run checked "
-            "BVH only. `uv sync --group fbx` to check both formats.",
+            "NOTE: FBX tests were skipped (no FBX SDK here); this run checked "
+            "no FBX file. `uv sync --group fbx` to check them.",
             yellow=True,
         )

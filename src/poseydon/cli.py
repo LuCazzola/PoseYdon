@@ -341,7 +341,7 @@ def _export(args: argparse.Namespace) -> int:
     # animation exactly as saved; a BVH has no rotation for a leaf joint.
     anim = BVH.read(path).to_animation() if path.suffix.lower() == ".bvh" else Animation.load(path)
     if args.bare_skeleton:
-        # An FBX always carries the rig's mesh, so there is no bare FBX.
+        # An FBX or GLB always carries the rig's mesh, so there is no bare one.
         if args.format != "bvh":
             print("--bare-skeleton writes BVH only", file=sys.stderr)
             return 2
@@ -356,15 +356,24 @@ def _export(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
     try:
-        if args.format == "fbx":
-            from poseydon.io.fbx import FBX
+        if args.format in ("fbx", "glb"):
+            asset = record.asset
+            if asset.suffix.lower() != f".{args.format}":
+                print(f"{args.rig}'s rest asset is {asset.name}: export it with --format {asset.suffix[1:].lower()} "
+                      "(there is no FBX/GLB conversion)", file=sys.stderr)
+                return 2
             # The asset is in source space; a prepared clip is placed in canonical space.
             space = None
             if args.representation == "source":
                 anim = record.restore(anim, facing_from=args.facing_from)
             else:
                 anim, space = record.placement(anim, facing_from=args.facing_from)
-            FBX.from_animation(anim, record.asset, space, record.fixed).write(args.out, embed_textures=True)
+            if args.format == "glb":
+                from poseydon.io.gltf import GLB
+                GLB.from_animation(anim, asset, space, record.fixed).write(args.out)
+            else:
+                from poseydon.io.fbx import FBX
+                FBX.from_animation(anim, asset, space, record.fixed).write(args.out, embed_textures=True)
         else:
             if args.representation == "source":
                 anim = record.restore(anim, facing_from=args.facing_from)
@@ -487,7 +496,8 @@ def main(argv: list[str] | None = None) -> int:
     export.add_argument("--rig", required=True)
     export.add_argument("--out", required=True)
     export.add_argument("--representation", choices=("prepared", "source"), default="prepared")
-    export.add_argument("--format", choices=("bvh", "fbx"), default="bvh")
+    export.add_argument("--format", choices=("bvh", "fbx", "glb"), default="bvh",
+                        help="fbx or glb: the rig's own mesh format, its rest asset's")
     export.add_argument("--facing-from", default=None)
     export.add_argument(
         "--layout",

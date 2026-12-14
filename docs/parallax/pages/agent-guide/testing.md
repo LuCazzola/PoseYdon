@@ -21,8 +21,8 @@ a `# noqa: <code> - <reason>`.
 uv run pytest -q
 ```
 
-Without the FBX SDK, the FBX half of `tests/test_roundtrip.py` and all of
-`tests/test_verify.py` skip, and a note at the end of the run says so. To check both
+Without the FBX SDK, the FBX rigs of `test_round_trip_mesh` (`tests/test_roundtrip.py`) and all of
+`tests/test_verify.py` skip (GLB rigs need no SDK), and a note at the end of the run says so. To check both
 formats, install it once (`scripts/fetch_third_party.sh --accept-fbx-license`, then
 `uv sync --group fbx`); a plain `uv sync` removes it again.
 

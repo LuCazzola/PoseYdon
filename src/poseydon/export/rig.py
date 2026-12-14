@@ -3,11 +3,11 @@
 A clip lives in one of three spaces: the model view (reduced, canonical),
 prepared (every joint, canonical) and source (the user's rig, as supplied).
 `RigRecord.expand` and `RigRecord.restore` move a clip between them; writing
-it is then the file format's job, `BVH.from_animation` or
-`FBX.from_animation`. The two things a file needs that a clip does not carry
+it is then the file format's job, `BVH.from_animation`, `FBX.from_animation`
+or `GLB.from_animation`. The two things a file needs that a clip does not carry
 come from the record too: a source BVH's CHANNELS layout
-(`RigRecord.source_channels`) and the FBX asset a clip is written onto, the
-rig's rest asset (`RigRecord.asset`). A restored clip is in that asset's own
+(`RigRecord.source_channels`) and the FBX or GLB asset a clip is written onto,
+the rig's rest asset (`RigRecord.asset`). A restored clip is in that asset's own
 space, so it drives the asset's nodes by name; a prepared one is placed in
 canonical space by `RigRecord.placement`.
 """
@@ -22,7 +22,7 @@ import numpy as np
 from poseydon.build.authority import ArtifactUnavailableError
 from poseydon.build.corpus import rig_cache
 from poseydon.build.prepare import PrepareChain, RigTransform, merge_params, similarity
-from poseydon.build.sources import REST_FBX
+from poseydon.build.sources import REST_FBX, REST_GLB
 from poseydon.core.animation import Animation, RigidBodyAnimation
 from poseydon.core.rotations import QUAT_IDENTITY
 from poseydon.features.reduce import build_reduction, invert_reduction, load_rules, load_still
@@ -30,10 +30,10 @@ from poseydon.features.reduce import build_reduction, invert_reduction, load_rul
 @dataclass
 class RigRecord:
     """One rig as the corpus recorded it: its reduction, its preparation
-    parameters and, for FBX, its rest asset.
+    parameters and, for FBX or GLB, its rest asset.
 
     It holds no file: ``expand`` and ``restore`` return plain animations, and
-    `BVH.from_animation` / `FBX.from_animation` write them.
+    `BVH.from_animation`, `FBX.from_animation` or `GLB.from_animation` write them.
     """
 
     corpus: Path
@@ -170,15 +170,19 @@ class RigRecord:
 
     @property
     def asset(self) -> Path:
-        """The FBX a clip is written onto: the rig's rest asset, its vendor FBX
-        held in the rest pose (`tools/build_rest_fbx.py`), mesh and skin
-        included."""
-        path = rig_cache(self.corpus, self.rig) / REST_FBX
-        if not path.is_file():
-            raise ArtifactUnavailableError(
-                "corpus", self.rig, "source", "fbx", f"{path} is missing (run tools/build_rest_fbx.py)"
-            )
-        return path
+        """The file a clip is written onto: the rig's rest asset
+        (`tools/build_rest_fbx.py`), mesh and skin included. An FBX rig's is
+        its vendor FBX held in the rest pose, a GLB rig's its GLB holding only
+        its rest clip; its suffix says which writer takes it."""
+        folder = rig_cache(self.corpus, self.rig)
+        found = [folder / name for name in (REST_FBX, REST_GLB) if (folder / name).is_file()]
+        if len(found) > 1:
+            raise ValueError(f"{folder} holds both {REST_FBX} and {REST_GLB}: delete the stale one")
+        if found:
+            return found[0]
+        raise ArtifactUnavailableError(
+            "corpus", self.rig, "source", "fbx", f"{folder / REST_FBX} (or {REST_GLB}) is missing (run tools/build_rest_fbx.py)"
+        )
 
     def placement(self, anim: Animation, facing_from: str | None = None) -> tuple[Animation, np.ndarray]:
         """The model view or a prepared clip as the asset takes it in canonical

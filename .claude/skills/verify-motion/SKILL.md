@@ -57,6 +57,9 @@ writers and readers.
 | stage 1 (`src/poseydon/build`, a `prepare:` chain, a manifest) or which joints stage 2 keeps | **no: the old corpus on disk is judged, and passes** | rebuild that rig's stage 1 and 2 (`docs/parallax/pages/agent-guide/recipes.md`); that rewrites the live corpus, so ask the owner first |
 | a rest pose, `tools/build_rest_fbx.py` | only after the asset is rebuilt | `uv run tools/build_rest_fbx.py --data D Rig`, then stage 1 and 2 as above |
 
+**GLB rigs (objaverse) are not covered:** the verifier reads FBX and BVH only. Until it reads GLB, their
+evidence is `test_round_trip_mesh` (`--dataset objaverse`); say so when you report on one.
+
 **A rig needs a rest asset that names its vendor file.** `<Rig>: FAILED LookupError: ... records no source_fbx`
 means the asset predates that record. Rebuilding it adds the record and has left every other array identical on
 the rigs tried; keep a copy of `data/<D>/cache/rigs/<Rig>/` and compare if the change you are judging touches it:

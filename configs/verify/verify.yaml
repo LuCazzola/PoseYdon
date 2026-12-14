@@ -3,7 +3,7 @@ n_frames: 8
 inventory_tol: 1.0e-6    # C1, bind matrices
 skin_tol: 1.0e-3        # C2a, fraction of rig extent; floor 7.4e-16 on the smoke set (build --floor, 2026-11-07)
 untraced_tol: 1.0e-3    # C2b, fraction of rig extent; float32 key floor through judge on `build --smoke --floor`, 2026-11-07: vertices 8.8e-8 to 6.9e-6 (Camel), joints 4.6e-8 to 6.9e-6, rotations 2.4e-13 to 9.2e-7
-untraced_rot_tol: 1.0e-4 # C2b, joint world rotation, largest matrix element difference (test_round_trip_fbx's FBX_TOL); floor above
+untraced_rot_tol: 1.0e-4 # C2b, joint world rotation, largest matrix element difference (test_round_trip_mesh's FBX_TOL); floor above
 # C3-placement bounds. Measured on `build --smoke` + `judge`, 2026-11-08 (tmp/verify/t5), all 20 canonical files:
 # scale ratio 1.3e-8 to 3.9e-5, rotation 5e-6 to 5.2e-3 deg, offset 4e-8 to 2.0e-5 of extent.
 # Bear angeryswat 3_model sits at 0.51 of the rotation bound: the recorded `space` is solved on joints, the fit on
