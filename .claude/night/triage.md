@@ -1,27 +1,28 @@
-## Your step: triage, then choose tonight's issues
+## Your step: label, then choose tonight's issues
 
-### 1. Triage
+Be quick: you have one hour, and nothing runs tonight unless `queue.txt` is
+written. You judge what an issue is about, never whether it is still true: the
+agent that takes an issue checks it against the code.
 
-Leave alone every issue labelled `night-report`, `needs-owner`, `stuck`, or an
-idea kept by the ticket scripts (`docs/parallax/pages/tickets/index.md` says how
-they are marked). Every other open issue that has no `goal-1` to `goal-5` label
-gets one decision, checked against the code as it is now, never against the
-issue's own text:
+### 1. Label
 
-- already fixed or a duplicate: close it with one comment saying which, with the
-  commit or the other issue;
-- serving none of the goals: leave it open and label it `no-goal`, for the owner
-  to see in the report;
-- otherwise: give it the label of the goal it serves and remove `needs-triage`.
+Take the open issues that have none of `goal-1` to `goal-5`, `no-goal`,
+`night-report`, `needs-owner` or `stuck`, oldest first, at most fifteen tonight.
+Give each the label of the goal in `GOALS.md` it serves, or `no-goal` when it
+serves none. Close nothing and remove no label.
 
 ### 2. Choose
 
 Work on the first goal in `GOALS.md` that is not done, and follow any note in its
-"Notes from the owner". Skip issues labelled `stuck` or `needs-owner`, and issues
-that already have an open pull request. When every remaining step of a goal waits
-on the owner, move to the next goal. If no open issue serves the goal, open the
-next few yourself: each one a step a single pull request can take, with the check
-that will prove it. A rule becomes a check by a ruff setting or a test, which the
+"Notes from the owner". Among the open issues labelled with that goal, skip those
+labelled `stuck` or `needs-owner` and those that already have an open pull
+request; take `Prio:CRITICAL` before `Prio:WANTED` before `Prio:MINOR`. When every
+remaining step of a goal waits on the owner, move to the next goal.
+
+If no open issue serves the goal, open the next few yourself with
+`docs/parallax/tools/open_ticket.py`, at most five a night, then label each with
+its goal: each one a step a single pull request can take, with the check that
+will prove it. A rule becomes a check by a ruff setting or a test, which the
 `gate` job already runs; it needs no workflow change.
 
 Choose at most ten issues, ordered so that no two that run side by side touch the

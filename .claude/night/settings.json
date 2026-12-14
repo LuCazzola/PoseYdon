@@ -23,11 +23,7 @@
       "Bash(git show*)",
       "Bash(git add *)",
       "Bash(git commit *)",
-      "Bash(git fetch*)",
-      "Bash(git branch*)",
-      "Bash(git switch *)",
       "Bash(git rev-parse*)",
-      "Bash(git push origin night/*)",
       "Bash(gh pr *)",
       "Bash(gh issue *)",
       "Bash(gh run *)",
@@ -48,7 +44,12 @@
       "Bash(git restore *)",
       "Bash(git rm *)",
       "Bash(git mv *)",
-      "Bash(mkdir *)"
+      "Bash(mkdir *)",
+      "Bash(git push origin HEAD)",
+      "Bash(git branch --show-current)",
+      "Bash(git fetch origin main)",
+      "Bash(git merge origin/main)",
+      "Bash(git merge --abort)"
     ],
     "deny": [
       "Edit(GOALS.md)",
@@ -67,20 +68,10 @@
       "Bash(git push *--force*)",
       "Bash(git push *-f *)",
       "WebFetch",
-      "WebSearch",
-      "Read(~/.ssh/**)",
-      "Read(~/.config/gh/**)",
-      "Read(~/.config/poseydon-night/**)",
-      "Read(~/.gnupg/**)",
-      "Read(~/.aws/**)",
-      "Read(~/.kube/**)",
-      "Read(~/.docker/**)",
-      "Read(~/.netrc)",
-      "Read(~/.git-credentials)",
-      "Read(~/.npmrc)",
-      "Read(~/.pypirc)"
+      "WebSearch"
     ],
-    "blockWritesOutsideWorkingDirectories": true
+    "blockWritesOutsideWorkingDirectories": true,
+    "blockReadsOutsideWorkingDirectories": true
   },
   "sandbox": {
     "enabled": true,
@@ -91,17 +82,14 @@
         "~/.cache/uv"
       ],
       "denyRead": [
-        "~/.ssh",
-        "~/.config/gh",
-        "~/.config/poseydon-night",
-        "~/.gnupg",
-        "~/.aws",
-        "~/.kube",
-        "~/.docker",
-        "~/.netrc",
-        "~/.git-credentials",
-        "~/.npmrc",
-        "~/.pypirc"
+        "~"
+      ],
+      "allowRead": [
+        "~/.cache/uv",
+        "~/.local/share/uv",
+        "~/.local/bin",
+        "~/.gitconfig",
+        "~/.config/git"
       ]
     },
     "network": {
