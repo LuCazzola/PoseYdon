@@ -385,22 +385,30 @@ def _export(args: argparse.Namespace) -> int:
     print(f"wrote {args.out}")
     return 0
 
-def _list(args: argparse.Namespace) -> int:
+def registries() -> dict:
+    """Every registry the library defines, under the name `poseydon list` prints it by."""
     from poseydon.augment import AUGMENTATIONS
+    from poseydon.build.clips import CLIP_OPS
     from poseydon.build.corpus import CORPORA
     from poseydon.build.names import JOINT_NAMES
     from poseydon.build.prepare import PREPARE
+    from poseydon.build.sources import SOURCES
     from poseydon.conditioners import CONDITIONERS
     from poseydon.data.window import WINDOWS
     from poseydon.features import FEATURES
+    from poseydon.features.reconstruct import RECONSTRUCTORS
     from poseydon.features.reduce import REDUCE
     from poseydon.losses import LOSSES
     from poseydon.models import MODELS
     from poseydon.ops import OPERATIONS
     from poseydon.process import PROCESSES
     from poseydon.sampling import CONTROLS, SAMPLERS
+    from poseydon.sampling.controls.latent_mix import SCHEDULES
+    from poseydon.solvers import IK_TERMS, SOLVERS
 
-    registries = {
+    return {
+        "sources": SOURCES,
+        "clips": CLIP_OPS,
         "prepare": PREPARE,
         "reduce": REDUCE,
         "corpora": CORPORA,
@@ -415,8 +423,15 @@ def _list(args: argparse.Namespace) -> int:
         "controls": CONTROLS,
         "operations": OPERATIONS,
         "windows": WINDOWS,
+        "reconstructors": RECONSTRUCTORS,
+        "ik_terms": IK_TERMS,
+        "solvers": SOLVERS,
+        "schedules": SCHEDULES,
     }
-    for kind, registry in registries.items():
+
+
+def _list(args: argparse.Namespace) -> int:
+    for kind, registry in registries().items():
         if args.kind in (None, kind):
             print(f"{kind}:")
             for name in registry.names():
