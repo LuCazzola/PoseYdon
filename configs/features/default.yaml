@@ -12,7 +12,7 @@ blocks: [ric_pos, rot6d_joint, heading, local_vel, foot_contact]
 # un-centred and unscaled (`scale: none`). This is what the reference does.
 #
 # `joint_block` pooling was tried and rejected on measurement. Its argument --
-# parity spec §5's "per-channel std makes a barely-moving toe dominate" -- is
+# that "per-channel std makes a barely-moving toe dominate" -- is
 # the claim that a joint's quietest channels are numerical noise, and that
 # giving them unit variance would make the model chase it. That claim is false
 # for this corpus. Measured over ten rigs, the lowest-sigma channel of each

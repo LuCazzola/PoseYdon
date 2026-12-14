@@ -1,7 +1,7 @@
 """The canonical animation containers.
 
 One ``Animation`` is one animation, full length. Ingest never chunks; windowing
-is a load-time sampling concern (see the design spec, section 6.6).
+is a load-time sampling concern.
 
 Two types live here, and the distinction is the rigid-bone assumption:
 

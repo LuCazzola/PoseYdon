@@ -3,7 +3,7 @@
 `poseydon sample` reads its config from `configs/sample.yaml`, so a
 checkpoint sampled under a different `features:` than it was trained with
 produces silent garbage -- the right shapes, the wrong meaning. The recipe
-makes that mismatch loud. Plan B's retarget path reads it too, which is why it
+makes that mismatch loud. `poseydon retarget` reads it too, which is why it
 lives here and not in the CLI.
 """
 

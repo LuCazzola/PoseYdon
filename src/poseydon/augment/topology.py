@@ -1,7 +1,7 @@
 """Structural augmentations: joint drop and joint duplication.
 
-Ports the reference's per-sample topology augmentation (see design spec
-section 3) as exact mutations of :class:`~poseydon.core.animation.RigidBodyAnimation`, so every
+Ports the reference's per-sample topology augmentation
+as exact mutations of :class:`~poseydon.core.animation.RigidBodyAnimation`, so every
 feature block -- present or future -- is recomputed from a genuinely valid
 skeleton rather than patched after extraction.
 """
@@ -115,7 +115,7 @@ def duplicate_joint(
     ``joint`` shifts up by one. The new joint gets an identity rotation and
     half of ``joint``'s offset; ``joint`` itself (now at ``joint + 1``) keeps
     its own rotation and the other half-offset -- so every world position,
-    ``joint``'s and everything below it, is unchanged (design spec section 4).
+    ``joint``'s and everything below it, is unchanged.
     """
     n = anim.n_joints
     n_frames = anim.n_frames

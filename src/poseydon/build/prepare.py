@@ -427,7 +427,7 @@ class PromoteRoot(PrepareStage):
     `rest_relative`, where identity is the rest pose, so a chain or dead joint
     that holds its rest pose (a static locator) comes back exactly; one that
     moved does not, because the chain's rotations all turn the same subtree
-    and only their product was ever observable. Spec §9 states this as the
+    and only their product was ever observable. That is the stage's
     contract: structure and reference frame, not motion values.
     """
 
@@ -485,7 +485,7 @@ class PromoteRoot(PrepareStage):
         )
 
         # `invert` splices the dead branches back at their exact original
-        # position (Spec §9's structure guarantee is non-negotiable), so their
+        # position (the contract returns structure exactly), so their
         # names, offsets and ORIGINAL parent indices are recorded wholesale.
         dead_names = np.array([names[i] for i in dead]) if dead else np.empty(0, dtype="<U1")
         dead_offsets = anim.offsets[dead].copy() if dead else np.zeros((0, 3))
