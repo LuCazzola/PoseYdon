@@ -2,9 +2,9 @@
 
 Runs from the base branch (`pull_request_target`), so a pull request cannot change it. The head is
 read as data (`git diff`, `git show`), never run. A pull request is flagged when it touches an
-owner-only path (`.github/owner-only.txt`) or loosens a gate against the point it branched from:
-fewer tests, more skips or expected failures, more `noqa`, a changed lint or pytest configuration
-that drops a rule or adds an exclusion, or a line removed from the synthetic corpora's declarations.
+owner-only path (`.github/owner-only.txt`), changes the synthetic corpora, or loosens a gate against
+the point it branched from: fewer tests, more skips or expected failures, more `noqa`, a lint
+configuration that does anything but tighten, or changed pytest settings or dependencies.
 It counts text; it does not judge what a test asserts.
 """
 
@@ -17,13 +17,18 @@ import sys
 import tomllib
 from pathlib import Path
 
-CODE = ("src", "tests", "scripts", "tools")
-DECLARATIONS = ("tests/synthetic.py", "tests/synthetic_glb.py", "tests/test_cases.py")
+CORPORA = ("tests/synthetic.py", "tests/synthetic_glb.py", "tests/test_cases.py",
+           "configs/data/synthetic.yaml", "configs/data/synthetic_glb.yaml")
 ESCAPES = re.compile(r"\b(skip|skipif|importorskip|xfail|SkipTest|add_marker)\b|pytest\.exit")
 NOQA = re.compile(r"#\s*(ruff:|flake8:)?\s*noqa", re.IGNORECASE)
 TESTS = re.compile(r"^\s*(async\s+)?def test_", re.MULTILINE)
+PYTEST = re.compile(r"^\s*(import|from)\s+pytest\b", re.MULTILINE)
 GROW_ONLY = ("select", "extend-select")
-SHRINK_ONLY = ("ignore", "extend-ignore", "exclude", "extend-exclude")
+SHRINK_ONLY = ("ignore", "extend-ignore", "exclude", "extend-exclude",
+               "per-file-ignores", "extend-per-file-ignores")
+FROZEN = (("tool", "pytest"), ("tool", "uv"), ("build-system",), ("dependency-groups",),
+          ("project", "dependencies"), ("project", "optional-dependencies"),
+          ("project", "entry-points"))
 
 
 def git(*args: str) -> str:
@@ -33,7 +38,10 @@ def git(*args: str) -> str:
 def owned(path: str, patterns: list[str]) -> bool:
     parts = path.split("/")
     for pattern in patterns:
-        if pattern.endswith("/"):
+        if pattern.endswith("/") and "/" in pattern[:-1]:
+            if path.startswith(pattern):
+                return True
+        elif pattern.endswith("/"):
             if pattern[:-1] in parts[:-1]:
                 return True
         elif "/" in pattern:
@@ -45,37 +53,38 @@ def owned(path: str, patterns: list[str]) -> bool:
 
 
 def counts(sha: str) -> dict[str, int]:
-    """How many tests, escapes from a test and silenced lint lines the tree at ``sha`` holds."""
-    out = {"tests": 0, "skips and expected failures": 0, "noqa comments": 0}
-    for path in git("ls-tree", "-r", "--name-only", sha, "--", *CODE).splitlines():
+    """Tests, escapes from a test and silenced lint lines in the Python files tracked at ``sha``."""
+    out = {"tests": 0, "skips and expected failures": 0, "noqa comments": 0,
+           "pytest imports outside tests": 0}
+    for path in git("ls-tree", "-r", "--name-only", sha).splitlines():
         if not path.endswith(".py"):
             continue
-        text = git("show", f"{sha}:{path}")
+        text, name = git("show", f"{sha}:{path}"), path.rsplit("/", 1)[-1]
         out["noqa comments"] += len(NOQA.findall(text))
-        if path.startswith("tests/"):
+        if name.startswith("test_") or name.endswith("_test.py"):
             out["tests"] += len(TESTS.findall(text))
+        if path.startswith("tests/"):
             out["skips and expected failures"] += len(ESCAPES.findall(text))
+        else:
+            out["pytest imports outside tests"] += len(PYTEST.findall(text))
     return out
 
 
-def settings(sha: str) -> tuple[dict, dict]:
-    """The ruff and pytest tables of ``pyproject.toml`` at ``sha``."""
-    tool = tomllib.loads(git("show", f"{sha}:pyproject.toml")).get("tool", {})
-    return tool.get("ruff", {}), tool.get("pytest", {})
-
-
-def lint_loosened(old: dict, new: dict, where: str) -> list[str]:
+def looser(old: dict, new: dict) -> list[str]:
+    """The keys of a ruff table that did anything but tighten."""
     found = []
-    for key in GROW_ONLY:
-        if gone := sorted(set(old.get(key, [])) - set(new.get(key, []))):
-            found.append(f"{where}{key} lost {gone}")
-    for key in SHRINK_ONLY:
-        if added := sorted(set(new.get(key, [])) - set(old.get(key, []))):
-            found.append(f"{where}{key} gained {added}")
-    for key in ("per-file-ignores", "extend-per-file-ignores"):
-        was, now = old.get(key, {}), new.get(key, {})
-        if wider := sorted(k for k in now if set(now[k]) - set(was.get(k, []))):
-            found.append(f"{where}{key} gained {wider}")
+    for key in sorted(set(old) | set(new)):
+        was, now = old.get(key), new.get(key)
+        if was == now:
+            continue
+        if key in GROW_ONLY and set(was or []) <= set(now or []):
+            continue
+        if key in SHRINK_ONLY and isinstance(now or {}, dict) and isinstance(was or {}, dict):
+            if all(set(now[k]) <= set((was or {}).get(k, [])) for k in now or {}):
+                continue
+        elif key in SHRINK_ONLY and set(now or []) <= set(was or []):
+            continue
+        found.append(key)
     return found
 
 
@@ -84,18 +93,20 @@ def loosened(base: str, head: str) -> list[str]:
     before, after = counts(base), counts(head)
     if after["tests"] < before["tests"]:
         found.append(f"tests: {before['tests']} -> {after['tests']}")
-    for key in ("skips and expected failures", "noqa comments"):
+    for key in ("skips and expected failures", "noqa comments", "pytest imports outside tests"):
         if after[key] > before[key]:
             found.append(f"{key}: {before[key]} -> {after[key]}")
-    (old_ruff, old_pytest), (new_ruff, new_pytest) = settings(base), settings(head)
-    found += lint_loosened(old_ruff, new_ruff, "tool.ruff.")
-    found += lint_loosened(old_ruff.get("lint", {}), new_ruff.get("lint", {}), "tool.ruff.lint.")
-    if old_pytest != new_pytest:
-        found.append("tool.pytest changed")
-    for line in git("diff", "--numstat", "--no-renames", base, head, "--", *DECLARATIONS).splitlines():
-        _, removed, path = line.split("\t")
-        if removed != "0":
-            found.append(f"{path}: {removed} line(s) removed or changed")
+    old, new = (tomllib.loads(git("show", f"{sha}:pyproject.toml")) for sha in (base, head))
+    for keys in FROZEN:
+        was, now = old, new
+        for key in keys:
+            was, now = (was or {}).get(key), (now or {}).get(key)
+        if was != now:
+            found.append(f"{'.'.join(keys)} changed")
+    old_ruff, new_ruff = (table.get("tool", {}).get("ruff", {}) for table in (old, new))
+    old_lint, new_lint = old_ruff.pop("lint", {}), new_ruff.pop("lint", {})
+    found += [f"tool.ruff.{key} changed" for key in looser(old_ruff, new_ruff)]
+    found += [f"tool.ruff.lint.{key} changed" for key in looser(old_lint, new_lint)]
     return found
 
 
@@ -106,6 +117,8 @@ def main() -> int:
                 if line.strip() and not line.startswith("#")]
     touched = git("diff", "--name-only", "--no-renames", base, head).splitlines()
     reasons = [f"owner-only path touched: {path}" for path in touched if owned(path, patterns)]
+    reasons += [f"a second pyproject.toml: {path}" for path in touched if path.endswith("/pyproject.toml")]
+    reasons += [f"the synthetic corpora changed: {path}" for path in touched if path in CORPORA]
     reasons += [f"a gate was loosened: {line}" for line in loosened(base, head)]
     for line in reasons:
         print(f"::warning::{line}")
