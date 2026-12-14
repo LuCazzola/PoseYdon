@@ -4,6 +4,11 @@ Research infrastructure for neural motion (`poseydon` package): generation,
 in-betweening, blending and cross-topology retargeting on characters of any
 shape, from the vendor's rig back onto that same rig.
 
+## Goals
+
+Read `GOALS.md` before choosing work: it is the owner's steering file, the goals in order with
+their "done when". Only the owner edits it.
+
 <!-- parallax:start -->
 ## Docs
 
