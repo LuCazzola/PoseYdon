@@ -1,7 +1,7 @@
 ## Your step: the morning report
 
 The night's work is over. Change no file and open no pull request. Read tonight's
-pull requests (branches named `night/<issue>`) and issues from GitHub, then post
+pull requests (branches named `night/<issue>`, or `night/repair` on a night that mended a red `main`) and issues from GitHub, then post
 one issue titled `Night report <date>` with the label `night-report`, and close
 the previous night's report.
 
