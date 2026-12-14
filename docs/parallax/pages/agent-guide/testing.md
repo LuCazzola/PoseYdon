@@ -59,9 +59,12 @@ A known gap is reported as an expected failure, and the test requires the gap's 
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
 `generate` (`CANNOT_GENERATE`), and `poseydon train` from the wheel finds no `configs/train.yaml`.
 
-`tests/test_rules.py` holds the written repo rules a scan can check. Today it holds two:
+`tests/test_rules.py` holds the written repo rules a scan can check. Today it holds three:
 no tracked file under `src`, `configs`, `scripts`, `tools` or the docs pages sends the reader to a
 specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
+The site is public, so no tracked file under the docs pages or `README.md` holds a home path
+(`/home/<name>`, `/Users/<name>`), an email address or a private IPv4 address (`10/8`, `172.16/12`,
+`192.168/16`). The loopback address of the local docs server is fine.
 And every module-level `Registry(...)` under `src/poseydon/` is in `registries()` (`src/poseydon/cli.py`),
 so `poseydon list` prints it with its names.
 

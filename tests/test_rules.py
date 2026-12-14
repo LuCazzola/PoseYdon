@@ -1,6 +1,7 @@
 """Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
-under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); and
-`poseydon list` shows every registry the library defines."""
+under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
+docs hold no home path, email address or private IP; and `poseydon list` shows every registry the
+library defines."""
 
 import ast
 import importlib
@@ -28,6 +29,29 @@ def test_no_file_cites_a_working_note():
         flat = re.sub(r"[ \t]*\n[ \t]*(?:#+[ \t]?)?", " ", text)
         found += [f"{path}: {m.group(0)!r}" for m in CITATION.finditer(flat)]
     assert not found, "cites a spec or plan nobody can read; inline the reasoning:\n" + "\n".join(found)
+
+
+PRIVATE = re.compile(
+    r"(?<![\w.~])/(?:home|Users)/[\w.-]+"
+    r"|[\w.%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
+    r"|(?<![\d.])(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}(?![\d.]*\d)"
+)
+
+
+def test_public_docs_hold_nothing_private():
+    """The site is public (CLAUDE.md): no home path, email address or private IPv4 in its pages."""
+    files = subprocess.run(
+        ["git", "ls-files", "-z", "--", "docs/parallax/pages", "README.md"], capture_output=True, check=True, text=True
+    )
+    paths = list(filter(None, files.stdout.split("\0")))
+    assert any(p.endswith(".md") for p in paths), "the scan found no docs pages"
+    found = [
+        f"{path}: {m.group(0)!r}"
+        for path in paths
+        if Path(path).exists()
+        for m in PRIVATE.finditer(Path(path).read_text(encoding="utf-8", errors="replace"))
+    ]
+    assert not found, "private detail on the public site:\n" + "\n".join(found)
 
 
 def test_list_prints_every_registry(capsys):
