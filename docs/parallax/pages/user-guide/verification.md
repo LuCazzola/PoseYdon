@@ -39,7 +39,7 @@ to it:
 | a clip in which nothing moves | dropped by `trim_static` |
 | a clip that barely moves | dropped by `low_activity` |
 | a root that jumps between two frames | dropped by `jump` |
-| a rig left with 3 joints | absent from the index, recorded in `dropped.json` as `3 joints outside [8, 150]` (the `joint_range` filter; the record does not name it) |
+| a rig left with 3 joints | absent from the index, recorded among the corpus's dropped clips as `3 joints outside [8, 150]` (the `joint_range` filter; the record does not name it) |
 | a root, a mid-chain joint and a zero-length leaf no vertex follows, each with a bind turn | removed by `prune_unskinned` as `root`, `passthrough` and `leaf` |
 
 The rigs also carry an armature scaled to centimetres, nodes stored out of hierarchy order, a skin on
