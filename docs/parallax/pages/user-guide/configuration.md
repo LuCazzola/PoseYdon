@@ -19,8 +19,9 @@ slot, an unknown key or an unknown type fails when the config loads; values are 
 rather than checked, so a `str` field takes anything, `null` passes for any field, and an
 unannotated constructor argument takes any value. Bare names in `features.blocks`,
 `conditioners:` and `losses:` fail only when the object is built.
-`poseydon list` prints most registries; it leaves out sources, clip ops,
-reconstructors, IK terms, solvers and latent-mix schedules.
+`poseydon list [kind]` prints every registry and the names in it (`registries()` in
+`src/poseydon/cli.py`).
+`schedules:` prints empty: the latent-mix schedules sit in a plain dict, not in `SCHEDULES`.
 
 A config's `custom_imports` (top level and `data`) are imported before it is decoded, so
 a user can register a class of their own and name it the same way, without editing the

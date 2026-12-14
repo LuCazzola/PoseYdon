@@ -23,8 +23,8 @@ stages and reduce rules.
    Outside the library, list the module under the config's `custom_imports:`.
 4. Name it in config: `type: <name>` in slots that take arguments, the bare name in
    `features:` and `conditioners:`, and `<name>: <weight>` under `losses:` (built with no
-   arguments, `src/poseydon/training/build.py`). `poseydon list` shows most registries;
-   it does not list sources, clip ops, reconstructors, IK terms, solvers or schedules.
+   arguments, `src/poseydon/training/build.py`). `poseydon list` shows every registry;
+   a new one joins it in `registries()` (`src/poseydon/cli.py`), or `tests/test_rules.py` fails.
 5. A loss also declares the feature blocks it needs; a spec without them fails at the
    first training step (`LossTerm.validate` checks the names, not the space).
 
