@@ -92,7 +92,7 @@ class BuildResult:
     #: A non-empty `warnings` list must never, by itself, fail the build.
     warnings: list[str] = field(default_factory=list)
     #: Rigs (or the index pass) that raised and produced NO artefact for that step. Unlike `warnings`,
-    #: `scripts/build_features.py` exits non-zero exactly when this is non-empty, so a rig that merely
+    #: `poseydon prepare` exits non-zero exactly when this is non-empty (or no clip was written), so a rig that merely
     #: warns (Camel, Goat) must never land here.
     failures: list[str] = field(default_factory=list)
 

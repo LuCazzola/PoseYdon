@@ -9,7 +9,7 @@ library package has an API page under **API** in the nav.
 |---|---|---|
 | Contracts | `src/poseydon/core` | `Animation` / `RigidBodyAnimation`, skeleton manifests, `FeatureSpec`, the `MotionBatch`, rotations, FK (numpy and torch), topology relations, the `Registry` |
 | File formats | `src/poseydon/io` | BVH (`bvh.py`), FBX through the Autodesk SDK (`fbx.py`), GLB read and written natively (`gltf.py`), stick-figure MP4 (`render.py`), camera and floor framing (`framing.py`) |
-| Corpus build | `src/poseydon/build` | stage 1 sources, clip filters, invertible prepare stages, rig cleanup, joint-name labels; stage 2 passes and the clip index |
+| Corpus build | `src/poseydon/build` | stage 1 sources, clip filters, invertible prepare stages, rig cleanup, joint-name labels; stage 2 passes and the clip index; both stages from a data config (`run.py`, `poseydon prepare`) |
 | Legacy ingest | `src/poseydon/ingest` | `poseydon ingest` (one-step align and index), plus `align.py` helpers that `build`, `features` and `training` import |
 | Features | `src/poseydon/features` | feature blocks, extraction, reduction (the model's lens), recovery and reconstruction back to a skeleton |
 | Data loading | `src/poseydon/data` | dataset, windows, per-skeleton normalization, rig-balanced sampler, collate |
@@ -24,13 +24,13 @@ library package has an API page under **API** in the nav.
 | Training | `src/poseydon/training` | config to objects (`build.py`), `MotionTask`, Lightning wrappers, retarget validation and its metrics, the checkpoint recipe |
 | Export | `src/poseydon/export` | `RigRecord`: moving a clip between model view, prepared and source |
 | Configuration | `src/poseydon/config.py` | the draccus schemas (`DataConfig`, `TrainConfig`, `SampleConfig`, ...) over `configs/`, and the `--key value` overrides; each registered component's config is generated from its constructor (`src/poseydon/core/registry.py`) |
-| CLI | `src/poseydon/cli.py` | `poseydon ingest / train / sample / retarget / export / list` |
+| CLI | `src/poseydon/cli.py` | `poseydon ingest / prepare / train / sample / retarget / export / list` |
 
 ## Tooling
 
 | Area | Path | What it holds |
 |---|---|---|
-| Corpus pipeline | `scripts/process_dataset_truebones.py`, `scripts/build_features.py` | stage 1 (raw to prepared) and stage 2 (features, stats, index) |
+| Corpus pipeline | `scripts/process_dataset_truebones.py`, `scripts/build_features.py` | stage 1 (raw to prepared) and stage 2 (features, stats, index) one at a time, with their own report flags; `poseydon prepare` runs both |
 | FBX and GLB inputs | `scripts/build_fbx_cache.py`, `tools/build_rest_fbx.py`, `scripts/fetch_third_party.sh`, `tools/write_objaverse_index.py` | read vendor FBX or GLB once into a cache (GLB needs no SDK), map UniMate's Objaverse clips onto the GLB files, build each rig's rest asset, fetch Blender and the SDK into `third_party/` |
 | Dataset authoring | `tools/write_rest_pose.py`, `tools/tpose_author.py`, `tools/write_unimate_manifests.py`, `scripts/fetch_unimate_annotations.sh`, `tools/build_joint_name_cache.py`, `configs/text` | rest-pose choice, authored T-poses, UniMate manifests and inputs, the T5 joint-name cache and its name clean-up rules |
 | Rendering | `scripts/render_fbx.py`, `scripts/build_stage_samples.py` | skinned MP4 via Blender (`third_party/blender`); one clip per rig at every round-trip stage |

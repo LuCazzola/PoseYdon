@@ -46,6 +46,22 @@ def _config(schema, args: argparse.Namespace):
         raise SystemExit(f"poseydon {args.command}: {error}") from None
 
 
+def _prepare(args: argparse.Namespace) -> int:
+    from poseydon.build.run import prepare
+    from poseydon.config import CorpusConfig
+
+    clips, build = prepare(_config(CorpusConfig, args), args.rigs)
+    print(f"\nstage 1: {clips.clips} clips across {len(clips.rigs)} rigs; "
+          f"stage 2: {build.clips} clips across {build.rigs} rigs")
+    for warning in clips.warnings + build.warnings:
+        print(f"  warning: {warning}", file=sys.stderr)
+    for failure in build.failures:
+        print(f"  FAILED: {failure}", file=sys.stderr)
+    if not build.clips:
+        print("no clips written", file=sys.stderr)
+    return 1 if build.failures or not build.clips else 0
+
+
 def _train(args: argparse.Namespace) -> int:
     import lightning as L
 
@@ -446,6 +462,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     ingest.set_defaults(func=_ingest)
 
+    prepare = sub.add_parser(
+        "prepare", help="build a corpus from its raw files: prepared clips, features, stats and index",
+        epilog=CONFIG_HELP, allow_abbrev=False,
+    )
+    prepare.add_argument("--config-dir", default=None, help=CONFIG_DIR_HELP)
+    prepare.add_argument("--config-name", default="build")
+    prepare.add_argument("--rigs", nargs="*", default=None, help="default: every rig under the dataset's paths.rigs")
+    prepare.set_defaults(func=_prepare)
+
     train = sub.add_parser("train", help="train a model", epilog=CONFIG_HELP, allow_abbrev=False)
     train.add_argument("--config-dir", default=None, help=CONFIG_DIR_HELP)
     train.add_argument("--config-name", default="train")
@@ -523,7 +548,7 @@ def main(argv: list[str] | None = None) -> int:
     listing.set_defaults(func=_list)
 
     args, rest = parser.parse_known_args(argv)
-    if args.command in ("train", "sample", "retarget"):
+    if args.command in ("prepare", "train", "sample", "retarget"):
         args.overrides = rest
     elif rest:
         parser.error(f"unrecognized arguments: {' '.join(rest)}")

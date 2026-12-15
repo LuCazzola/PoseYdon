@@ -31,12 +31,18 @@ A rig-scoped stage can also record something per clip (`clip_keys`, written by i
 
 ## Two stages on disk, each file with one writer
 
-- **Stage 1** (`scripts/process_dataset_truebones.py`) reads raw clips through the
+- **Stage 1** (`prepare_clips` in `src/poseydon/build/run.py`) reads raw clips through the
   dataset's `source:`, runs the `prepare:` chain and writes the prepared BVH and
   `preproc.npz`. A rig or clip that raises is named in the closing warnings and the
   run goes on (a broken rig keeps whatever an earlier run wrote for it).
-- **Stage 2** (`scripts/build_features.py`, passes in `src/poseydon/build/pipeline.py`)
+- **Stage 2** (passes in `src/poseydon/build/pipeline.py`)
   writes `skeleton.npz`, `stats.npz`, each clip's `.npz` and the index.
+
+`poseydon prepare --data <dataset> [--rigs ...]` runs both, from `configs/build.yaml`
+(`prepare` in `src/poseydon/build/run.py` is the same call from Python), and exits non-zero
+when stage 2 fails a rig or writes no clip. In a checkout, `scripts/process_dataset_truebones.py`
+runs stage 1 alone (with `--check-against`, UniMate's replication report) and
+`scripts/build_features.py` stage 2 alone (with `--stats-only` and `--relabel`).
 
 The pipeline's docstring says only `stats.npz` depends on the feature schema. In the
 code, `skeleton.npz` does too: the reduction is built for the schema's rotation layout

@@ -50,8 +50,7 @@ stages and reduce rules.
    (`configs/data/objaverse.yaml`): its rest asset is `rest.glb`, which
    `poseydon export --format glb` writes onto. The verifier does not read GLB yet.
 4. Run stage 1, then stage 2, for that rig:
-   `uv run scripts/process_dataset_truebones.py --data <dataset> --rigs <Rig>`,
-   then the same with `scripts/build_features.py`.
+   `uv run poseydon prepare --data <dataset> --rigs <Rig>`.
 5. Run the round trip on it:
    `uv run pytest -q tests/test_roundtrip.py --dataset <dataset> -k <Rig>`
    (BVH, plus the rig's FBX or GLB; FBX only when the SDK is installed).
