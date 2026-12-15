@@ -148,8 +148,6 @@ def _load_weights(model, state) -> None:
 
 
 def _sample(args: argparse.Namespace) -> int:
-    import dataclasses
-
     import numpy as np
     import torch
 
@@ -215,17 +213,12 @@ def _sample(args: argparse.Namespace) -> int:
     normalizer = dataset._normalizer(skeleton, template.spec)
     reference = dataset._anim(record)
 
-    settings = dataclasses.asdict(config.reconstruct)
-    method = str(settings.pop("name"))
-    if method != "positions_ik":
-        # These knobs only mean anything to the solver.
-        settings = {}
-
+    method = config.reconstruct.type
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     for i in range(n):
         features = normalizer.denormalize(out[i].permute(2, 0, 1).cpu().numpy().astype("float64"))
-        positions, anim = reconstruct(method, features, template.spec, reference, **settings)
+        positions, anim = reconstruct(config.reconstruct, features, template.spec, reference)
 
         stem = out_dir / f"{skeleton}__sample_{i:03d}"
         np.save(f"{stem}.positions.npy", positions)

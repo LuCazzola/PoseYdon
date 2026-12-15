@@ -79,7 +79,7 @@ def recipe_of(config: Any) -> dict:
     recipe: dict = {}
     for path in RECORDED:
         _put(recipe, path, _select(tree, path))
-    _put(recipe, "reconstruct", str(_select(tree, "reconstruct.name") or DEFAULT_RECONSTRUCT))
+    _put(recipe, "reconstruct", str(_select(tree, "reconstruct.type") or DEFAULT_RECONSTRUCT))
     return recipe
 
 
