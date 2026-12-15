@@ -91,8 +91,12 @@ with its file. The whole quickstart must run there too, from the same raw files:
 `export` back onto it, each command exiting 0. The exported BVH must have that rig's joint names,
 hierarchy and the 16 frames. The same four steps run once more as Python, through
 `poseydon.api` (`prepare`, `train`, `sample`, `export` on configs from `poseydon.config.load` with
-the same overrides), and their BVH must pass the same checks. A command that still reads a file
-from the checkout fails here.
+the same overrides), and their BVH must pass the same checks. A third time the commands run
+with a model of the user's own: a module `mine` written into the empty folder registers `mine`
+(an `AnyTop` subclass) in `MODELS`, and `train` and `sample` name it only through
+`--custom_imports mine --model.type mine`. Its `forward` notes the command it runs under, and
+both `train` and `sample` must be noted, so a run that built a library model in its place fails;
+the BVH passes the same checks. A command that still reads a file from the checkout fails here.
 
 !!! warning "Inferred, not confirmed"
     Real clips stand in for generated ones in the first half because a model's own output has
