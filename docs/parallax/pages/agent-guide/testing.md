@@ -61,7 +61,7 @@ A known gap is reported as an expected failure, and the test requires the gap's 
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
 `generate` (`CANNOT_GENERATE`), and `poseydon train` from the wheel finds no `configs/train.yaml`.
 
-`tests/test_rules.py` holds the written repo rules a scan can check. Today it holds eight:
+`tests/test_rules.py` holds the written repo rules a scan can check. Today it holds nine:
 no tracked file under `src`, `configs`, `scripts`, `tools` or the docs pages sends the reader to a
 specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
 The site is public, so no tracked file under the docs pages or `README.md` holds a home path
@@ -89,6 +89,9 @@ Every numeric key in `configs/verify/verify.yaml` names its unit (fraction of ri
 matrix-element difference, or frames for `n_frames`) in its own comment or the comment block right above it.
 Every module-level `Registry(...)` under `src/poseydon/` is in `registries()` (`src/poseydon/cli.py`),
 so `poseydon list` prints it with its names.
+The [map](map.md) names every package under `src/poseydon/`, every tracked file under `scripts/`
+(`__init__.py` aside) and every tracked `tests/test_*.py`, by its path in backticks (a test file
+may go by its bare name); `tools/probe_*.py` is covered by the glob the map already writes.
 And the [docs check](#docs-checks) exits 0 from the repo root; the strict site build needs its own tool
 folder and stays in `.github/workflows/docs.yml`.
 
