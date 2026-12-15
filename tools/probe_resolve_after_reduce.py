@@ -1,8 +1,7 @@
 """Does resolve() survive reduction, for every rig?"""
 from pathlib import Path
 
-from scripts.process_dataset_truebones import rest_action
-
+from poseydon.build.corpus import rest_action
 from poseydon.core.skeleton import ManifestError, SkeletonManifest, resolve
 from poseydon.features.reduce import apply_reduction, build_reduction
 from poseydon.io.bvh import BVH

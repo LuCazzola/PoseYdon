@@ -19,6 +19,7 @@ import pytest
 import synthetic
 
 from poseydon.build.corpus import cache_dir
+from poseydon.build.index import CorpusIndex
 from poseydon.build.prepare import similarity
 from poseydon.cli import main
 from poseydon.config import SampleConfig, load
@@ -113,13 +114,19 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch):
 @pytest.mark.parametrize(("command", "missing"), [
     pytest.param(["list", "models"], None, id="list"),
     pytest.param(["train", "--print-config"], None, id="train"),
+    pytest.param(["prepare", "--data", synthetic.NAME], None, id="prepare"),
 ])
-def test_wheel_outside_the_checkout(command: list[str], missing: str | None, tmp_path):
+def test_wheel_outside_the_checkout(command: list[str], missing: str | None, tmp_path, monkeypatch):
     """The wheel's own files, run from an empty folder with the checkout out of reach.
     Its dependencies are this environment's, so the wheel's declared ones are not checked.
-    `missing` is a file a command still looks for in the working folder: an expected failure."""
+    `missing` is a file a command still looks for in the working folder: an expected failure.
+    `prepare` builds the synthetic corpus from its raw files alone, written there first."""
     python, empty = tmp_path / "venv" / "bin" / "python", tmp_path / "empty"
     empty.mkdir()
+    if command[0] == "prepare":
+        with monkeypatch.context() as here:
+            here.chdir(empty)
+            synthetic.write_raw()
     for step in (["uv", "build", "--wheel", "-o", str(tmp_path / "dist")],
                  ["uv", "venv", str(tmp_path / "venv"), "--python", sys.executable]):
         subprocess.run(step, check=True, capture_output=True)
@@ -135,3 +142,8 @@ def test_wheel_outside_the_checkout(command: list[str], missing: str | None, tmp
         assert run.returncode != 0 and missing in run.stderr, f"{what} no longer fails on {missing}: {run.stderr[-500:]}"
         pytest.xfail(f"{what} reads {missing} from the working folder, and the wheel carries none")
     assert run.returncode == 0, f"{what}: {run.stderr[-500:]}"
+    if command[0] == "prepare":
+        index = CorpusIndex.load(empty / synthetic.ROOT / "index.jsonl")
+        want = {(rig.name, clip.action) for rig in synthetic.RIGS for clip in synthetic.CLIPS[1:]}
+        assert {(r.skeleton, r.action) for r in index.records} == want, f"{what}: the index holds other clips"
+        assert all((empty / synthetic.ROOT / r.path).is_file() for r in index.records), f"{what}: an indexed clip has no file"

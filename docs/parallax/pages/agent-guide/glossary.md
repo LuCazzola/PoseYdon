@@ -7,8 +7,8 @@ Terms, units and conventions the code uses without explaining.
 | rig | One character's skeleton, named by its directory under `data/<dataset>/rigs/`. |
 | clip / action | One animation of a rig, full length. Its id is `<Rig>__<action>` (for example `Crow__fly1`). |
 | vendor files | The dataset's own files under `data/_raw/` (licensed: never committed). |
-| stage 1 | Raw source to prepared clip, through the `prepare:` chain (`scripts/process_dataset_truebones.py`). |
-| stage 2 | Prepared clip to features, stats and index (`scripts/build_features.py`). |
+| stage 1 | Raw source to prepared clip, through the `prepare:` chain (`src/poseydon/build/run.py`; `poseydon prepare` runs it, then stage 2). |
+| stage 2 | Prepared clip to features, stats and index (`src/poseydon/build/pipeline.py`). |
 | prepared | Canonical frame, every joint left after cleanup. |
 | model view | Prepared, then reduced: what the model sees. |
 | source space | The user's rig as supplied. |

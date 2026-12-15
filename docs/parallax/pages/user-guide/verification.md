@@ -83,7 +83,10 @@ Training runs with `WANDB_MODE=disabled`, so a machine with a wandb key logs no 
 wheel, installs it without its dependencies into a fresh environment and runs it from an empty
 folder; the dependencies are the test environment's own (`PYTHONPATH`), so the ones the wheel
 declares are not checked. `poseydon list models` and `poseydon train --print-config` must exit 0:
-the empty folder has no `configs/`, so the second reads the copy the wheel carries.
+the empty folder has no `configs/`, so the second reads the copy the wheel carries. So must
+`poseydon prepare --data synthetic`, on the synthetic corpus's raw files and manifests written into
+that folder: its index must hold exactly the corpus's moving clips (`CLIPS[1:]` on each rig), each
+with its file.
 
 !!! warning "Inferred, not confirmed"
     Real clips stand in for generated ones in the first half because a model's own output has

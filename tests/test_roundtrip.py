@@ -45,7 +45,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from scripts.process_dataset_truebones import chain_for
+from poseydon.build.run import chain_for
 
 from poseydon.build.corpus import rest_action
 from poseydon.build.prepare import RigEvidence

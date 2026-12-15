@@ -1,6 +1,6 @@
 """Where a dataset's raw clips come from: the stage-1 ``source:`` of a data config.
 
-A `Source` hands stage 1 (`scripts/process_dataset_truebones.py`) one rig's rest
+A `Source` hands stage 1 (`poseydon.build.run.prepare_rig`) one rig's rest
 pose and its clips as `poseydon.core.animation.Animation`, in the file's native
 axes and units; the dataset's ``prepare:`` chain (``up_axis`` first) does the
 rest. Two are registered:
