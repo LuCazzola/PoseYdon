@@ -33,7 +33,8 @@ stages and reduce rules.
 1. Put the vendor files under `<paths.raw>/source/<Rig>/`, where `paths.raw` is set in the
    dataset config (all three shipped configs set `raw: data/_raw/truebones`). They are
    licensed: never commit them.
-2. Write `data/<dataset>/rigs/<Rig>/manifest.yaml`. Name joints, never index them, and
+2. Write `data/<dataset>/rigs/<Rig>/manifest.yaml`. Name joints, never index them (the
+   loader refuses a number, and `tests/test_rules.py` loads every tracked manifest), and
    copy a similar rig's manifest for the keys (facing pairs, `foot_joints`, `rest_pose`,
    `up_axis`, `promote_root`, `authority`, `artifacts`). UniMate manifests are generated
    by `tools/write_unimate_manifests.py`, not written by hand.
