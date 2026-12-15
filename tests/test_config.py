@@ -35,6 +35,11 @@ def test_overrides_to_recipe_check():
     older = copy.deepcopy(recipe)
     older["model"] = yaml.safe_load(Path("configs/model/anytop.yaml").read_text())   # recorded only what YAML set
     check_recipe(preset, older)
+    # Conditioners recorded as bare names (before entries took arguments) still check; an argument differing does not.
+    check_recipe(preset, {"conditioners": [entry["type"] for entry in recipe["conditioners"]]})
+    narrower = [{**entry, "max_path": 3} if entry["type"] == "topology" else entry for entry in recipe["conditioners"]]
+    with pytest.raises(ValueError, match="conditioners"):
+        check_recipe(preset, {"conditioners": narrower})
     for edit in ({"d_model": 1}, {"no_such_argument": 1}, {"type": None}):
         recorded = copy.deepcopy(recipe)
         recorded["model"].update(edit)

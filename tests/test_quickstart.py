@@ -29,7 +29,9 @@ from poseydon.models import MODELS
 from poseydon.ops.retarget_run import _whole_clip, find_clip, find_clip_of_rig
 from poseydon.training.build import build_dataset
 
-RUN = ["--data", synthetic.NAME, "--conditioners", "[topology,tpose,norm_stats]"]
+# A conditioner's own argument, matched by the model's, so one left at its default breaks the run.
+RUN = ["--data", synthetic.NAME, "--conditioners", "[{type: topology, max_path: 3}, tpose, norm_stats]"]
+MAX_PATH = ["--model.max_path", "3"]
 FRAMES = 16
 TOL = 1e-5
 MAIN = "import sys; from poseydon.cli import main; sys.exit(main(sys.argv[1:]))"
@@ -83,11 +85,11 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch):
             assert np.abs(rotation @ up - up).max() <= TOL, f"{what}: tilted off the source's up axis"
             assert abs(shift @ up) <= TOL * extent, f"{what}: {shift @ up:.2e} off the source's height"
 
-    assert main(["train", *RUN, "--model", model, "--trainer", "debug", "--validation", "null",
+    assert main(["train", *RUN, "--model", model, *MAX_PATH, "--trainer", "debug", "--validation", "null",
                  "--out", str(tmp_path / "runs"), "--quiet"]) == 0
     checkpoint = next((tmp_path / "runs").glob("*/checkpoints/last.ckpt"))
     for rig in synthetic.RIGS:
-        sample = ["sample", *RUN, "--model", model, "--checkpoint", str(checkpoint), "--skeleton", rig.name,
+        sample = ["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--skeleton", rig.name,
                   "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(tmp_path / "samples")]
         if model in CANNOT_GENERATE:
             missing, reason = CANNOT_GENERATE[model]

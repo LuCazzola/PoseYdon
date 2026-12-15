@@ -2,9 +2,9 @@
 
 Every component is a registry name: a config entry names its class by
 ``type:`` (`poseydon.core.registry.Registry.build`), and list slots whose
-entries take no arguments -- features, conditioners, losses -- by the bare
-name. `poseydon.config.load` imports a config's ``custom_imports`` before
-decoding it, so a user's own registered class can be named the same way.
+entries take no arguments -- features, losses -- by the bare name.
+`poseydon.config.load` imports a config's ``custom_imports`` before decoding
+it, so a user's own registered class can be named the same way.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from pathlib import Path
 
 from poseydon.augment.base import AUGMENTATIONS
 from poseydon.build.index import CorpusIndex, clip_id
+from poseydon.conditioners.base import CONDITIONERS
 from poseydon.config import RunConfig, TrainConfig
 from poseydon.data.dataset import MotionDataset
 from poseydon.data.window import WINDOWS
@@ -77,7 +78,7 @@ def build_dataset(config: RunConfig, split: str | None = None) -> MotionDataset:
         manifest_dir=config.data.paths.rigs,
         features=list(config.features.blocks),
         window=WINDOWS.build(config.data.loader.window),
-        conditioners=list(config.conditioners),
+        conditioners=CONDITIONERS.build_all(config.conditioners),
         augmentations=AUGMENTATIONS.build_all(config.augmentations),
         split=split,
         seed=config.seed,

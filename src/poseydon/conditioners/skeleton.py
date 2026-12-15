@@ -62,7 +62,8 @@ class Topology(Conditioner):
             "hops": torch.from_numpy(hop_distances(parents, self.max_path)),
         }
 
-    def collate(self, payloads: list[dict], max_joints: int) -> dict[str, torch.Tensor]:
+    @classmethod
+    def collate(cls, payloads: list[dict], max_joints: int) -> dict[str, torch.Tensor]:
         return {
             "parents": torch.stack(
                 [_pad_joints(p["parents"], max_joints, value=-1) for p in payloads]
@@ -90,7 +91,8 @@ class TPose(Conditioner):
         frame = item.rest_frame
         return torch.from_numpy(np.ascontiguousarray(frame, dtype="float32"))
 
-    def collate(self, payloads: list[torch.Tensor], max_joints: int) -> torch.Tensor:
+    @classmethod
+    def collate(cls, payloads: list[torch.Tensor], max_joints: int) -> torch.Tensor:
         return torch.stack([_pad_joints(p, max_joints) for p in payloads])
 
 
@@ -110,7 +112,8 @@ class NormalizationStats(Conditioner):
             "std": torch.from_numpy(item.normalizer.std.astype("float32")),
         }
 
-    def collate(self, payloads: list[dict], max_joints: int) -> dict[str, torch.Tensor]:
+    @classmethod
+    def collate(cls, payloads: list[dict], max_joints: int) -> dict[str, torch.Tensor]:
         return {
             "mean": torch.stack([_pad_joints(p["mean"], max_joints) for p in payloads]),
             "std": torch.stack([_pad_joints(p["std"], max_joints, value=1.0) for p in payloads]),
@@ -191,5 +194,6 @@ class JointNames(Conditioner):
         rows = [self._row(names, parents, j) for j in range(len(names))]
         return torch.from_numpy(np.stack(rows).astype("float32"))
 
-    def collate(self, payloads: list[torch.Tensor], max_joints: int) -> torch.Tensor:
+    @classmethod
+    def collate(cls, payloads: list[torch.Tensor], max_joints: int) -> torch.Tensor:
         return torch.stack([_pad_joints(p, max_joints) for p in payloads])
