@@ -1,7 +1,7 @@
 """Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
 under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
 docs hold no home path, email address, private IP, internal host name or credential; the library imports none of the tooling nor
-names it, or one dataset's folder, in a string, and the docs tools import only the standard library; process, models, sampling and ops import none of
+names it, one dataset's folder or one rig, in a string, and the docs tools import only the standard library; process, models, sampling and ops import none of
 what the Generation page says each knows nothing about; every tracked rig manifest names its joints, never indexes them; no
 comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; the docs map names every
 package, script and test file; `poseydon list` shows every registry the library defines; and the docs check passes."""
@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tokenize
+from collections import Counter
 from pathlib import Path
 
 import yaml
@@ -67,8 +68,9 @@ def test_public_docs_hold_nothing_private():
 def test_imports_stay_on_their_side():
     """The library imports none of the tooling (the editable install would hide it), and the docs tools,
     run with a bare `python3`, import only the standard library and each other. Nor does a library string
-    (docstrings aside) name a path under `scripts/`, `tools/` or `tests/`, or a `data/<dataset>` folder:
-    a pip install has none of them, and what one dataset needs lives in configs and arguments."""
+    (docstrings aside) name a path under `scripts/`, `tools/` or `tests/`, or a `data/<dataset>` folder,
+    or start with a tracked rig's name: a pip install has none of them, and what one dataset or one
+    character needs lives in configs and arguments."""
     files = subprocess.run(
         ["git", "ls-files", "-z", "--", "src/poseydon/*.py", "docs/parallax/tools/*.py"],
         capture_output=True, check=True, text=True,
@@ -91,6 +93,8 @@ def test_imports_stay_on_their_side():
                 elif path.parts[0] == "docs" and top not in sys.stdlib_module_names | docs_tools:
                     found.append(f"{path}:{node.lineno}: a docs tool imports `{top}`")
     assert not found, "an import crosses a side:\n" + "\n".join(found)
+    rigs = _rig_names()
+    rig = re.compile("(?:" + "|".join(map(re.escape, sorted(rigs, key=len, reverse=True))) + ")(?![a-z])")
     for path in (p for p in paths if p.parts[0] == "src"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         docstrings = {
@@ -102,9 +106,30 @@ def test_imports_stay_on_their_side():
             f"{path}:{node.lineno}: {match.group(0)!r}"
             for node in ast.walk(tree)
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in docstrings
-            for match in TOOLING_PATH.finditer(node.value)
+            for match in [*TOOLING_PATH.finditer(node.value), *filter(None, [rig.match(node.value)])]
         ]
-    assert not found, "a library string names the tooling or one dataset's folder:\n" + "\n".join(found)
+    assert not found, "a library string names the tooling, one dataset's folder or one rig:\n" + "\n".join(found)
+
+
+JOINT_WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])")
+
+
+def _rig_names():
+    """Each tracked rig's folder, and the word heading most of its manifest's joints and no other rig's:
+    `Sabrecat` (`Sabrecat_LeftThigh_LThi_`) names a rig, `Bip` heads forty rigs' joints and names none."""
+    from poseydon.core.skeleton import SkeletonManifest
+
+    files = subprocess.run(["git", "ls-files", "-z", "--", "data/*/rigs/*/manifest.yaml"], capture_output=True,
+                           check=True, text=True)
+    heads = {}
+    for path in (p for p in filter(None, files.stdout.split("\0")) if Path(p).exists()):
+        manifest = SkeletonManifest.load(path)
+        joints = {j for pair in manifest.facing for j in (pair.right, pair.left)} | set(manifest.foot_joints)
+        joints |= {j for j in (manifest.promote_root, manifest.ground) if j}
+        heads[Path(path).parent.name] = Counter(m.group(0) for j in joints if (m := JOINT_WORD.match(j))), len(joints)
+    assert len(heads) > 50, f"the scan found only {len(heads)} rigs"
+    owners = Counter(word for words, _ in heads.values() for word in words)
+    return set(heads) | {w for words, n in heads.values() for w, k in words.items() if owners[w] == 1 and 2 * k > n}
 
 
 MOTION_SIDE = (

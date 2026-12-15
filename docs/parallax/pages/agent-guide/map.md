@@ -32,7 +32,7 @@ library package has an API page under **API** in the nav.
 |---|---|---|
 | Corpus pipeline | `scripts/process_dataset_truebones.py`, `scripts/build_features.py` | stage 1 (raw to prepared) and stage 2 (features, stats, index) |
 | FBX and GLB inputs | `scripts/build_fbx_cache.py`, `tools/build_rest_fbx.py`, `scripts/fetch_third_party.sh`, `tools/write_objaverse_index.py` | read vendor FBX or GLB once into a cache (GLB needs no SDK), map UniMate's Objaverse clips onto the GLB files, build each rig's rest asset, fetch Blender and the SDK into `third_party/` |
-| Dataset authoring | `tools/write_rest_pose.py`, `tools/tpose_author.py`, `tools/write_unimate_manifests.py`, `scripts/fetch_unimate_annotations.sh`, `tools/build_joint_name_cache.py` | rest-pose choice, authored T-poses, UniMate manifests and inputs, the T5 joint-name cache |
+| Dataset authoring | `tools/write_rest_pose.py`, `tools/tpose_author.py`, `tools/write_unimate_manifests.py`, `scripts/fetch_unimate_annotations.sh`, `tools/build_joint_name_cache.py`, `configs/text` | rest-pose choice, authored T-poses, UniMate manifests and inputs, the T5 joint-name cache and its name clean-up rules |
 | Rendering | `scripts/render_fbx.py`, `scripts/build_stage_samples.py` | skinned MP4 via Blender (`third_party/blender`); one clip per rig at every round-trip stage |
 | Motion verifier | `scripts/verify_motion.py`, `scripts/verify_motion.sh`, `tools/verify`, `configs/verify` | judge returned FBX against the vendor rig; `tools/verify/sheet.py` draws the mesh sheets (also used by `tools/tpose_author.py`); agents reach it through the `verify-motion` skill (`.claude/skills/verify-motion/SKILL.md`) |
 | Probes | `tools/probe_*.py` | one-off investigations (rig shapes, rest poses, root chains) |

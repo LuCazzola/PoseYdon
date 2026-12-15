@@ -14,7 +14,9 @@ must equal the model's `max_path`, and `{type: joint_names, cache: <file>}` poin
 embedding table. Batching needs no configured instance: `Conditioner.collate` is a classmethod
 (`src/poseydon/data/collate.py`). The default for `cache` is
 `JOINT_NAME_CACHE` in the corpus's own `cache_dir`, so `<paths.root>/cache/joint_names_t5.npz`. It is read
-on the first clip and built per corpus by `tools/build_joint_name_cache.py --corpus <paths.root>`. `reconstruct:` in `configs/sample.yaml` is a `type:`
+on the first clip and built per corpus by `tools/build_joint_name_cache.py --corpus <paths.root>`, which cleans
+each name with the rig-specific rules of `configs/text/t5_joint_names.yaml` (`--rules`): the reference's prefixes
+to strip and tails to trim. `reconstruct:` in `configs/sample.yaml` is a `type:`
 slot of `RECONSTRUCTORS`: `{type: positions_ik, learning_rate: 0.2}` sets the solver's own
 arguments, and an argument a reconstructor does not take (`iterations` on `fk`) fails when the
 config loads. Each slot has
