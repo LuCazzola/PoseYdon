@@ -2,8 +2,8 @@
 under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
 docs hold no home path, email address or private IP; the library imports none of the tooling and the
 docs tools only the standard library; every tracked rig manifest names its joints, never indexes them; no
-comment block runs past three lines; and `poseydon list` shows
-every registry the library defines."""
+comment block runs past three lines; `poseydon list` shows
+every registry the library defines; and the docs check passes."""
 
 import ast
 import importlib
@@ -129,6 +129,15 @@ def test_comment_blocks_stay_short():
                 runs.append([line])
         found += [f"{path}:{run[0]}: {len(run)} lines" for run in runs if len(run) > 3]
     assert not found, "a comment block longer than three lines; cut it or move it into the docstring:\n" + "\n".join(found)
+
+
+def test_docs_check_passes():
+    """`docs/parallax/tools/check_docs.py` exits 0 from the repo root, so a pull request cannot name a
+    missing path in the docs, drop a User Guide `Code:` line or leave an API stub out of step and pass the gate."""
+    root = Path(__file__).resolve().parents[1]
+    run = subprocess.run([sys.executable, "docs/parallax/tools/check_docs.py"], cwd=root, capture_output=True,
+                         text=True, check=False)
+    assert run.returncode == 0, "the docs check failed:\n" + run.stdout + run.stderr
 
 
 def test_list_prints_every_registry(capsys):
