@@ -35,5 +35,6 @@ Terms, units and conventions the code uses without explaining.
   diameter instead (`configs/data/unimate.yaml`).
 - Truebones clips are 30 fps; another rate is reported and skipped.
 - Joints are referenced by name, never by index.
-- Verifier tolerances: each key's comment in `configs/verify/verify.yaml` states its unit
-  (fraction of rig extent, degrees, ratio or matrix-element difference).
+- Verifier tolerances: each numeric key in `configs/verify/verify.yaml` states its unit in its own
+  comment or the comment block right above it (fraction of rig extent, degrees, ratio,
+  matrix-element difference, or frames for the `n_frames` count); `tests/test_rules.py` holds it.
