@@ -11,7 +11,7 @@ import numpy as np
 
 from poseydon.augment.base import Augmentation, AugmentPipeline
 from poseydon.build.index import ClipRecord, CorpusIndex
-from poseydon.conditioners.base import CONDITIONERS, Conditioner
+from poseydon.conditioners.base import Conditioner
 from poseydon.core.animation import RigidBodyAnimation
 from poseydon.core.skeleton import ResolvedSkeleton, SkeletonManifest, contact_defaults, resolve
 from poseydon.core.spec import FeatureSpec
@@ -73,7 +73,7 @@ class MotionDataset:
         manifest_dir: str | Path,
         features: Sequence[str] = DEFAULT_FEATURES,
         window: Window | None = None,
-        conditioners: Sequence[str] = (),
+        conditioners: Sequence[Conditioner] = (),
         augmentations: Sequence[Augmentation] = (),
         split: str | None = None,
         seed: int = 0,
@@ -83,9 +83,7 @@ class MotionDataset:
         self.manifest_dir = Path(manifest_dir)
         self.features = tuple(features)
         self.window = window or RandomCrop()
-        self.conditioners: list[Conditioner] = [
-            CONDITIONERS.get(name)() for name in conditioners
-        ]
+        self.conditioners: list[Conditioner] = list(conditioners)
         self.augment_pipeline = AugmentPipeline(augmentations)
         # The dataset's `labels.contact`: manifests carry no thresholds of their own.
         self.contact = contact

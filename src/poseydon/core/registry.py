@@ -6,6 +6,8 @@ and passes the rest of the entry as its arguments::
     prepare:
       - {type: put_on_ground, mode: mesh}
 
+An entry that sets no argument may be the bare name (``conditioners: [topology, tpose]``).
+
 Each slot has its own registry (`PREPARE`, `REDUCE`, `WINDOWS`, `MODELS`, ...),
 so short names only have to be unique within one. The schema of an entry is the
 class's own constructor: `Registry.Config` is the draccus choice type a config
@@ -26,6 +28,9 @@ import inspect
 import typing
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Generic, TypeVar
+
+import draccus
+from draccus.parsers.decoding import decode_choice_class
 
 T = TypeVar("T")
 
@@ -106,8 +111,6 @@ def entry_of(config: Any) -> dict:
         return dict(config)
     if isinstance(config, str):
         return {"type": config}
-    import draccus
-
     return draccus.encode(config, type(config).__mro__[1])
 
 
@@ -126,7 +129,7 @@ def _choice_base(registry: Registry) -> type:
         kwargs = {f.name: getattr(self, f.name) for f in dataclasses.fields(self)}
         return self.__component__(**kwargs, **extra)
 
-    return type(
+    base = type(
         f"{registry.kind.title().replace(' ', '').replace('-', '')}Config",
         (),
         {
@@ -142,6 +145,12 @@ def _choice_base(registry: Registry) -> type:
             "build": build,
         },
     )
+
+    def decode(cls: type, raw: Any, path: Any) -> Any:
+        return decode_choice_class(cls, {"type": raw} if isinstance(raw, str) else raw, path)
+
+    draccus.decode.register(base, decode, include_subclasses=True)
+    return base
 
 
 def _config_class(registry: Registry, name: str, cls: type) -> type:

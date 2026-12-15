@@ -6,10 +6,13 @@ Code: `src/poseydon/config.py`, `src/poseydon/core/registry.py`, `src/poseydon/c
 
 Each config slot that builds an object names a registered class by `type:`. The rest of
 the entry becomes its arguments, as in mmengine's `build_from_cfg`
-(`src/poseydon/core/registry.py`). `features.blocks` and `conditioners:` list bare names,
-and `losses:` maps each name to its weight. A conditioner is built with no arguments
-(`CONDITIONERS.get(name)()` in `src/poseydon/data/dataset.py` and `collate.py`), so
-`topology`'s `max_path` and `joint_names`'s `cache` keep their defaults. The default for `cache` is
+(`src/poseydon/core/registry.py`). An entry that sets no argument may be the bare name,
+read as `{type: <name>}`. `features.blocks` lists bare names only,
+and `losses:` maps each name to its weight. `conditioners:` is a `type:` slot:
+`[{type: topology, max_path: 3}, tpose]` builds `topology` with its own hop cap, which
+must equal the model's `max_path`, and `{type: joint_names, cache: <file>}` points at another
+embedding table. Batching needs no configured instance: `Conditioner.collate` is a classmethod
+(`src/poseydon/data/collate.py`). The default for `cache` is
 `JOINT_NAME_CACHE` in the corpus's own `cache_dir`, so `<paths.root>/cache/joint_names_t5.npz`. It is read
 on the first clip and built per corpus by `tools/build_joint_name_cache.py --corpus <paths.root>`. `reconstruct:` in `configs/sample.yaml` is not a
 registry slot either: a `Reconstruct` dataclass names its reconstructor by `name:`, and
@@ -18,8 +21,8 @@ its own registry, so short names only need to be unique within that slot. The re
 generates each class's config dataclass from its constructor signature. In a `type:`
 slot, an unknown key or an unknown type fails when the config loads; values are coerced
 rather than checked, so a `str` field takes anything, `null` passes for any field, and an
-unannotated constructor argument takes any value. Bare names in `features.blocks`,
-`conditioners:` and `losses:` fail only when the object is built.
+unannotated constructor argument takes any value. Bare names in `features.blocks`
+and `losses:` fail only when the object is built.
 `poseydon list [kind]` prints every registry and the names in it (`registries()` in
 `src/poseydon/cli.py`); a kind it does not have exits 2 and names the kinds it has.
 `schedules:` prints empty: the latent-mix schedules sit in a plain dict, not in `SCHEDULES`.

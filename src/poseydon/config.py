@@ -31,6 +31,7 @@ from poseydon.build.corpus import CORPORA
 from poseydon.build.names import JOINT_NAMES
 from poseydon.build.prepare import PREPARE
 from poseydon.build.sources import SOURCES
+from poseydon.conditioners.base import CONDITIONERS
 from poseydon.core.registry import import_custom
 from poseydon.data.normalize import BlockPolicy
 from poseydon.data.window import WINDOWS
@@ -124,7 +125,7 @@ class RunConfig(CorpusConfig):
     seed: int = 0
     model: MODELS.Config
     process: PROCESSES.Config
-    conditioners: list[str] = field(default_factory=list)
+    conditioners: list[CONDITIONERS.Config] = field(default_factory=list)
     augmentations: list[AUGMENTATIONS.Config] = field(default_factory=list)
 
 
