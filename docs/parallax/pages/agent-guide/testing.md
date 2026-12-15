@@ -49,7 +49,9 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
 
 `tests/test_quickstart.py` holds two tests ([what they assert](../user-guide/verification.md)):
 
-- `test_quickstart`, once per registered model, on `synthetic` only: real clips are normalized, denormalized, rebuilt and
+- `test_quickstart`, once per registered model, on `synthetic` only. The corpus has no joint-name cache,
+  so `joint_names` must fail on the first clip and name the cache path in the corpus's own `cache_dir`.
+  Then real clips are normalized, denormalized, rebuilt and
   exported with `poseydon export` as a generated clip would be, and must match the raw source after
   one rigid fit about the up axis. Then the model trains a few steps, generates on each rig, and the
   exported file must have the source rig's structure.
@@ -72,6 +74,11 @@ or `tests`. In a checkout the editable install puts the repo root on `sys.path`,
 would otherwise pass. A file under `docs/parallax/tools/` imports only the standard library and its
 sibling modules, because those tools run with a bare `python3`. The scan reads every `import`
 statement with `ast`, including ones inside a function.
+No string in the library names a path under `scripts/`, `tools/` or `tests/`, or a `data/<dataset>` folder,
+because a pip install has none of them and a dataset's paths belong in its config. The same test reads every
+string constant with `ast`, including the pieces of an f-string or of implicitly joined literals. It skips
+docstrings, and comments are not constants. An error message says what is missing, not which repo script
+builds it.
 A rig manifest names its joints and never indexes them: every tracked `data/*/rigs/<Rig>/manifest.yaml`
 loads with `SkeletonManifest.load`, which refuses a joint that YAML reads as anything but a string (an
 unquoted `3`, `yes`) in `facing`, `foot_joints` or `promote_root`. A joint whose name looks like a number is quoted.

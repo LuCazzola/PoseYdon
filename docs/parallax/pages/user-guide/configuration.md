@@ -9,8 +9,9 @@ the entry becomes its arguments, as in mmengine's `build_from_cfg`
 (`src/poseydon/core/registry.py`). `features.blocks` and `conditioners:` list bare names,
 and `losses:` maps each name to its weight. A conditioner is built with no arguments
 (`CONDITIONERS.get(name)()` in `src/poseydon/data/dataset.py` and `collate.py`), so
-`topology`'s `max_path` and `joint_names`'s `cache` (`DEFAULT_JOINT_NAME_CACHE`, Truebones' T5 cache,
-for every dataset) keep their defaults. `reconstruct:` in `configs/sample.yaml` is not a
+`topology`'s `max_path` and `joint_names`'s `cache` keep their defaults. The default for `cache` is
+`JOINT_NAME_CACHE` in the corpus's own `cache_dir`, so `<paths.root>/cache/joint_names_t5.npz`. It is read
+on the first clip and built per corpus by `tools/build_joint_name_cache.py --corpus <paths.root>`. `reconstruct:` in `configs/sample.yaml` is not a
 registry slot either: a `Reconstruct` dataclass names its reconstructor by `name:`, and
 `iterations` and `smoothness` repeat `SolvedPositions`' defaults. Each slot has
 its own registry, so short names only need to be unique within that slot. The registry

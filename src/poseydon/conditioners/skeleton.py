@@ -9,13 +9,14 @@ from typing import Any
 import numpy as np
 import torch
 
+from poseydon.build.corpus import cache_dir
 from poseydon.conditioners.base import CONDITIONERS, Conditioner
 from poseydon.core.topology import DEFAULT_MAX_PATH, edge_relations, hop_distances
 from poseydon.losses.base import NORM_STATS
 from poseydon.models.modiffae import JOINT_NAMES
 
-#: Built once by `tools/build_joint_name_cache.py`; see `JointNames`.
-DEFAULT_JOINT_NAME_CACHE = Path("data/truebones/cache/joint_names_t5.npz")
+#: A corpus's joint-name embeddings, in its `cache_dir`; see `JointNames`.
+JOINT_NAME_CACHE = "joint_names_t5.npz"
 
 
 def _pad_square(tensor: torch.Tensor, max_joints: int, value: int = 0) -> torch.Tensor:
@@ -126,9 +127,10 @@ class JointNames(Conditioner):
     `Bip01_Head` is a head -- structure alone cannot say which limb is which,
     and cross-topology transfer is exactly the task where that matters.
 
-    Embeddings are read from a cache built once by
-    `tools/build_joint_name_cache.py`, because computing them needs
-    `transformers` (the `text` group), which training deliberately does not need.
+    Embeddings are read from a cache built once per corpus, because computing
+    them needs `transformers` (the `text` group), which training deliberately
+    does not need. ``cache`` defaults to `JOINT_NAME_CACHE` in the clip's corpus
+    `cache_dir`, read on the first `extract`.
     """
 
     name = JOINT_NAMES
@@ -136,20 +138,23 @@ class JointNames(Conditioner):
     #: A duplicated joint's name, from `augment.topology.duplicate_joint`.
     MID_SUFFIX = "__mid"
 
-    def __init__(self, cache: str | Path = DEFAULT_JOINT_NAME_CACHE) -> None:
-        path = Path(cache)
+    def __init__(self, cache: str | Path | None = None) -> None:
+        self.cache = None if cache is None else Path(cache)
+        self._table: dict[str, np.ndarray] | None = None
+
+    def _load(self, root: Path) -> None:
+        path = self.cache or cache_dir(root) / JOINT_NAME_CACHE
         if not path.exists():
             raise FileNotFoundError(
-                f"joint-name embeddings are missing at {path}. Build them once with:\n"
-                f"  uv run --group text tools/build_joint_name_cache.py\n"
-                f"or drop `{JOINT_NAMES}` from `conditioners:` to train without them "
-                f"(which is NOT what the reference does)."
+                f"joint-name embeddings are missing at {path}. Build them once for this corpus "
+                f"(they need the `text` dependency group), or drop `{JOINT_NAMES}` from "
+                f"`conditioners:` to train without them (which is NOT what the reference does)."
             )
         with np.load(path, allow_pickle=True) as data:
             names = [str(n) for n in data["names"]]
             embeddings = data["embeddings"].astype("float32")
+        self.cache = path
         self._table = dict(zip(names, embeddings))
-        self._dim = int(embeddings.shape[1])
 
     def _row(self, names: Sequence[str], parents: np.ndarray, joint: int) -> np.ndarray:
         """One joint's embedding, resolving a duplicate against its parent.
@@ -175,11 +180,12 @@ class JointNames(Conditioner):
         except KeyError:
             raise KeyError(
                 f"no cached embedding for joint name {name!r}. The cache at "
-                f"{DEFAULT_JOINT_NAME_CACHE} predates this rig -- rebuild it with "
-                f"tools/build_joint_name_cache.py."
+                f"{self.cache} predates this rig -- rebuild it."
             ) from None
 
     def extract(self, item: Any) -> torch.Tensor:
+        if self._table is None:
+            self._load(item.root)
         names = list(item.anim.names)
         parents = np.asarray(item.anim.parents)
         rows = [self._row(names, parents, j) for j in range(len(names))]

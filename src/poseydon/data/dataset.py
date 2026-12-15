@@ -39,6 +39,7 @@ class ClipView:
     rest_frame: np.ndarray  # (J, D) normalized rest pose describing this rig
     clip: str  # record.clip_id, for a conditioner that needs to name the clip
     rig: str   # record.skeleton, likewise
+    root: Path  # the corpus, for a conditioner that reads its caches
 
 
 @dataclass(frozen=True)
@@ -236,7 +237,7 @@ class MotionDataset:
             if normalizer.spec != spec:
                 raise ValueError(
                     f"{skeleton}: stats.npz was fitted for {normalizer.spec} but this "
-                    f"run declares {spec}. Re-run `scripts/build_features.py --stats-only`."
+                    f"run declares {spec}. Refit the statistics under this run's `features:`."
                 )
             self._normalizers[skeleton] = normalizer
         return self._normalizers[skeleton]
@@ -300,6 +301,7 @@ class MotionDataset:
             rest_frame=rest_frame,
             clip=record.clip_id,
             rig=record.skeleton,
+            root=self.root,
         )
         return Item(
             features=window,

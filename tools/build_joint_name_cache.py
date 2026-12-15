@@ -5,10 +5,11 @@ name embeddings are on EVERY forward pass, never masked. `MoDiffAE` treats them
 as optional conditioning and skips the term silently when absent, which is why
 their absence never raised anything -- it just trained a different model.
 
-Run once per corpus rebuild. It needs `transformers` (the `text` group), which
-training must never need:
+Run once per corpus rebuild, for each corpus trained with `joint_names` (the
+cache lands in that corpus's `cache_dir`). It needs `transformers` (the `text`
+group), which training must never need:
 
-    uv run --group text tools/build_joint_name_cache.py
+    uv run --group text tools/build_joint_name_cache.py [--corpus data/truebones]
 
 Names are taken POST-REDUCTION -- `skeleton.npz`'s `names` indexed by
 `reduction_source_of` -- because that is the joint set the read path yields and
@@ -18,14 +19,14 @@ therefore the set the model is conditioned on. The encoding is
 
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
 import numpy as np
 
-from poseydon.conditioners.skeleton import DEFAULT_JOINT_NAME_CACHE
+from poseydon.build.corpus import cache_dir
+from poseydon.conditioners.skeleton import JOINT_NAME_CACHE
 from poseydon.conditioners.text import encode_joint_names
-
-RIGS = Path("data/truebones/rigs")
 
 
 def reduced_names(rig: Path) -> list[str]:
@@ -35,14 +36,17 @@ def reduced_names(rig: Path) -> list[str]:
 
 
 def main() -> int:
-    rigs = sorted(p for p in RIGS.iterdir() if p.is_dir())
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--corpus", type=Path, default=Path("data/truebones"), help="a data config's paths.root")
+    corpus = parser.parse_args().corpus
+    rigs = sorted(p for p in (corpus / "rigs").iterdir() if p.is_dir())
     ordered = sorted({name for rig in rigs for name in reduced_names(rig)})
     print(f"{len(ordered)} unique joint names across {len(rigs)} rigs")
 
     array = encode_joint_names(ordered)
     print(f"embeddings: {array.shape} dtype={array.dtype}")
 
-    out = DEFAULT_JOINT_NAME_CACHE
+    out = cache_dir(corpus) / JOINT_NAME_CACHE
     out.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out, names=np.array(ordered), embeddings=array)
     print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB)")

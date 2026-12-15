@@ -109,8 +109,8 @@ class RigRecord:
             raise KeyError(
                 f"`{self.rig}`'s preproc.npz records no rig-level facing, so a "
                 "generated clip has no frame to be restored into; pass "
-                "`facing_from` to borrow a recorded clip's yaw, or rebuild the "
-                "rig with scripts/process_dataset_truebones.py"
+                "`facing_from` to borrow a recorded clip's yaw, or prepare the "
+                "corpus again"
             )
         # A missing inverse parameter must not fall back to `{}`: a silent no-op for `enforce_rigid`, an opaque
         # KeyError inside the stage for the rest. Name what is absent; the usual cause is a corpus prepared by an older
@@ -120,8 +120,8 @@ class RigRecord:
             raise KeyError(
                 f"`{self.rig}` has no recorded parameters for preparation "
                 f"stage(s) {', '.join(missing)}; this corpus was prepared by a "
-                "different chain than the one being inverted with, so rebuild "
-                "it with scripts/process_dataset_truebones.py"
+                "different chain than the one being inverted with, so prepare "
+                "it again"
             )
         for stage in running:
             current = stage.invert(current, params[stage.name])
@@ -179,7 +179,7 @@ class RigRecord:
         if found:
             return found[0]
         raise ArtifactUnavailableError(
-            "corpus", self.rig, "source", "fbx", f"{folder / REST_FBX} (or {REST_GLB}) is missing (run tools/build_rest_fbx.py)"
+            "corpus", self.rig, "source", "fbx", f"{folder / REST_FBX} (or {REST_GLB}) is missing (build the rig's rest asset)"
         )
 
     def placement(self, anim: Animation, facing_from: str | None = None) -> tuple[Animation, np.ndarray]:
