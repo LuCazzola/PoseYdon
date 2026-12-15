@@ -16,7 +16,10 @@ PoseYdon splits them into separate concepts, each with its own registry.
 
 So a new motion task is usually one control plus a thin operation, not a new sampling
 loop (`src/poseydon/ops/base.py`). Blending, for example, is the `latent_mix` control
-rather than a method on the model.
+rather than a method on the model. Its per-frame weights come from a schedule named in
+the `SCHEDULES` registry (`static`, `linear`, `ease`), so a user's own schedule joins by
+registering (`src/poseydon/sampling/controls/latent_mix.py`); an unknown name is a
+`KeyError` that lists the registered ones.
 
 ## Latent operation is a subclass, not a config switch
 
