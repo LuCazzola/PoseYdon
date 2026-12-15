@@ -63,8 +63,10 @@ it fails once the gap is fixed and its entry has to be removed with the fix: `mo
 no tracked file under `src`, `configs`, `scripts`, `tools` or the docs pages sends the reader to a
 specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
 The site is public, so no tracked file under the docs pages or `README.md` holds a home path
-(`/home/<name>`, `/Users/<name>`), an email address or a private IPv4 address (`10/8`, `172.16/12`,
-`192.168/16`). The loopback address of the local docs server is fine.
+(`/home/<name>`, `/Users/<name>`), an email address, a private IPv4 address (`10/8`, `172.16/12`,
+`192.168/16`), an ssh `<user>@<host>:` target, a `.local`, `.lan` or `.internal` host name, or a
+credential-shaped token (a GitHub token prefix, an AWS access key id, a PEM private-key header).
+The loopback address of the local docs server is fine, and so is a file name with `.local.` inside it.
 The library stays apart from the tooling: no Python file under `src/poseydon/` imports `scripts`, `tools`
 or `tests`. In a checkout the editable install puts the repo root on `sys.path`, so such an import
 would otherwise pass. A file under `docs/parallax/tools/` imports only the standard library and its

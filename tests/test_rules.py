@@ -1,6 +1,6 @@
 """Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
 under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
-docs hold no home path, email address or private IP; the library imports none of the tooling and the
+docs hold no home path, email address, private IP, internal host name or credential; the library imports none of the tooling and the
 docs tools only the standard library; every tracked rig manifest names its joints, never indexes them; no
 comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; `poseydon list` shows
 every registry the library defines; and the docs check passes."""
@@ -41,11 +41,14 @@ PRIVATE = re.compile(
     r"(?<![\w.~])/(?:home|Users)/[\w.-]+"
     r"|[\w.%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
     r"|(?<![\d.])(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}(?![\d.]*\d)"
+    r"|\b[\w.-]+@[\w.-]+:|\b[\w-]+\.(?:local|lan|internal)(?!\.?[\w-])"
+    r"|\b(?:gh[pousr]_|github_pat_)\w{20,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----"
 )
 
 
 def test_public_docs_hold_nothing_private():
-    """The site is public (CLAUDE.md): no home path, email address or private IPv4 in its pages."""
+    """The site is public (CLAUDE.md): no home path, email address, private IPv4, ssh `user@host:` target,
+    `.local`/`.lan`/`.internal` host name or credential-shaped token in its pages."""
     files = subprocess.run(
         ["git", "ls-files", "-z", "--", "docs/parallax/pages", "README.md"], capture_output=True, check=True, text=True
     )
