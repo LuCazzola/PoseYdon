@@ -1,8 +1,8 @@
 """Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
 under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
 docs hold no home path, email address or private IP; the library imports none of the tooling and the
-docs tools only the standard library; no comment block runs past three lines; and `poseydon list` shows
-every registry the library defines."""
+docs tools only the standard library; git tracks no vendor or derived data file; no comment block runs
+past three lines; and `poseydon list` shows every registry the library defines."""
 
 import ast
 import importlib
@@ -82,6 +82,29 @@ def test_imports_stay_on_their_side():
                 elif path.parts[0] == "docs" and top not in sys.stdlib_module_names | docs_tools:
                     found.append(f"{path}:{node.lineno}: a docs tool imports `{top}`")
     assert not found, "an import crosses a side:\n" + "\n".join(found)
+
+
+HEAVY = re.compile(
+    r"\.(?:fbx|bvh|glb|gltf|obj|usdz?|blend|npz|npy|pkl|pt|pth|ckpt|safetensors|onnx|h5)$", re.IGNORECASE
+)
+UNTRACKED = ("tmp/", "third_party/", "runs/", "out/", "artifacts/")
+DATA_TRACKED = re.compile(
+    r"data/(?:_raw/README\.md|truebones/(?:fbx_clips\.csv|rigs/[^/]+/manifest\.yaml|clips/[^/]+/[^/]+\.yaml))"
+)
+
+
+def test_no_vendor_or_derived_file_is_tracked():
+    """Vendor files are licensed and never committed, and prepared clips, caches and weights are derived:
+    git tracks no motion, mesh, array or weights file anywhere, nothing under the scratch and output
+    folders, and under `data/` only the Truebones manifests, clip labels and clip index."""
+    files = subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True, text=True)
+    paths = list(filter(None, files.stdout.split("\0")))
+    assert any(DATA_TRACKED.fullmatch(p) for p in paths), "the scan found no tracked Truebones label"
+    found = [
+        p for p in paths
+        if HEAVY.search(p) or p.startswith(UNTRACKED) or (p.startswith("data/") and not DATA_TRACKED.fullmatch(p))
+    ]
+    assert not found, "tracked, but vendor-licensed or derived; `git rm --cached` it:\n" + "\n".join(found)
 
 
 NOT_CODE = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING,

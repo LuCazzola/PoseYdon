@@ -59,7 +59,7 @@ A known gap is reported as an expected failure, and the test requires the gap's 
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
 `generate` (`CANNOT_GENERATE`), and `poseydon train` from the wheel finds no `configs/train.yaml`.
 
-`tests/test_rules.py` holds the written repo rules a scan can check. Today it holds five:
+`tests/test_rules.py` holds the written repo rules a scan can check. Today it holds six:
 no tracked file under `src`, `configs`, `scripts`, `tools` or the docs pages sends the reader to a
 specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
 The site is public, so no tracked file under the docs pages or `README.md` holds a home path
@@ -70,6 +70,12 @@ or `tests`. In a checkout the editable install puts the repo root on `sys.path`,
 would otherwise pass. A file under `docs/parallax/tools/` imports only the standard library and its
 sibling modules, because those tools run with a bare `python3`. The scan reads every `import`
 statement with `ast`, including ones inside a function.
+Vendor files are licensed and prepared data is derived, so neither is committed: git tracks no motion,
+mesh, array or weights file (`.fbx`, `.bvh`, `.glb`, `.gltf`, `.obj`, `.usd`, `.blend`, `.npz`, `.npy`,
+`.pkl`, `.pt`, `.pth`, `.ckpt`, `.safetensors`, `.onnx`, `.h5`) anywhere, nothing under `tmp/`,
+`third_party/`, `runs/`, `out/` or `artifacts/` (a `git add -f` gets past `.gitignore`, not this), and
+under `data/` only what the [map](map.md) lists as tracked. The scan reads `git ls-files`, so a staged
+file counts.
 A comment is at most three lines: no tracked Python file outside `third_party` and `data` holds a run of
 more than three consecutive comment-only lines (read with `tokenize`, so a `#` inside a string or after
 code does not count). A longer explanation is cut to the constraint itself or moved into the docstring it explains.
