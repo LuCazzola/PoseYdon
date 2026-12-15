@@ -38,6 +38,7 @@ rotation back (`rot6d_bone` has no slot for a leaf's).
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from dataclasses import replace
@@ -48,10 +49,11 @@ import pytest
 from scripts.process_dataset_truebones import chain_for
 
 from poseydon.build.corpus import rest_action
-from poseydon.build.prepare import RigEvidence
+from poseydon.build.prepare import RigEvidence, RigTransform
 from poseydon.build.sources import SOURCES
 from poseydon.config import CorpusConfig, load
 from poseydon.core.animation import RigidBodyAnimation
+from poseydon.core.registry import entry_of
 from poseydon.core.rotations import quat_between, quat_inverse, quat_mul, rotation_part, unmirrored
 from poseydon.core.skeleton import SkeletonManifest, contact_defaults, resolve
 from poseydon.export.rig import RigRecord
@@ -82,6 +84,32 @@ PRUNED_SKIP: dict[tuple[str, str], str] = {
         "against a 0.285 bound"
     ),
 }
+
+#: A prepare stage of the user's own, lifting every clip far above any rig's height.
+LIFT = 1000.0
+USER_STAGE = '''
+import dataclasses
+from typing import ClassVar
+
+from poseydon.build.prepare import PrepareStage
+
+
+@dataclasses.dataclass(frozen=True)
+class Lift(PrepareStage):
+    name: ClassVar[str] = "lift"
+    height: float
+
+    def fit(self, anim, resolved):
+        return {"height": self.height}
+
+    def apply(self, anim, params, sign=1.0):
+        translations = anim.translations.copy()
+        translations[:, 0, 1] += sign * params["height"]
+        return dataclasses.replace(anim, translations=translations)
+
+    def invert(self, anim, params):
+        return self.apply(anim, params, -1.0)
+'''
 
 
 def pytest_generate_tests(metafunc):
@@ -380,8 +408,12 @@ def test_round_trip(clip: Path, tmp_path, request):
 
 def test_stage1_survives_a_broken_rig(request, tmp_path):
     """Stage 1 over two rigs, one of them unreadable (`Ghost`, a manifest with no
-    source): the other is still written, and the broken one is named in the warnings."""
+    source): the other is still written, and the broken one is named in the warnings.
+    The chain ends on a stage of the user's own (`USER_STAGE`), registered from a module
+    outside the library that the run knows only through ``--custom_imports``."""
     dataset = request.config.getoption("--dataset")
+    (tmp_path / "user_stages.py").write_text(USER_STAGE)
+    chain = [*map(entry_of, _config(dataset).data.prepare), {"type": "lift", "height": LIFT}]
     rigs = Path("data") / dataset / "rigs"
     rig = sorted(p.name for p in rigs.iterdir() if p.is_dir())[0]
     text = (rigs / rig / "manifest.yaml").read_text()
@@ -390,14 +422,20 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
         (tmp_path / "rigs" / name / "manifest.yaml").write_text(manifest)
     if (rigs.parent / "cache").is_dir():   # rest assets are found under `paths.root`
         (tmp_path / "cache").symlink_to((rigs.parent / "cache").resolve())
+    # Overrides go before `--rigs`: its nargs='*' takes an `--x=y` holding a space as a rig name (#28).
     run = subprocess.run(
         [sys.executable, "scripts/process_dataset_truebones.py", "--data", dataset, f"--data.paths.root={tmp_path}",
-         f"--data.paths.rigs={tmp_path}/rigs", f"--data.paths.index={tmp_path}/index.jsonl", "--rigs", "Ghost", rig],
-        capture_output=True, text=True, check=False,
+         f"--data.paths.rigs={tmp_path}/rigs", f"--data.paths.index={tmp_path}/index.jsonl",
+         "--custom_imports", "user_stages", f"--data.prepare={json.dumps(chain)}", "--rigs", "Ghost", rig],
+        capture_output=True, text=True, check=False, env={**os.environ, "PYTHONPATH": str(tmp_path)},
     )
     assert run.returncode == 0, run.stderr[-2000:]
-    assert any((tmp_path / "clips" / rig).glob("*.bvh")), run.stdout[-2000:]
+    clips = sorted((tmp_path / "clips" / rig).glob("*.bvh"))
+    assert clips, run.stdout[-2000:]
     assert "- Ghost: " in run.stdout, run.stdout[-2000:]
+    assert RigTransform.load(tmp_path / "rigs" / rig / "preproc.npz").chain[-1] == chain[-1]
+    for path in clips:
+        assert (BVH.read(path).translations[:, 0, 1] > LIFT / 2).all(), f"{path.name}: the user's stage did not run"
 
 
 def test_up_axis(request):

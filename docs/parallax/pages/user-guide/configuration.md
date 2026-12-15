@@ -32,7 +32,9 @@ and `losses:` fail only when the object is built.
 A config's `custom_imports` (top level and `data`) are imported before it is decoded, so
 a user can register a class of their own and name it the same way, without editing the
 library. One module given on the command line (`--custom_imports my.module`) is read as a
-list of one.
+list of one. `test_stage1_survives_a_broken_rig` (`tests/test_roundtrip.py`) runs stage 1 with
+a prepare stage registered by a module outside the library, named only through
+`--custom_imports`, and checks the clips it wrote went through it.
 
 Configs are draccus dataclasses (`src/poseydon/config.py`: `TrainConfig`, `SampleConfig`,
 `CorpusConfig`) filled from `configs/train.yaml`, `configs/sample.yaml` and
