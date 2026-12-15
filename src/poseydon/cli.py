@@ -47,7 +47,7 @@ def _config(schema, args: argparse.Namespace):
 
 
 def _prepare(args: argparse.Namespace) -> int:
-    from poseydon.build.run import prepare
+    from poseydon.api import prepare
     from poseydon.config import CorpusConfig
 
     clips, build = prepare(_config(CorpusConfig, args), args.rigs)
@@ -63,205 +63,38 @@ def _prepare(args: argparse.Namespace) -> int:
 
 
 def _train(args: argparse.Namespace) -> int:
-    import lightning as L
-
+    from poseydon.api import train
     from poseydon.config import TrainConfig, to_yaml
-    from poseydon.training.build import (
-        build_callbacks,
-        build_datamodule,
-        build_logger,
-        build_module,
-        build_validation,
-        run_name,
-    )
-    from poseydon.training.recipe import write_recipe
 
     config = _config(TrainConfig, args)
     if args.print_config:
         print(to_yaml(config))
         return 0
-
-    # `--out` is a directory OF runs, each holding its recipe, checkpoints and logs and named from the config, not the
-    # clock, so a resume lands back in it. A fresh run must not: it would overwrite the finished one's recipe and
-    # retargets, whatever `max_steps` it runs for.
-    run_dir = Path(args.out) / run_name(config)
-    if args.resume is None and any((run_dir / "checkpoints").glob("*.ckpt")):
-        raise SystemExit(f"{run_dir} holds a trained run: pass --resume, or another --out")
-
-    L.seed_everything(config.seed, workers=True)
-    data = build_datamodule(config)
-    module = build_module(config, feature_dim=data.train_dataset.spec.dim)
-
-    # What this run was trained with, beside the checkpoints it writes. The
-    # module carries the same mapping into every checkpoint's hyperparameters,
-    # so a checkpoint moved away from its run directory stays self-describing.
-    print(f"wrote {write_recipe(config, run_dir)}")
-
-    logger = build_logger(config, run_dir)
-    # Retargeting is the task; training loss does not measure it. Reads the
-    # TRAIN dataset because the three pairs are fixed clips, not a split.
-    validation = build_validation(config, run_dir, data.train_dataset)
-    trainer = L.Trainer(
-        max_steps=config.trainer.max_steps,
-        accelerator=config.trainer.accelerator,
-        devices=config.trainer.devices,
-        precision=config.trainer.precision,
-        log_every_n_steps=config.trainer.log_every_n_steps,
-        gradient_clip_val=config.trainer.gradient_clip_val,
-        default_root_dir=str(run_dir),
-        # Built once and shared: `build_callbacks` needs to know whether a
-        # logger exists, because LearningRateMonitor cannot run without one.
-        callbacks=build_callbacks(run_dir, logger, validation),
-        # None means no `WANDB_API_KEY`; `False` is how Lightning is told to
-        # log nowhere at all, rather than to fall back to its own default.
-        logger=logger or False,
-        enable_progress_bar=not args.quiet,
-        # A corpus with no validation split should not have one invented for it.
-        limit_val_batches=1.0 if data.has_validation else 0,
-        num_sanity_val_steps=2 if data.has_validation else 0,
-    )
-    trainer.fit(module, datamodule=data, ckpt_path=args.resume)
+    try:
+        train(config, out=args.out, resume=args.resume, progress_bar=not args.quiet)
+    except FileExistsError as trained:
+        raise SystemExit(f"{trained} (pass --resume, or another --out)") from None
     return 0
 
 
-def _checkpoint_recipe(config, checkpoint: str | None, verb: str):
-    """A checkpoint's weights and the recipe it was trained under.
-
-    Both `sample` and `retarget` read their config from a yaml that knows
-    nothing about the checkpoint, so a `features:` disagreeing with the one it
-    was trained under would otherwise produce the right shapes with the wrong
-    meaning. Raises ValueError when the recorded recipe and the config in force
-    disagree; returns `(None, None)` when no checkpoint was given at all.
-    """
-    import torch
-
-    from poseydon.training.recipe import check_recipe, recipe_from_checkpoint
-
-    if not checkpoint:
-        print(f"no --checkpoint given: {verb} from an untrained model", file=sys.stderr)
-        return None, None
-
-    state = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    recorded = recipe_from_checkpoint(state, checkpoint)
-    if recorded is None:
-        print(
-            f"{checkpoint} carries no recipe and none sits beside it: "
-            "cannot verify it against this config",
-            file=sys.stderr,
-        )
-    else:
-        check_recipe(config, recorded)
-    return state, recorded
-
-
-def _load_weights(model, state) -> None:
-    """The denoiser's own parameters, out of a Lightning checkpoint."""
-    model.load_state_dict(
-        {k.removeprefix("task.model."): v
-         for k, v in state.get("state_dict", state).items()
-         if k.startswith("task.model.")}
-    )
-
-
 def _sample(args: argparse.Namespace) -> int:
-    import numpy as np
-    import torch
-
+    from poseydon.api import sample
     from poseydon.config import SampleConfig
-    from poseydon.core.batch import Cond, Masks
-    from poseydon.data.collate import collate
-    from poseydon.features import reconstruct
-    from poseydon.io.bvh import BVH
-    from poseydon.ops.base import OPERATIONS
-    from poseydon.ops.retarget_run import _whole_clip, find_clip_of_rig
-    from poseydon.sampling.base import SAMPLERS
-    from poseydon.training.build import build_dataset, build_model, build_process
 
-    config = _config(SampleConfig, args)
-    torch.manual_seed(config.seed)
-
-    # Before anything is built: this config is read from `configs/sample.yaml`
-    # and knows nothing about the checkpoint, so a `features:` that disagrees
-    # with the one it was trained under would otherwise sample silent garbage.
     try:
-        state, _recorded = _checkpoint_recipe(config, args.checkpoint, "sampling")
-    except ValueError as mismatch:
-        print(mismatch, file=sys.stderr)
+        sample(_config(SampleConfig, args), checkpoint=args.checkpoint, out=args.out, render=args.render, zoom=args.zoom)
+    except KeyError:
+        raise  # a missing key inside generation is a bug to trace, not a skeleton the corpus lacks
+    except (LookupError, ValueError) as failure:
+        print(failure, file=sys.stderr)
         return 1
-
-    dataset = build_dataset(config)
-    skeleton = config.skeleton or dataset.records[0].skeleton
-    try:
-        record = find_clip_of_rig(dataset, skeleton)
-    except LookupError as missing:
-        print(missing, file=sys.stderr)
-        return 1
-
-    # The rest clip supplies the skeleton's conditioning and geometry; see
-    # `find_clip_of_rig` for why no other clip will do.
-    template = collate([_whole_clip(dataset, record)])
-    process = build_process(config)
-    model = build_model(config, feature_dim=template.spec.dim).eval()
-
-    if state is not None:
-        _load_weights(model, state)
-
-    n, frames = config.n_samples, config.n_frames
-    joints = template.n_joints
-    cond = Cond({k: _tile(v, n) for k, v in template.cond.payloads.items()})
-    masks = Masks(
-        frames=torch.ones(n, frames, dtype=torch.bool),
-        joints=template.masks.joints[:1].repeat(n, 1),
-    )
-
-    sampler = SAMPLERS.build(config.sampler)
-    operation = OPERATIONS.build(config.operation)
-    with torch.no_grad():
-        out = operation.run(
-            model=model,
-            process=process,
-            sampler=sampler,
-            shape=(n, joints, template.spec.dim, frames),
-            cond=cond,
-            masks=masks,
-        )
-
-    normalizer = dataset._normalizer(skeleton, template.spec)
-    reference = dataset._anim(record)
-
-    method = config.reconstruct.type
-    out_dir = Path(args.out)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for i in range(n):
-        features = normalizer.denormalize(out[i].permute(2, 0, 1).cpu().numpy().astype("float64"))
-        positions, anim = reconstruct(config.reconstruct, features, template.spec, reference)
-
-        stem = out_dir / f"{skeleton}__sample_{i:03d}"
-        np.save(f"{stem}.positions.npy", positions)
-        if anim is None:
-            print(f"wrote {stem}.positions.npy  (`{method}` yields no rotations, so no BVH)")
-        else:
-            # The animation exactly as generated (the BVH rounds to 6
-            # decimals and has no channels for a joint the reduction left as
-            # a leaf).
-            anim.save(f"{stem}.anim.npz")
-            BVH.from_animation(anim).write(f"{stem}.bvh")
-            print(f"wrote {stem}.anim.npz, {stem}.bvh  (reconstruct={method})")
-
-        if args.render:
-            from poseydon.io.render import render_skeleton
-
-            render_skeleton(
-                f"{stem}.mp4", reference.parents, positions,
-                fps=round(reference.fps), title=f"{skeleton}  ({method})", zoom=args.zoom,
-            )
-            print(f"wrote {stem}.mp4")
     return 0
 
 
 def _retarget(args: argparse.Namespace) -> int:
     import torch
 
+    from poseydon.api import _checkpoint_recipe, _load_weights
     from poseydon.config import SampleConfig
     from poseydon.ops.retarget_run import run_retarget
     from poseydon.sampling.diffusion import DDPM
@@ -328,64 +161,17 @@ def _retarget(args: argparse.Namespace) -> int:
     return 0
 
 
-def _tile(value, times: int):
-    """Repeat one skeleton's conditioning across a batch of samples."""
-    if isinstance(value, dict):
-        return {k: _tile(v, times) for k, v in value.items()}
-    return value[:1].repeat(times, *([1] * (value.ndim - 1)))
-
-
 def _export(args: argparse.Namespace) -> int:
-    from poseydon.core.animation import Animation
-    from poseydon.export import RigRecord
-    from poseydon.io.bvh import BVH
-    path = Path(args.input)
-    # A `.anim.npz` (what `sample`/`retarget` write beside the BVH) is the
-    # animation exactly as saved; a BVH has no rotation for a leaf joint.
-    anim = BVH.read(path).to_animation() if path.suffix.lower() == ".bvh" else Animation.load(path)
-    if args.bare_skeleton:
-        # An FBX or GLB always carries the rig's mesh, so there is no bare one.
-        if args.format != "bvh":
-            print("--bare-skeleton writes BVH only", file=sys.stderr)
-            return 2
-        BVH.from_animation(anim).write(args.out)
-        print(f"wrote {args.out}")
-        return 0
-    record = RigRecord.load(args.corpus, args.rig, layout=args.layout)
-    if path.suffix.lower() == ".bvh" and tuple(anim.names) == record._model_names:
-        print(
-            "warning: a model-view BVH has no rotation for its leaves (Dog's ears, "
-            "tail tip), so they export at rest; pass the `.anim.npz` beside it instead",
-            file=sys.stderr,
-        )
+    from poseydon.api import export
+
     try:
-        if args.format in ("fbx", "glb"):
-            asset = record.asset
-            if asset.suffix.lower() != f".{args.format}":
-                print(f"{args.rig}'s rest asset is {asset.name}: export it with --format {asset.suffix[1:].lower()} "
-                      "(there is no FBX/GLB conversion)", file=sys.stderr)
-                return 2
-            # The asset is in source space; a prepared clip is placed in canonical space.
-            space = None
-            if args.representation == "source":
-                anim = record.restore(anim, facing_from=args.facing_from)
-            else:
-                anim, space = record.placement(anim, facing_from=args.facing_from)
-            if args.format == "glb":
-                from poseydon.io.gltf import GLB
-                GLB.from_animation(anim, asset, space, record.fixed).write(args.out)
-            else:
-                from poseydon.io.fbx import FBX
-                FBX.from_animation(anim, asset, space, record.fixed).write(args.out, embed_textures=True)
-        else:
-            if args.representation == "source":
-                anim = record.restore(anim, facing_from=args.facing_from)
-            channels = record.source_channels if args.representation == "source" else None
-            BVH.from_animation(anim, channels=channels).write(args.out)
+        out = export(args.input, args.corpus, args.rig, args.out, representation=args.representation,
+                     format=args.format, facing_from=args.facing_from, layout=args.layout,
+                     bare_skeleton=args.bare_skeleton)
     except (LookupError, ValueError, RuntimeError, OSError) as error:
         print(str(error), file=sys.stderr)
         return 2
-    print(f"wrote {args.out}")
+    print(f"wrote {out}")
     return 0
 
 def registries() -> dict:

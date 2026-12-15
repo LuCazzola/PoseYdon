@@ -113,14 +113,25 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch):
 
 WHEEL_RIG = synthetic.RIGS[0].name
 PREPARE = ["prepare", "--data", synthetic.NAME]
+TRAIN = [*RUN, "--model", "anytop", *MAX_PATH, "--trainer", "debug", "--validation", "null"]
+SAMPLE = [*RUN, "--model", "anytop", *MAX_PATH, "--skeleton", WHEEL_RIG, "--sampler.steps", "4", "--n_frames", str(FRAMES),
+          "--n_samples", "1"]
 QUICKSTART = [
     PREPARE,
-    ["train", *RUN, "--model", "anytop", *MAX_PATH, "--trainer", "debug", "--validation", "null", "--out", "runs", "--quiet"],
-    ["sample", *RUN, "--model", "anytop", *MAX_PATH, "--checkpoint", "runs/*/checkpoints/last.ckpt", "--skeleton", WHEEL_RIG,
-     "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1", "--out", "samples"],
+    ["train", *TRAIN, "--out", "runs", "--quiet"],
+    ["sample", *SAMPLE, "--checkpoint", "runs/*/checkpoints/last.ckpt", "--out", "samples"],
     ["export", f"samples/{WHEEL_RIG}__sample_000.anim.npz", "--corpus", str(synthetic.ROOT), "--rig", WHEEL_RIG,
      "--out", "generated.bvh", "--representation", "source"],
 ]
+# The same four steps as Python, the way the user guide's quickstart writes them.
+PYTHON_QUICKSTART = f"""
+from poseydon.api import export, prepare, sample, train
+from poseydon.config import CorpusConfig, SampleConfig, TrainConfig, load
+prepare(load(CorpusConfig, "build", {PREPARE[1:]!r}))
+run = train(load(TrainConfig, "train", {TRAIN!r}), out="runs", progress_bar=False)
+clip, = sample(load(SampleConfig, "sample", {SAMPLE!r}), checkpoint=run / "checkpoints" / "last.ckpt", out="samples")
+export(clip, corpus={str(synthetic.ROOT)!r}, rig={WHEEL_RIG!r}, out="generated.bvh", representation="source")
+"""
 
 
 @pytest.mark.parametrize(("commands", "missing"), [
@@ -128,16 +139,18 @@ QUICKSTART = [
     pytest.param([["train", "--print-config"]], None, id="train"),
     pytest.param([PREPARE], None, id="prepare"),
     pytest.param(QUICKSTART, None, id="quickstart"),
+    pytest.param([PYTHON_QUICKSTART], None, id="quickstart-python"),
 ])
-def test_wheel_outside_the_checkout(commands: list[list[str]], missing: str | None, tmp_path, monkeypatch):
+def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: str | None, tmp_path, monkeypatch):
     """The wheel's own files, run from an empty folder with the checkout out of reach.
     Its dependencies are this environment's, so the wheel's declared ones are not checked.
     `missing` is a file a command still looks for in the working folder: an expected failure.
     `prepare` builds the synthetic corpus from its raw files alone, written there first.
-    An argument holding `*` is a path globbed in that folder when its command runs."""
+    An argument holding `*` is a path globbed in that folder when its command runs; a string step is Python."""
     python, empty = tmp_path / "venv" / "bin" / "python", tmp_path / "empty"
     empty.mkdir()
-    if PREPARE in commands:
+    prepares = PREPARE in commands or PYTHON_QUICKSTART in commands
+    if prepares:
         with monkeypatch.context() as here:
             here.chdir(empty)
             synthetic.write_raw()
@@ -151,21 +164,24 @@ def test_wheel_outside_the_checkout(commands: list[list[str]], missing: str | No
                            capture_output=True, text=True, check=True).stdout
     assert str(tmp_path) in where, f"poseydon was imported from {where.strip()}, not from the wheel"
     for command in commands:
-        command = [str(next(empty.glob(a), a)) if "*" in a else a for a in command]
-        run = subprocess.run([python, "-c", MAIN, *command], cwd=empty, env=env, capture_output=True, text=True, check=False)
-        what = f"`poseydon {' '.join(command)}` from the wheel"
+        if isinstance(command, str):
+            argv, what = [python, "-c", command], "the quickstart's Python from the wheel"
+        else:
+            command = [str(next(empty.glob(a), a)) if "*" in a else a for a in command]
+            argv, what = [python, "-c", MAIN, *command], f"`poseydon {' '.join(command)}` from the wheel"
+        run = subprocess.run(argv, cwd=empty, env=env, capture_output=True, text=True, check=False)
         if missing:
             assert run.returncode != 0 and missing in run.stderr, f"{what} no longer fails on {missing}: {run.stderr[-500:]}"
             pytest.xfail(f"{what} reads {missing} from the working folder, and the wheel carries none")
         assert run.returncode == 0, f"{what}: {run.stderr[-500:]}"
-    if commands == QUICKSTART:
+    if commands in (QUICKSTART, [PYTHON_QUICKSTART]):
         back = BVH.read(empty / "generated.bvh")
         source = BVH.read(empty / synthetic.RAW / "source" / WHEEL_RIG / "rest.bvh")
         what = f"the quickstart from the wheel on {WHEEL_RIG}"
         assert back.names == source.names, f"{what}: joint names differ from the source rig"
         np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
         assert back.rotations.shape[0] == FRAMES, f"{what}: {back.rotations.shape[0]} frames, asked for {FRAMES}"
-    if PREPARE in commands:
+    if prepares:
         index = CorpusIndex.load(empty / synthetic.ROOT / "index.jsonl")
         want = {(rig.name, clip.action) for rig in synthetic.RIGS for clip in synthetic.CLIPS[1:]}
         assert {(r.skeleton, r.action) for r in index.records} == want, f"{what}: the index holds other clips"
