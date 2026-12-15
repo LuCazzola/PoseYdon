@@ -145,6 +145,7 @@ def _whole_clip(dataset: MotionDataset, record: ClipRecord) -> Item:
         rest_frame=dataset._rest_frame_of(record.skeleton),
         clip=record.clip_id,
         rig=record.skeleton,
+        root=dataset.root,
     )
     return Item(
         features=normalizer.normalize(raw),

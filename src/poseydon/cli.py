@@ -501,7 +501,7 @@ def main(argv: list[str] | None = None) -> int:
 
     export = sub.add_parser("export", help="export prepared or original motion")
     export.add_argument("input")
-    export.add_argument("--corpus", default="data/truebones")
+    export.add_argument("--corpus", required=True, help="the prepared corpus the rig is in (a data config's paths.root)")
     export.add_argument("--rig", required=True)
     export.add_argument("--out", required=True)
     export.add_argument("--representation", choices=("prepared", "source"), default="prepared")

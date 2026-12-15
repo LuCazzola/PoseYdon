@@ -39,8 +39,8 @@ try:
     import fbx
 except ImportError as error:  # pragma: no cover - depends on the `fbx` group
     raise ImportError(
-        "poseydon.io.fbx needs the Autodesk FBX SDK: scripts/fetch_third_party.sh "
-        "--accept-fbx-license, then uv sync --group fbx"
+        "poseydon.io.fbx needs the Autodesk FBX SDK: fetch its wheel, accepting "
+        "Autodesk's license, then uv sync --group fbx"
     ) from error
 
 

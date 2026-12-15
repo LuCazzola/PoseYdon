@@ -1012,7 +1012,7 @@ def _mesh_floor(anim: Animation, manifest: Any) -> tuple[float | None, str]:
     """The cached rest mesh's lowest height under ``anim``'s first frame, or why not."""
     path = rig_cache(corpus_root(manifest), Path(manifest.source).parent.name) / REST_MESH
     if not path.is_file():
-        return None, f"{path} is missing (run tools/build_rest_fbx.py)"
+        return None, f"{path} is missing (the rig's rest asset is not built)"
     with np.load(path) as cache:
         if str(cache["rest_pose"]) != manifest.rest_pose:
             return None, f"{path} was made for {cache['rest_pose']}, not {manifest.rest_pose}"

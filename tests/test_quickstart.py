@@ -9,6 +9,7 @@ rebuilt, exported with no clip of their own to borrow a facing from.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,7 @@ import numpy as np
 import pytest
 import synthetic
 
+from poseydon.build.corpus import cache_dir
 from poseydon.build.prepare import similarity
 from poseydon.cli import main
 from poseydon.config import SampleConfig, load
@@ -49,6 +51,8 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch):
         pytest.skip("the quickstart runs on the synthetic corpus")
     monkeypatch.setenv("WANDB_MODE", "disabled")
     dataset = build_dataset(load(SampleConfig, "sample", RUN))
+    with pytest.raises(FileNotFoundError, match=re.escape(str(cache_dir(dataset.root) / "joint_names_t5.npz"))):
+        build_dataset(load(SampleConfig, "sample", ["--data", synthetic.NAME]))[0]
 
     for rig in synthetic.RIGS:
         up = np.eye(3)[rig.up]

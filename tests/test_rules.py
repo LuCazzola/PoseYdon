@@ -1,7 +1,7 @@
 """Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
 under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
-docs hold no home path, email address, private IP, internal host name or credential; the library imports none of the tooling and the
-docs tools only the standard library; every tracked rig manifest names its joints, never indexes them; no
+docs hold no home path, email address, private IP, internal host name or credential; the library imports none of the tooling nor
+names it, or one dataset's folder, in a string, and the docs tools import only the standard library; every tracked rig manifest names its joints, never indexes them; no
 comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; `poseydon list` shows
 every registry the library defines; and the docs check passes."""
 
@@ -65,7 +65,9 @@ def test_public_docs_hold_nothing_private():
 
 def test_imports_stay_on_their_side():
     """The library imports none of the tooling (the editable install would hide it), and the docs tools,
-    run with a bare `python3`, import only the standard library and each other."""
+    run with a bare `python3`, import only the standard library and each other. Nor does a library string
+    (docstrings aside) name a path under `scripts/`, `tools/` or `tests/`, or a `data/<dataset>` folder:
+    a pip install has none of them, and what one dataset needs lives in configs and arguments."""
     files = subprocess.run(
         ["git", "ls-files", "-z", "--", "src/poseydon/*.py", "docs/parallax/tools/*.py"],
         capture_output=True, check=True, text=True,
@@ -88,6 +90,24 @@ def test_imports_stay_on_their_side():
                 elif path.parts[0] == "docs" and top not in sys.stdlib_module_names | docs_tools:
                     found.append(f"{path}:{node.lineno}: a docs tool imports `{top}`")
     assert not found, "an import crosses a side:\n" + "\n".join(found)
+    for path in (p for p in paths if p.parts[0] == "src"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        docstrings = {
+            node.body[0].value
+            for node in ast.walk(tree)
+            if isinstance(node, DOCSTRING_OWNERS) and node.body and isinstance(node.body[0], ast.Expr)
+        }
+        found += [
+            f"{path}:{node.lineno}: {match.group(0)!r}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in docstrings
+            for match in TOOLING_PATH.finditer(node.value)
+        ]
+    assert not found, "a library string names the tooling or one dataset's folder:\n" + "\n".join(found)
+
+
+DOCSTRING_OWNERS = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+TOOLING_PATH = re.compile(r"(?<![\w./-])(?:(?:scripts|tools|tests)/|data/[a-z]\w*)")
 
 
 def test_tracked_manifests_name_their_joints():
