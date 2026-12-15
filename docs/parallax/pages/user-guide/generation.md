@@ -14,6 +14,11 @@ PoseYdon splits them into separate concepts, each with its own registry.
 | Control (`src/poseydon/sampling/controls`) | changing state or conditioning at each step | the user-facing task |
 | Operation (`src/poseydon/ops`) | the verb: assembling inputs, picking controls, running a sampler | the network |
 
+The last column is checked as imports: no layer imports a module that stands for what it knows nothing about
+(`test_layers_know_nothing_of_what_they_ignore` in `tests/test_rules.py`; the map is in
+[Testing](../agent-guide/testing.md)). An operation still calls the denoiser contract in
+`src/poseydon/models/base.py`, but no concrete network.
+
 So a new motion task is usually one control plus a thin operation, not a new sampling
 loop (`src/poseydon/ops/base.py`). Blending, for example, is the `latent_mix` control
 rather than a method on the model. Its per-frame weights come from a schedule named in

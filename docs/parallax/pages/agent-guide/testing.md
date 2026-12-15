@@ -61,7 +61,7 @@ A known gap is reported as an expected failure, and the test requires the gap's 
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
 `generate` (`CANNOT_GENERATE`), and `poseydon train` from the wheel finds no `configs/train.yaml`.
 
-`tests/test_rules.py` holds the written repo rules a scan can check. Today it holds nine:
+`tests/test_rules.py` holds the written repo rules a scan can check. Today it holds ten:
 no tracked file under `src`, `configs`, `scripts`, `tools` or the docs pages sends the reader to a
 specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
 The site is public, so no tracked file under the docs pages or `README.md` holds a home path
@@ -79,6 +79,21 @@ because a pip install has none of them and a dataset's paths belong in its confi
 string constant with `ast`, including the pieces of an f-string or of implicitly joined literals. It skips
 docstrings, and comments are not constants. An error message says what is missing, not which repo script
 builds it.
+
+Inside the library, the generation layers keep to the "Knows nothing about" column of the
+[Generation](../user-guide/generation.md) page. `LAYERS` in the test maps that column to modules a
+layer may not import, and every `import` in the layer's files is read with `ast`, relative ones and
+ones inside a function included:
+
+| Layer | May not import |
+|---|---|
+| `poseydon.process` | the motion side: `features`, `io`, `ingest`, `build`, `data`, `augment`, `export`, `conditioners`, `solvers`, and `core`'s `skeleton`, `topology`, `kinematics`, `torch_kinematics`, `animation`, `rotations`, `spec`, `authority` |
+| `poseydon.models` | `poseydon.sampling` |
+| `poseydon.sampling`, its controls included | `poseydon.ops` |
+| `poseydon.ops` | `poseydon.models`, except `poseydon.models.base`, the denoiser contract that every sampler and operation calls |
+
+A new motion-side package goes into `MOTION_SIDE`.
+
 A rig manifest names its joints and never indexes them: every tracked `data/*/rigs/<Rig>/manifest.yaml`
 loads with `SkeletonManifest.load`, which refuses a joint that YAML reads as anything but a string (an
 unquoted `3`, `yes`) in `facing`, `foot_joints` or `promote_root`. A joint whose name looks like a number is quoted.
