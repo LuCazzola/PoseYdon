@@ -1,7 +1,8 @@
 """Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
 under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
 docs hold no home path, email address, private IP, internal host name or credential; the library imports none of the tooling nor
-names it, or one dataset's folder, in a string, and the docs tools import only the standard library; every tracked rig manifest names its joints, never indexes them; no
+names it, or one dataset's folder, in a string, and the docs tools import only the standard library; process, models, sampling and ops import none of
+what the Generation page says each knows nothing about; every tracked rig manifest names its joints, never indexes them; no
 comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; the docs map names every
 package, script and test file; `poseydon list` shows every registry the library defines; and the docs check passes."""
 
@@ -104,6 +105,50 @@ def test_imports_stay_on_their_side():
             for match in TOOLING_PATH.finditer(node.value)
         ]
     assert not found, "a library string names the tooling or one dataset's folder:\n" + "\n".join(found)
+
+
+MOTION_SIDE = (
+    "poseydon.features", "poseydon.io", "poseydon.ingest", "poseydon.build", "poseydon.data", "poseydon.augment",
+    "poseydon.export", "poseydon.conditioners", "poseydon.solvers", "poseydon.core.skeleton", "poseydon.core.topology",
+    "poseydon.core.kinematics", "poseydon.core.torch_kinematics", "poseydon.core.animation", "poseydon.core.rotations",
+    "poseydon.core.spec", "poseydon.core.authority",
+)
+# The "Knows nothing about" column of docs/parallax/pages/user-guide/generation.md, as modules each layer may not
+# import; `poseydon.models.base` is the denoiser contract every sampler and operation calls, not the network.
+LAYERS = {
+    "poseydon.process": (MOTION_SIDE, ()),
+    "poseydon.models": (("poseydon.sampling",), ()),
+    "poseydon.sampling": (("poseydon.ops",), ()),
+    "poseydon.ops": (("poseydon.models",), ("poseydon.models.base",)),
+}
+
+
+def _within(name, prefixes):
+    return any(name == p or name.startswith(p + ".") for p in prefixes)
+
+
+def test_layers_know_nothing_of_what_they_ignore():
+    """Process, models, sampling (its controls included) and ops import none of what the Generation page
+    says each knows nothing about, read with `ast` from every `import` in their files, function bodies too."""
+    src = Path(__file__).resolve().parents[1] / "src"
+    found, scanned = [], 0
+    for layer, (forbidden, contract) in LAYERS.items():
+        for path in sorted((src / Path(*layer.split("."))).rglob("*.py")):
+            scanned += 1
+            package = ".".join(path.relative_to(src).with_suffix("").parts[:-1])
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    parts = package.split(".")[: len(package.split(".")) - node.level + 1] if node.level else []
+                    base = ".".join([*parts, *filter(None, [node.module])])
+                    names = [f"{base}.{alias.name}" for alias in node.names]
+                else:
+                    continue
+                found += [f"{path.relative_to(src)}:{node.lineno}: {layer} imports `{name}`" for name in names
+                          if _within(name, forbidden) and not _within(name, contract)]
+    assert scanned >= 15, f"the scan found only {scanned} files in the layers"
+    assert not found, "a layer imports what the Generation page says it knows nothing about:\n" + "\n".join(found)
 
 
 DOCSTRING_OWNERS = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
