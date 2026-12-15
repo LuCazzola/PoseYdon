@@ -42,7 +42,9 @@ file with that `type:`, so `--model.type anytop` is `--model anytop`
 (`configs/model/anytop.yaml`). A type no file has, such as a custom component, starts
 from its constructor defaults, and two files of one type is an error naming both;
 then dotted values set single keys (`--data.loader.batch_size 32`).
-`poseydon train --print-config` shows the result. `tests/test_config.py` decodes every
+`poseydon train --print-config` shows the result. The folder is the working folder's
+`configs/`; where there is none, an installed wheel reads its own copy (`pyproject.toml`
+packs `configs/` into it as `poseydon/configs`), and `--config-dir` names another. `tests/test_config.py` decodes every
 file of every group (all but `configs/verify/`, which has its own loader) in each command
 that includes the group, so a renamed field fails in the gate even for a dataset whose
 files only the owner's machine holds. A dataset is one file under

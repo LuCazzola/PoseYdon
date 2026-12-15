@@ -42,8 +42,16 @@ from poseydon.ops.base import OPERATIONS
 from poseydon.process.base import PROCESSES
 from poseydon.sampling.base import SAMPLERS
 
-CONFIGS = Path("configs")
 C = TypeVar("C")
+
+
+def _configs() -> Path:
+    """The working folder's ``configs/``, else the copy an installed wheel carries."""
+    here, packaged = Path("configs"), Path(__file__).parent / "configs"
+    return packaged if not here.is_dir() and packaged.is_dir() else here
+
+
+CONFIGS = _configs()
 
 
 @dataclass(kw_only=True)

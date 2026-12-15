@@ -82,9 +82,8 @@ Training runs with `WANDB_MODE=disabled`, so a machine with a wandb key logs no 
 `test_wheel_outside_the_checkout` needs no corpus and runs under any `--dataset`. It builds the
 wheel, installs it without its dependencies into a fresh environment and runs it from an empty
 folder; the dependencies are the test environment's own (`PYTHONPATH`), so the ones the wheel
-declares are not checked. `poseydon list models` must exit 0. `poseydon train --print-config` must
-fail with `configs/train.yaml` in its error, and is then reported as an expected failure: it reads
-that file from the working folder, and the wheel ships `src/poseydon` only.
+declares are not checked. `poseydon list models` and `poseydon train --print-config` must exit 0:
+the empty folder has no `configs/`, so the second reads the copy the wheel carries.
 
 !!! warning "Inferred, not confirmed"
     Real clips stand in for generated ones in the first half because a model's own output has
