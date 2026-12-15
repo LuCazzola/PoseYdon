@@ -1,12 +1,13 @@
 """Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
 under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
-docs hold no home path, email address or private IP; and `poseydon list` shows every registry the
-library defines."""
+docs hold no home path, email address or private IP; the library imports none of the tooling and the
+docs tools only the standard library; and `poseydon list` shows every registry the library defines."""
 
 import ast
 import importlib
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 CITATION = re.compile(
@@ -52,6 +53,33 @@ def test_public_docs_hold_nothing_private():
         for m in PRIVATE.finditer(Path(path).read_text(encoding="utf-8", errors="replace"))
     ]
     assert not found, "private detail on the public site:\n" + "\n".join(found)
+
+
+def test_imports_stay_on_their_side():
+    """The library imports none of the tooling (the editable install would hide it), and the docs tools,
+    run with a bare `python3`, import only the standard library and each other."""
+    files = subprocess.run(
+        ["git", "ls-files", "-z", "--", "src/poseydon/*.py", "docs/parallax/tools/*.py"],
+        capture_output=True, check=True, text=True,
+    )
+    paths = [Path(p) for p in filter(None, files.stdout.split("\0")) if Path(p).exists()]
+    docs_tools = {p.stem for p in paths if p.parts[:3] == ("docs", "parallax", "tools")}
+    assert docs_tools and len(paths) > len(docs_tools), "the scan found no library or no docs tool"
+    found = []
+    for path in paths:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                names = [node.module]
+            else:
+                continue
+            for top in {name.split(".")[0] for name in names}:
+                if path.parts[0] == "src" and top in ("scripts", "tools", "tests"):
+                    found.append(f"{path}:{node.lineno}: the library imports `{top}`")
+                elif path.parts[0] == "docs" and top not in sys.stdlib_module_names | docs_tools:
+                    found.append(f"{path}:{node.lineno}: a docs tool imports `{top}`")
+    assert not found, "an import crosses a side:\n" + "\n".join(found)
 
 
 def test_list_prints_every_registry(capsys):
