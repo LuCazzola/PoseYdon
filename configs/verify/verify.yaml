@@ -1,6 +1,6 @@
 # The motion verifier's knobs and smoke set (scripts/verify_motion.py).
-n_frames: 8
-inventory_tol: 1.0e-6    # C1, bind matrices
+n_frames: 8              # frames sampled per file, and per vendor clip for the C5 limits
+inventory_tol: 1.0e-6    # C1, bind matrices, matrix-element difference (absolute and relative)
 skin_tol: 1.0e-3        # C2a, fraction of rig extent; floor 7.4e-16 on the smoke set (build --floor, 2026-11-07)
 untraced_tol: 1.0e-3    # C2b, fraction of rig extent; float32 key floor through judge on `build --smoke --floor`, 2026-11-07: vertices 8.8e-8 to 6.9e-6 (Camel), joints 4.6e-8 to 6.9e-6, rotations 2.4e-13 to 9.2e-7
 untraced_rot_tol: 1.0e-4 # C2b, joint world rotation, largest matrix element difference (test_round_trip_mesh's FBX_TOL); floor above
@@ -11,7 +11,7 @@ untraced_rot_tol: 1.0e-4 # C2b, joint world rotation, largest matrix element dif
 placement_scale_tol: 1.0e-4    # fitted scale against the recorded one, as a ratio
 placement_rotation_deg: 0.01   # the whole rotation between the fitted and the recorded, degrees
 placement_offset_tol: 1.0e-4   # offset difference as a fraction of rig extent
-stretch_margin: 1.1
+stretch_margin: 1.1            # C5 limits: the largest value over the vendor clips times this ratio
 # Rigs that each broke something (Tukan and Crow are the promoted-root rigs), each at
 # the rig's default clip, plus the extra clips listed under `extra`.
 smoke:
@@ -30,7 +30,7 @@ stability_tol: 1.0e-5   # C5-stability, fraction of extent after one fitted simi
 # 7 FAILs, all rarely used joints (a leave-one-out probe, not kept), against 23 at margin 3 (a margin on every degree of freedom).
 # Blind spot: a bend or twist on a degree of freedom the rig uses is unseen. A rig with none unused gives NOT RUN.
 joint_unused_deg: 0.5  # vendor max below this (degrees; degrees per frame at 30 fps for speed) = unused
-joint_floor_deg: 5  # a judged degree of freedom FAILs above this
+joint_floor_deg: 5  # a judged degree of freedom FAILs above this (degrees; degrees per frame at 30 fps for speed)
 # C6: Blender's evaluated vertices against the SDK's, one similarity per file (fraction of extent); the fit's scale against the file's
 # unit factor (ratio) and its shift (fraction of extent) are held to the same bound. Floor on the files the pipeline wrote,
 # `tools/verify/blender_read.py` on tmp/verify/t7s, 2026-11-09, 8 clean rigs x 4 files: 1.5e-8 to 9.9e-6 (worst Anaconda 2_prepared/3_model).

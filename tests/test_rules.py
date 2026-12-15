@@ -2,7 +2,7 @@
 under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
 docs hold no home path, email address or private IP; the library imports none of the tooling and the
 docs tools only the standard library; every tracked rig manifest names its joints, never indexes them; no
-comment block runs past three lines; `poseydon list` shows
+comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; `poseydon list` shows
 every registry the library defines; and the docs check passes."""
 
 import ast
@@ -129,6 +129,34 @@ def test_comment_blocks_stay_short():
                 runs.append([line])
         found += [f"{path}:{run[0]}: {len(run)} lines" for run in runs if len(run) > 3]
     assert not found, "a comment block longer than three lines; cut it or move it into the docstring:\n" + "\n".join(found)
+
+
+VERIFY_KEY = re.compile(r"^([a-z_]+):\s*([^#\s]+)\s*(?:#(.*))?$")
+VERIFY_UNIT = re.compile(r"fraction of (?:rig |mesh )?extent|\bdegrees\b|\bratio\b|matrix[- ]element|\bframes\b")
+
+
+def test_verifier_bounds_state_their_unit():
+    """Every numeric key in `configs/verify/verify.yaml` names its unit (fraction of rig extent, degrees, ratio,
+    matrix-element difference, or frames for a count) in its own comment or the comment block right above it."""
+    import yaml  # noqa: PLC0415
+
+    path = Path(__file__).resolve().parents[1] / "configs/verify/verify.yaml"
+    lines = path.read_text().splitlines()
+    numeric = {k for k, v in yaml.safe_load("\n".join(lines)).items() if isinstance(v, (int, float))}
+    seen, found = set(), []
+    for i, line in enumerate(lines):
+        match = VERIFY_KEY.match(line)
+        if not match or match[1] not in numeric:
+            continue
+        seen.add(match[1])
+        block, j = [match[3] or ""], i - 1
+        while j >= 0 and lines[j].startswith("#"):
+            block.append(lines[j])
+            j -= 1
+        if not VERIFY_UNIT.search(" ".join(block)):
+            found.append(f"{path.name}:{i + 1}: {match[1]}")
+    assert seen == numeric, f"the line scan missed {sorted(numeric - seen)}"
+    assert not found, "a verifier bound names no unit in its comment:\n" + "\n".join(found)
 
 
 def test_docs_check_passes():
