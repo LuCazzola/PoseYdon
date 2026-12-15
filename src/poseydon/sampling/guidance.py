@@ -38,11 +38,8 @@ class GuidedDenoiser(Denoiser):
         # asks for what the INNER model needs rather than for nothing.
         self.requires = inner.requires
         self.optional = inner.optional
-        # `nn.Module.__init__` defaults `training=True` regardless of the inner
-        # model's mode, and registering `inner` as a child does not change that
-        # -- so wrapping an `eval()` model would otherwise report
-        # `wrapper.training is True`. Matching it here keeps the wrapper honest
-        # for the `was_training = model.training` / restore-in-`finally` idiom
+        # `nn.Module.__init__` sets `training=True` whatever the inner model's mode; matching it keeps
+        # the wrapper honest for the `was_training = model.training` / restore-in-`finally` idiom
         # (`training/validation.py`), which reads the wrapper's own flag.
         self.train(inner.training)
 
@@ -70,26 +67,14 @@ class GuidedDenoiser(Denoiser):
     ) -> Prediction:
         conditional = self.inner(z_t, t, cond, masks)
         if self.scale == 1.0:
-            # w = 1 IS the conditional: `uncond + 1*(cond - uncond) == cond`,
-            # so the second branch would cancel exactly. Skipping it is what
-            # makes `guidance_scale: 1.0`, the shipped default, free.
-            #
-            # 1.0 and not 0.0. This used to short-circuit at 0.0, which read as
-            # "off" but contradicted the formula below: its limit as w -> 0 is
-            # the UNCONDITIONAL branch, not the conditional one. The scale now
-            # means the same thing across its whole range -- 0 unconditional,
-            # (0,1) weakened conditioning, 1 conditional, >1 extrapolation --
-            # and the only value that does nothing is the one that is
-            # algebraically nothing.
+            # w = 1 IS the conditional (the second branch cancels exactly), which makes the shipped
+            # default `guidance_scale: 1.0` free. Not 0.0, which once short-circuited here as "off":
+            # the formula below gives the UNCONDITIONAL branch at w = 0.
             return conditional
 
-        # ponytail: when no `z_sem` is pinned (i.e. `Generate`), this re-runs the
-        # inner model's full semantic encoder only to have `ConditionMasker.drop`
-        # discard the result for `null_latent`. Same waste as `masking.py`'s
-        # training-time twin (see its `ponytail:` comment there), except this
-        # one recurs every sampling step. Upgrade path: hoist the encode above
-        # the two branches and pass the latent through, encoding once. Not
-        # done now -- do not optimize this without a measured need.
+        # ponytail: with no pinned `z_sem` (`Generate`), every step re-runs the semantic encoder only for
+        # `ConditionMasker.drop` to discard it (twin of `masking.py`'s `ponytail:`). If a measured need
+        # arises, hoist the encode above both branches and pass the latent through.
         unconditional = self.inner(
             z_t, t, Cond({**cond.payloads, COND_DROP: True}), masks
         )

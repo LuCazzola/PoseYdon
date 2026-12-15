@@ -429,19 +429,19 @@ class PromoteRoot(PrepareStage):
     moved does not, because the chain's rotations all turn the same subtree
     and only their product was ever observable. That is the stage's
     contract: structure and reference frame, not motion values.
-    """
 
-    #: The joint to promote is the manifest's ``promote_root:``; a rig without
-    #: one is untouched (every method is the identity), as 55 of 73 are.
-    #: Measured on the rest pose as height fraction (rootY - minY) / (maxY - minY),
-    #: the corpus splits absolutely: the 14 at f <= 0.005, the other 59 at
-    #: f >= 0.189. Thirteen targets are the first branching joint along the
-    #: root's single-child chain; Tukan's is authored, because its root branches
-    #: straight into the skeleton (N_ALL -> locator) and a dead MESH subtree. The
-    #: gate is the locator classification, never the presence of an offset:
-    #: Lynx and BrownBear root correctly on the pelvis with a chain to
-    #: Bip01_Spine 0.79 and 0.89 bone lengths long, and an offset-keyed rule
-    #: would promote their root onto the spine.
+    The joint to promote is the manifest's ``promote_root:``; a rig without one
+    is untouched (every method is the identity), as 55 of 73 are. On the rest
+    pose the height fraction (rootY - minY) / (maxY - minY) splits the corpus
+    absolutely: the 14 at f <= 0.005, the other 59 at f >= 0.189. Thirteen
+    targets are the first branching joint along the root's single-child chain;
+    Tukan's is authored, because its root branches straight into the skeleton
+    (N_ALL -> locator) and a dead MESH subtree. The gate is the locator
+    classification, never the presence of an offset: Lynx and BrownBear root
+    correctly on the pelvis with a chain to Bip01_Spine 0.79 and 0.89 bone
+    lengths long, and an offset-keyed rule would promote their root onto the
+    spine.
+    """
 
     name: ClassVar[str] = "promote_root"
     #: After `rest_relative`, whose check needs the clip to carry exactly the rest pose's joints, which a promoted clip no longer does.
@@ -470,11 +470,8 @@ class PromoteRoot(PrepareStage):
             )
         index = names.index(target)
 
-        # The chain is the target's ancestors. Any other child of one of them
-        # roots a dead branch: Tukan's `Hips` carries a `MESH` branch of
-        # geometry-holder joints, Crow's FBX root `Null` an `ECR1 -> Skin` one.
-        # It is dropped, its motion with it, and comes back at its rest pose:
-        # `promote_root` follows `rest_relative`, so identity is the rest.
+        # Any other child of a chain ancestor roots a dead branch (Tukan's `Hips` -> `MESH`, Crow's FBX `Null` ->
+        # `ECR1 -> Skin`), dropped with its motion; it returns at rest, as `promote_root` follows `rest_relative`.
         chain, joint = [], int(anim.parents[index])
         while joint >= 0:
             chain.insert(0, joint)
@@ -764,10 +761,8 @@ class EnforceRigid(PrepareStage):
     """
 
     joint_translation: str = "drop"
-    #: The source file's real channel layout, when known. Recorded verbatim by
-    #: `fit` in preference to inferring one from observed motion -- see the
-    #: class docstring. `None` falls back to the inference, for callers with no
-    #: file to hand (tests, synthetic rigs).
+    #: The source file's real channel layout, recorded verbatim by `fit` in preference to inferring one (see the class
+    #: docstring). `None` falls back to the inference, for callers with no file to hand (tests, synthetic rigs).
     source_channels: tuple[tuple[str, ...], ...] | None = None
 
     name: ClassVar[str] = "enforce_rigid"
@@ -907,12 +902,9 @@ class ScaleToMeanBoneLength(PrepareStage):
     """
 
     target: float = HML_MEAN_BONE_LENGTH
-    #: Bones at or below this length are zero-length End Sites, not bones. They
-    #: must not enter the mean: they contribute nothing to the numerator and one
-    #: to the denominator, so including them inflates the factor by
-    #: (J_all - 1) / (J_real - 1) -- a rig-dependent number, which is exactly the
-    #: cross-rig inconsistency this stage exists to remove. Matches the tolerance
-    #: `features.reduce` uses to identify the same joints.
+    #: Bones at or below this length are End Sites and stay out of the mean: each adds one to the denominator only,
+    #: inflating the factor by the rig-dependent (J_all - 1) / (J_real - 1) this stage exists to remove. Matches the
+    #: tolerance `features.reduce` uses to identify the same joints.
     tolerance: float = 1e-8
     #: ``"mean_bone"``, or ``"diameter"``: scale so the longest bone-length path
     #: between two joints equals ``target`` (UniMate uses 2.0).
@@ -1177,10 +1169,8 @@ class RigTransform:
                 else:
                     arrays[f"rig/{stage}/{key}"] = np.asarray(value, dtype="<U" if key == "names" else None)
         for clip, stages in self.clip_params.items():
-            # Clip names become path segments in the npz keys, and `load`
-            # splits on "/" to recover the nesting. A name containing one
-            # would misparse into the wrong shape -- silently, in the file
-            # that is the only record of how to undo this corpus.
+            # Clip names become npz key segments that `load` splits on "/"; a name holding one would silently
+            # misparse the file that is the only record of how to undo this corpus.
             if "/" in clip:
                 raise ValueError(
                     f"clip name `{clip}` contains `/`, which is the separator "

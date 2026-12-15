@@ -65,11 +65,9 @@ def _train(args: argparse.Namespace) -> int:
         print(to_yaml(config))
         return 0
 
-    # `--out` is a directory OF runs; this run gets its own inside it, holding
-    # its recipe, its checkpoints and its logs together. Named from the config
-    # rather than from the clock so that resuming a configuration lands back in
-    # the same place. A new run of it does not: it would overwrite the recipe
-    # and the retargets of the finished one, whatever `max_steps` it runs for.
+    # `--out` is a directory OF runs, each holding its recipe, checkpoints and logs and named from the config, not the
+    # clock, so a resume lands back in it. A fresh run must not: it would overwrite the finished one's recipe and
+    # retargets, whatever `max_steps` it runs for.
     run_dir = Path(args.out) / run_name(config)
     if args.resume is None and any((run_dir / "checkpoints").glob("*.ckpt")):
         raise SystemExit(f"{run_dir} holds a trained run: pass --resume, or another --out")
@@ -261,10 +259,8 @@ def _retarget(args: argparse.Namespace) -> int:
     from poseydon.training.build import build_dataset, build_model, build_process
     from poseydon.training.recipe import DEFAULT_RECONSTRUCT
 
-    # AnyTop has no semantic encoder, so `configs/sample.yaml`'s default model
-    # group cannot express a retarget AT ALL -- `Retarget.run` refuses it rather
-    # than returning unconditional motion. This verb therefore defaults to the
-    # model that can, and an explicit `--model ...` still wins.
+    # AnyTop, `configs/sample.yaml`'s default model, has no semantic encoder and `Retarget.run` refuses it rather than
+    # return unconditional motion, so this verb defaults to a model that can; an explicit `--model ...` still wins.
     if not any(o == "--model" or o.startswith(("--model.", "--model=")) for o in args.overrides):
         args.overrides = ["--model", "modiffae", *args.overrides]
 
@@ -283,10 +279,8 @@ def _retarget(args: argparse.Namespace) -> int:
     if state is not None:
         _load_weights(model, state)
 
-    # How a generated tensor is turned back into a skeleton is the recipe's to
-    # say, not this verb's: `sample`, `retarget` and the training-time
-    # validation callback all read the same recorded choice, so they cannot
-    # disagree about what the checkpoint's output means. `None` lets
+    # The recipe, not this verb, says how a generated tensor becomes a skeleton: `sample`, `retarget` and validation
+    # read the same recorded choice, so they cannot disagree on what the checkpoint's output means. `None` lets
     # `run_retarget` fall back to the recipe module's default.
     method = str(recorded["reconstruct"]) if recorded and "reconstruct" in recorded else None
     if method is None and recorded is not None:

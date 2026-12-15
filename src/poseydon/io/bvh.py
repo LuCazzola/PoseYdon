@@ -385,10 +385,8 @@ class BVH:
 
         lines.append("MOTION")
         lines.append(f"Frames: {self.rotations.shape[0]}")
-        # 10 decimals, not the conventional 6: BVH stores the frame TIME, so a
-        # round rate becomes a repeating decimal (30 fps -> 0.0333...) and 6
-        # decimals reads back as 30.0003 -- enough to fail an fps check against
-        # a manifest. 10 keeps the round trip within 3e-8 fps.
+        # 10 decimals, not the conventional 6: BVH stores the frame TIME, so 30 fps (0.0333...) at 6
+        # reads back as 30.0003 and fails an fps check against a manifest; 10 keeps it within 3e-8.
         lines.append(f"Frame Time: {1.0 / self.fps:.10f}")
 
         # The order `_write_joint` visits them in, not index order: the two
@@ -470,13 +468,9 @@ def _write_joint(lines, bvh, children, joint, depth, order) -> None:
     is_end_site = not children[joint]
 
     if is_end_site:
-        # Named only where a plain `End Site` would read back as a different
-        # name: `read` derives `<parent>_End` for an unnamed one, so that name
-        # round-trips without the nonstandard comment, which most files --
-        # every Truebones one -- never use.
-        # ponytail: a source that spelled out `#name: <parent>_End` comes back
-        # unnamed (same name, plainer notation); record the style per file if
-        # a corpus ever does that.
+        # Named only where `read` would not derive the name (`<parent>_End`): most files, every
+        # Truebones one, never use the nonstandard comment. ponytail: a source spelling out
+        # `#name: <parent>_End` comes back unnamed; record the style per file if a corpus does that.
         derived = f"{bvh.names[bvh.parents[joint]]}_End"
         named = "" if bvh.names[joint] == derived else f" #name: {bvh.names[joint]}"
         if bvh.names[joint].endswith(SYNTHETIC_END):

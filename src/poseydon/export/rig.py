@@ -112,11 +112,9 @@ class RigRecord:
                 "`facing_from` to borrow a recorded clip's yaw, or rebuild the "
                 "rig with scripts/process_dataset_truebones.py"
             )
-        # An inverse is only as good as its recorded parameters, and a missing
-        # one used to fall back to `{}` -- which for `enforce_rigid` is a silent
-        # no-op and for the rest an opaque KeyError from inside the stage. Name
-        # what is absent instead: the usual cause is a corpus prepared by an
-        # older chain than the one being inverted with.
+        # A missing inverse parameter must not fall back to `{}`: a silent no-op for `enforce_rigid`, an opaque
+        # KeyError inside the stage for the rest. Name what is absent; the usual cause is a corpus prepared by an older
+        # chain than the one being inverted with.
         missing = [stage.name for stage in running if stage.name not in params]
         if missing:
             raise KeyError(

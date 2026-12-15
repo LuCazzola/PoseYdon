@@ -5,6 +5,10 @@ checkpoint sampled under a different `features:` than it was trained with
 produces silent garbage -- the right shapes, the wrong meaning. The recipe
 makes that mismatch loud. `poseydon retarget` reads it too, which is why it
 lives here and not in the CLI.
+
+A recipe records the DECLARED policy, not provenance read back out of
+`rigs/<Rig>/stats.npz`: it catches a policy that changed since the checkpoint
+was trained, not a config edited without a rebuild.
 """
 
 from __future__ import annotations
@@ -21,21 +25,14 @@ from poseydon.config import TrainConfig, to_dict
 
 RECIPE_FILE = "recipe.yaml"
 
-# How a generated feature tensor is turned back into a skeleton. Training
-# configs carry no `reconstruct:` block -- that choice belongs to sampling --
-# so the recipe records the method this representation is meant to be inverted
-# with unless the config names one of its own.
+# How a generated feature tensor is turned back into a skeleton. Training configs carry no `reconstruct:`
+# block (that choice belongs to sampling), so the recipe records the method this representation is meant
+# to be inverted with unless the config names one of its own.
 DEFAULT_RECONSTRUCT = "positions_ik"
 
-# Dotted paths into the decoded config, recorded verbatim. `features` is the
-# feature group (blocks and their normalization), included in BOTH
-# `train.yaml` and `sample.yaml`; `data.*` is the dataset. What they record is
-# the DECLARED policy, not provenance read back out of `rigs/<Rig>/stats.npz`:
-# they catch a policy that changed since the checkpoint was trained, not a
-# config edited without a rebuild. A recipe written before 2026-10-19 records
-# `features` as a bare list, so it fails `check_recipe` against this layout;
-# those checkpoints were trained on the corpus rebuilt that day and need
-# retraining anyway.
+# Dotted paths into the decoded config, recorded verbatim. `features` is the feature group (blocks and their
+# normalization), in BOTH `train.yaml` and `sample.yaml`. A recipe from before 2026-10-19 records `features`
+# as a bare list and fails `check_recipe`; its checkpoint predates that day's corpus rebuild and needs retraining.
 RECORDED: tuple[str, ...] = (
     "features",
     "conditioners",
@@ -48,24 +45,9 @@ RECORDED: tuple[str, ...] = (
     "data.reduce",
 )
 
-# The subset whose disagreement changes what the tensor MEANS: the feature
-# schema and its width, the conditioning the model was given, the model and
-# process themselves, and the reduction and normalization the values were
-# measured under, and the corpus (`data.paths.root`): the same schema over the
-# rest-relative and the bone-relative corpus has the same width and a
-# different meaning. `losses`, `data.loader.window` and `reconstruct` are recorded for
-# the record only -- sampling legitimately configures no losses, a different
-# window length and a different reconstruction than training did.
-#
-# Adding a path here does NOT invalidate the recipes already written:
-# `check_recipe` ignores a row the recorded side lacks, because a recipe
-# cannot disagree about a key that postdates it. That escape is only ONE
-# level deep, though -- `_rows` recurses a single level into a block, so a
-# leaf value (`model.n_heads`) is its own row but a key added INSIDE a
-# nested block (e.g. `model.masking.limbs`, one level under `model`) makes
-# the whole block compare as one dict-vs-dict row. `_complete` fills an old
-# recipe's block with today's defaults first, so a key added inside it
-# compares as its default instead of failing every older recipe.
+# The subset whose disagreement changes what the tensor MEANS, `data.paths.root` included: one schema over the
+# rest-relative and the bone-relative corpus has one width and two meanings. `losses`, `data.loader.window` and
+# `reconstruct` are record-only, as sampling legitimately sets them differently. On adding a path: `check_recipe`.
 CHECKED: tuple[str, ...] = (
     "features",
     "conditioners",
@@ -205,7 +187,12 @@ def check_recipe(active: Any, recorded: Mapping) -> None:
     """Raise unless a recorded recipe agrees with the configuration in force.
 
     `active` may be a decoded config or another recipe: both carry the checked
-    keys at the same paths.
+    keys at the same paths. Adding a path to `CHECKED` invalidates no recipe
+    already written, since a row the recorded side lacks is ignored. `_rows`
+    recurses only one level, so a key added INSIDE a nested block
+    (`model.masking.limbs`) would make the whole block one dict-vs-dict row;
+    `_complete` fills both sides with today's defaults first, so that key
+    compares as its default instead of failing every older recipe.
     """
     active = active if isinstance(active, Mapping) else to_dict(active)
     rows: list[tuple[str, Any, Any]] = []
@@ -219,12 +206,9 @@ def check_recipe(active: Any, recorded: Mapping) -> None:
                 rows.append((f"{path} (does not decode today: {error})", was, now))
                 continue
         if was != now:
-            # A key the RECORDED side lacks is a key that postdates the recipe,
-            # and a recipe has nothing to say about a key that did not exist
-            # when it was written -- otherwise adding one config key rejects
-            # every checkpoint already on disk. Scoped to that side only: a key
-            # the ACTIVE config lacks is a config that has drifted from the one
-            # the checkpoint needs, and still raises.
+            # A key the RECORDED side lacks postdates the recipe, which has nothing to say about it, or
+            # adding one config key rejects every checkpoint on disk. A key the ACTIVE side lacks is a
+            # config drifted from the one the checkpoint needs, and still raises.
             rows.extend(row for row in _rows(path, was, now) if row[1] != ABSENT)
     if not rows:
         return
