@@ -38,7 +38,10 @@ file with that `type:`, so `--model.type anytop` is `--model anytop`
 (`configs/model/anytop.yaml`). A type no file has, such as a custom component, starts
 from its constructor defaults, and two files of one type is an error naming both;
 then dotted values set single keys (`--data.loader.batch_size 32`).
-`poseydon train --print-config` shows the result. A dataset is one file under
+`poseydon train --print-config` shows the result. `tests/test_config.py` decodes every
+file of every group (all but `configs/verify/`, which has its own loader) in each command
+that includes the group, so a renamed field fails in the gate even for a dataset whose
+files only the owner's machine holds. A dataset is one file under
 `configs/data/`, and it reads top to bottom as the life of one clip: `paths`, `source`,
 `prepare` (stage 1), `reduce` and `labels` (stage 2), `filter`, `loader`. A variant
 starts from `<<: !include truebones.yaml`, a shallow merge, and overrides below it.

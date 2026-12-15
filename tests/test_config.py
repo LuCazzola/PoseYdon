@@ -7,11 +7,22 @@ from pathlib import Path
 import pytest
 import yaml
 
-from poseydon.config import TrainConfig, load, to_dict
+from poseydon.config import CONFIGS, CorpusConfig, SampleConfig, TrainConfig, load, to_dict
 from poseydon.training.recipe import check_recipe, recipe_of
+
+COMMANDS = {"train": TrainConfig, "sample": SampleConfig, "build": CorpusConfig}
 
 
 def test_overrides_to_recipe_check():
+    # Every tracked file of a group decodes in each command that includes the group, licensed
+    # corpora's configs too: otherwise a renamed field breaks them only where the data lives.
+    groups = {p.name for p in CONFIGS.iterdir() if p.is_dir()} - {"verify"}   # verify has its own loader
+    assert groups and all((CONFIGS / f"{name}.yaml").is_file() for name in COMMANDS)
+    for name, schema in COMMANDS.items():
+        for group in groups & to_dict(load(schema, name)).keys():
+            for path in sorted((CONFIGS / group).glob("*.yaml")):
+                load(schema, name, [f"--{group}", path.stem])
+
     preset = load(TrainConfig, "train", ["--model", "anytop"])
     # A `.type` switch lands on the group's file of that type, as `--model anytop` does,
     # and one module on the command line is one import.
