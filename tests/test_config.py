@@ -4,10 +4,12 @@ recipe checked against a checkpoint's (`src/poseydon/config.py`, `training/recip
 import copy
 from pathlib import Path
 
+import draccus
 import pytest
 import yaml
 
 from poseydon.config import CONFIGS, CorpusConfig, SampleConfig, TrainConfig, load, to_dict
+from poseydon.features.reconstruct import RECONSTRUCTORS
 from poseydon.training.recipe import check_recipe, recipe_of
 
 COMMANDS = {"train": TrainConfig, "sample": SampleConfig, "build": CorpusConfig}
@@ -47,3 +49,10 @@ def test_overrides_to_recipe_check():
             del recorded["model"]["type"]
         with pytest.raises(ValueError, match="model"):
             check_recipe(preset, recorded)
+
+    # `reconstruct:` is a `type:` slot: a reconstructor takes its own arguments from the config, and only those.
+    solve = load(SampleConfig, "sample", ["--reconstruct.type", "positions_ik", "--reconstruct.learning_rate", "0.2"])
+    assert RECONSTRUCTORS.build(solve.reconstruct).learning_rate == 0.2
+    assert recipe_of(load(SampleConfig, "sample"))["reconstruct"] == "fk"
+    with pytest.raises(draccus.utils.DecodingError, match="iterations"):
+        load(SampleConfig, "sample", ["--reconstruct.iterations", "5"])

@@ -14,9 +14,10 @@ must equal the model's `max_path`, and `{type: joint_names, cache: <file>}` poin
 embedding table. Batching needs no configured instance: `Conditioner.collate` is a classmethod
 (`src/poseydon/data/collate.py`). The default for `cache` is
 `JOINT_NAME_CACHE` in the corpus's own `cache_dir`, so `<paths.root>/cache/joint_names_t5.npz`. It is read
-on the first clip and built per corpus by `tools/build_joint_name_cache.py --corpus <paths.root>`. `reconstruct:` in `configs/sample.yaml` is not a
-registry slot either: a `Reconstruct` dataclass names its reconstructor by `name:`, and
-`iterations` and `smoothness` repeat `SolvedPositions`' defaults. Each slot has
+on the first clip and built per corpus by `tools/build_joint_name_cache.py --corpus <paths.root>`. `reconstruct:` in `configs/sample.yaml` is a `type:`
+slot of `RECONSTRUCTORS`: `{type: positions_ik, learning_rate: 0.2}` sets the solver's own
+arguments, and an argument a reconstructor does not take (`iterations` on `fk`) fails when the
+config loads. Each slot has
 its own registry, so short names only need to be unique within that slot. The registry
 generates each class's config dataclass from its constructor signature. In a `type:`
 slot, an unknown key or an unknown type fails when the config loads; values are coerced

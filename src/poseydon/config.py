@@ -35,6 +35,7 @@ from poseydon.conditioners.base import CONDITIONERS
 from poseydon.core.registry import import_custom
 from poseydon.data.normalize import BlockPolicy
 from poseydon.data.window import WINDOWS
+from poseydon.features.reconstruct import RECONSTRUCTORS
 from poseydon.features.reduce import REDUCE
 from poseydon.models.base import MODELS
 from poseydon.ops.base import OPERATIONS
@@ -176,19 +177,12 @@ class TrainConfig(RunConfig):
 
 
 @dataclass(kw_only=True)
-class Reconstruct:
-    name: str = "fk"
-    iterations: int = 150
-    smoothness: float = 0.05
-
-
-@dataclass(kw_only=True)
 class SampleConfig(RunConfig):
     """``configs/sample.yaml``: also what `poseydon retarget` reads."""
 
     operation: OPERATIONS.Config
     sampler: SAMPLERS.Config
-    reconstruct: Reconstruct = field(default_factory=Reconstruct)
+    reconstruct: RECONSTRUCTORS.Config = field(default_factory=RECONSTRUCTORS.config_class("fk"))
     skeleton: str | None = None
     n_frames: int = 40
     n_samples: int = 2

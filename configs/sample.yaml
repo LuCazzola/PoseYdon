@@ -36,11 +36,10 @@ sampler:
 #   fk            forward kinematics from rotations. Rigid, exact, free.
 #   positions     predicted positions as-is. Closest to the prediction, but
 #                 bone lengths are not enforced. No BVH (it stores rotations).
-#   positions_ik  positions fitted back onto a rigid skeleton by IK.
+#   positions_ik  positions fitted back onto a rigid skeleton by IK; takes
+#                 iterations, learning_rate and smoothness.
 reconstruct:
-  name: fk
-  iterations: 150     # positions_ik only
-  smoothness: 0.05    # positions_ik only
+  type: fk
 
 skeleton: null        # null takes the first in the index
 n_frames: 40
