@@ -111,19 +111,33 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch):
         assert np.ptp(back.translations[:, 1:], axis=0).max() <= TOL * extent, f"{what}: a non-root joint translates"
 
 
-@pytest.mark.parametrize(("command", "missing"), [
-    pytest.param(["list", "models"], None, id="list"),
-    pytest.param(["train", "--print-config"], None, id="train"),
-    pytest.param(["prepare", "--data", synthetic.NAME], None, id="prepare"),
+WHEEL_RIG = synthetic.RIGS[0].name
+PREPARE = ["prepare", "--data", synthetic.NAME]
+QUICKSTART = [
+    PREPARE,
+    ["train", *RUN, "--model", "anytop", *MAX_PATH, "--trainer", "debug", "--validation", "null", "--out", "runs", "--quiet"],
+    ["sample", *RUN, "--model", "anytop", *MAX_PATH, "--checkpoint", "runs/*/checkpoints/last.ckpt", "--skeleton", WHEEL_RIG,
+     "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1", "--out", "samples"],
+    ["export", f"samples/{WHEEL_RIG}__sample_000.anim.npz", "--corpus", str(synthetic.ROOT), "--rig", WHEEL_RIG,
+     "--out", "generated.bvh", "--representation", "source"],
+]
+
+
+@pytest.mark.parametrize(("commands", "missing"), [
+    pytest.param([["list", "models"]], None, id="list"),
+    pytest.param([["train", "--print-config"]], None, id="train"),
+    pytest.param([PREPARE], None, id="prepare"),
+    pytest.param(QUICKSTART, None, id="quickstart"),
 ])
-def test_wheel_outside_the_checkout(command: list[str], missing: str | None, tmp_path, monkeypatch):
+def test_wheel_outside_the_checkout(commands: list[list[str]], missing: str | None, tmp_path, monkeypatch):
     """The wheel's own files, run from an empty folder with the checkout out of reach.
     Its dependencies are this environment's, so the wheel's declared ones are not checked.
     `missing` is a file a command still looks for in the working folder: an expected failure.
-    `prepare` builds the synthetic corpus from its raw files alone, written there first."""
+    `prepare` builds the synthetic corpus from its raw files alone, written there first.
+    An argument holding `*` is a path globbed in that folder when its command runs."""
     python, empty = tmp_path / "venv" / "bin" / "python", tmp_path / "empty"
     empty.mkdir()
-    if command[0] == "prepare":
+    if PREPARE in commands:
         with monkeypatch.context() as here:
             here.chdir(empty)
             synthetic.write_raw()
@@ -132,17 +146,26 @@ def test_wheel_outside_the_checkout(command: list[str], missing: str | None, tmp
         subprocess.run(step, check=True, capture_output=True)
     wheel = next((tmp_path / "dist").glob("*.whl"))
     subprocess.run(["uv", "pip", "install", "--python", str(python), "--no-deps", str(wheel)], check=True, capture_output=True)
-    env = {**os.environ, "PYTHONPATH": str(Path(np.__file__).parents[1])}
+    env = {**os.environ, "PYTHONPATH": str(Path(np.__file__).parents[1]), "WANDB_MODE": "disabled"}
     where = subprocess.run([python, "-c", "import poseydon; print(poseydon.__file__)"], cwd=empty, env=env,
                            capture_output=True, text=True, check=True).stdout
     assert str(tmp_path) in where, f"poseydon was imported from {where.strip()}, not from the wheel"
-    run = subprocess.run([python, "-c", MAIN, *command], cwd=empty, env=env, capture_output=True, text=True, check=False)
-    what = f"`poseydon {' '.join(command)}` from the wheel"
-    if missing:
-        assert run.returncode != 0 and missing in run.stderr, f"{what} no longer fails on {missing}: {run.stderr[-500:]}"
-        pytest.xfail(f"{what} reads {missing} from the working folder, and the wheel carries none")
-    assert run.returncode == 0, f"{what}: {run.stderr[-500:]}"
-    if command[0] == "prepare":
+    for command in commands:
+        command = [str(next(empty.glob(a), a)) if "*" in a else a for a in command]
+        run = subprocess.run([python, "-c", MAIN, *command], cwd=empty, env=env, capture_output=True, text=True, check=False)
+        what = f"`poseydon {' '.join(command)}` from the wheel"
+        if missing:
+            assert run.returncode != 0 and missing in run.stderr, f"{what} no longer fails on {missing}: {run.stderr[-500:]}"
+            pytest.xfail(f"{what} reads {missing} from the working folder, and the wheel carries none")
+        assert run.returncode == 0, f"{what}: {run.stderr[-500:]}"
+    if commands == QUICKSTART:
+        back = BVH.read(empty / "generated.bvh")
+        source = BVH.read(empty / synthetic.RAW / "source" / WHEEL_RIG / "rest.bvh")
+        what = f"the quickstart from the wheel on {WHEEL_RIG}"
+        assert back.names == source.names, f"{what}: joint names differ from the source rig"
+        np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
+        assert back.rotations.shape[0] == FRAMES, f"{what}: {back.rotations.shape[0]} frames, asked for {FRAMES}"
+    if PREPARE in commands:
         index = CorpusIndex.load(empty / synthetic.ROOT / "index.jsonl")
         want = {(rig.name, clip.action) for rig in synthetic.RIGS for clip in synthetic.CLIPS[1:]}
         assert {(r.skeleton, r.action) for r in index.records} == want, f"{what}: the index holds other clips"
