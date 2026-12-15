@@ -1,7 +1,8 @@
 """Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
 under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
 docs hold no home path, email address or private IP; the library imports none of the tooling and the
-docs tools only the standard library; no comment block runs past three lines; and `poseydon list` shows
+docs tools only the standard library; every tracked rig manifest names its joints, never indexes them; no
+comment block runs past three lines; and `poseydon list` shows
 every registry the library defines."""
 
 import ast
@@ -82,6 +83,24 @@ def test_imports_stay_on_their_side():
                 elif path.parts[0] == "docs" and top not in sys.stdlib_module_names | docs_tools:
                     found.append(f"{path}:{node.lineno}: a docs tool imports `{top}`")
     assert not found, "an import crosses a side:\n" + "\n".join(found)
+
+
+def test_tracked_manifests_name_their_joints():
+    """Every tracked rig manifest loads, and the loader refuses a joint given as a number (or any non-string)
+    wherever it reads one, so a manifest names its joints and never indexes them."""
+    from poseydon.core.skeleton import ManifestError, SkeletonManifest
+
+    files = subprocess.run(["git", "ls-files", "-z", "--", "data/*manifest.yaml"], capture_output=True, check=True,
+                           text=True)
+    paths = [p for p in filter(None, files.stdout.split("\0")) if Path(p).exists()]
+    assert len(paths) > 50, f"the scan found only {len(paths)} manifests"
+    found = []
+    for path in paths:
+        try:
+            SkeletonManifest.load(path)
+        except ManifestError as error:
+            found.append(f"{path}: {error}")
+    assert not found, "a tracked manifest does not load:\n" + "\n".join(found)
 
 
 NOT_CODE = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING,
