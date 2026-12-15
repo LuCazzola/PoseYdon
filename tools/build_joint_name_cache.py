@@ -14,7 +14,8 @@ group), which training must never need:
 Names are taken POST-REDUCTION -- `skeleton.npz`'s `names` indexed by
 `reduction_source_of` -- because that is the joint set the read path yields and
 therefore the set the model is conditioned on. The encoding is
-`poseydon.conditioners.text`, the reference's own rules ported.
+`poseydon.conditioners.text`, the reference's own rules ported; the rules that
+name rigs come from `--rules` (`configs/text/t5_joint_names.yaml`).
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import argparse
 from pathlib import Path
 
 import numpy as np
+import yaml
 
 from poseydon.build.corpus import cache_dir
 from poseydon.conditioners.skeleton import JOINT_NAME_CACHE
@@ -38,12 +40,15 @@ def reduced_names(rig: Path) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--corpus", type=Path, default=Path("data/truebones"), help="a data config's paths.root")
-    corpus = parser.parse_args().corpus
+    parser.add_argument("--rules", type=Path, default=Path("configs/text/t5_joint_names.yaml"),
+                        help="the name clean-up: strip_prefixes, trim_tail")
+    args = parser.parse_args()
+    corpus, rules = args.corpus, yaml.safe_load(args.rules.read_text())
     rigs = sorted(p for p in (corpus / "rigs").iterdir() if p.is_dir())
     ordered = sorted({name for rig in rigs for name in reduced_names(rig)})
     print(f"{len(ordered)} unique joint names across {len(rigs)} rigs")
 
-    array = encode_joint_names(ordered)
+    array = encode_joint_names(ordered, rules["strip_prefixes"], rules["trim_tail"])
     print(f"embeddings: {array.shape} dtype={array.dtype}")
 
     out = cache_dir(corpus) / JOINT_NAME_CACHE

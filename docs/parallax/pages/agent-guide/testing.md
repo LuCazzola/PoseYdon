@@ -79,6 +79,11 @@ because a pip install has none of them and a dataset's paths belong in its confi
 string constant with `ast`, including the pieces of an f-string or of implicitly joined literals. It skips
 docstrings, and comments are not constants. An error message says what is missing, not which repo script
 builds it.
+Nor does a library string start with a tracked rig's name, because what one character needs lives in data
+and configs. A rig's names are its folder under `data/<dataset>/rigs/` and the word that heads most of the
+joints its manifest names and no other rig's joints (`Sabrecat`, `Elk`, `NPC`). A word that many rigs share,
+such as `Bip01`, is a naming convention and names no rig. The name has to end the string or be followed by
+something other than a lowercase letter, so `Catalog` does not match the `Cat` rig.
 
 Inside the library, the generation layers keep to the "Knows nothing about" column of the
 [Generation](../user-guide/generation.md) page. `LAYERS` in the test maps that column to modules a

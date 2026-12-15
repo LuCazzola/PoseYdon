@@ -3,21 +3,21 @@
 Ported from the reference's `T5Conditioner` (`model/modules/conditioners.py`),
 so a cache built here matches the one its checkpoints were trained with: the
 same name clean-up, rule for rule, quirks included, and the same pooling, the
-mean of T5's last hidden state over the name's tokens. Only the cache build
-needs `transformers` (the `text` extra); training reads the cache.
+mean of T5's last hidden state over the name's tokens. The rules that name
+rigs (the prefixes to strip, the tails to trim) are the caller's, read from a
+config; the rest are the reference's own. Only the cache build needs
+`transformers` (the `text` extra); training reads the cache.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 
 T5_MODEL = "t5-base"
 
-# The reference's tables, verbatim.
-_REMOVE_PREFIXES = ("BN_Bip01", "Bip01", "BN", "NPC", "jt", "Sabrecat", "Elk")
 _JAPANESE_WORDS = {
     "momo": "Thigh", "sippo": "Tail", "mune": "Chest", "hiza": "Knee", "hara": "Stomach",
     "ashi": "Leg", "hiji": "Elbow", "koshi": "Hips", "te": "Hand", "kubi": "Neck",
@@ -25,17 +25,18 @@ _JAPANESE_WORDS = {
 }
 
 
-def joint_name_text(name: str) -> str:
+def joint_name_text(name: str, prefixes: Sequence[str], tails: Mapping[str, int]) -> str:
     """What T5 reads for a raw joint name: `Bip01_R_Thigh` -> `Right Thigh`.
 
-    The reference's rules, quirks kept so its checkpoints see the same text:
-    every matching prefix is stripped in turn (not only the first), a
-    `Sabrecat` name also loses its last six characters, and any other
-    one-letter part is dropped.
+    The reference's rules, quirks kept so its checkpoints see the same text: a
+    name starting with a key of ``tails`` first loses that many characters from
+    its end, every matching one of ``prefixes`` is stripped in turn (not only
+    the first), and any other one-letter part is dropped.
     """
-    if name.startswith("Sabrecat"):
-        name = name[:-6]
-    for prefix in _REMOVE_PREFIXES:
+    for prefix, count in tails.items():
+        if name.startswith(prefix):
+            name = name[:-count]
+    for prefix in prefixes:
         if name.startswith(prefix):
             name = name[len(prefix):]
 
@@ -53,15 +54,18 @@ def joint_name_text(name: str) -> str:
     return " ".join(words)
 
 
-def encode_joint_names(names: Sequence[str], model: str = T5_MODEL) -> np.ndarray:
+def encode_joint_names(
+    names: Sequence[str], prefixes: Sequence[str], tails: Mapping[str, int], model: str = T5_MODEL
+) -> np.ndarray:
     """``(N, D)`` float32 T5 embeddings, one per name, on the CPU.
 
+    Each name is cleaned up by `joint_name_text` with ``prefixes`` and ``tails``.
     A name that cleans up to nothing embeds as zeros, as in the reference.
     """
     import torch
     from transformers import T5EncoderModel, T5Tokenizer
 
-    texts = [joint_name_text(name) for name in names]
+    texts = [joint_name_text(name, prefixes, tails) for name in names]
     tokenizer = T5Tokenizer.from_pretrained(model)
     encoder = T5EncoderModel.from_pretrained(model).eval()
     inputs = tokenizer(texts, return_tensors="pt", padding=True)
