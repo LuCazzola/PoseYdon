@@ -13,6 +13,8 @@ import sys
 import tokenize
 from pathlib import Path
 
+import yaml
+
 CITATION = re.compile(
     r"\b(?:design|parity) spec\b|\bspec (?:section|§) ?\d|draft of the spec"
     r"|\b(?-i:[Pp]lan [A-Z]\d?)\b|\btmp/(?:specs?|plans?)\b",
@@ -138,8 +140,6 @@ VERIFY_UNIT = re.compile(r"fraction of (?:rig |mesh )?extent|\bdegrees\b|\bratio
 def test_verifier_bounds_state_their_unit():
     """Every numeric key in `configs/verify/verify.yaml` names its unit (fraction of rig extent, degrees, ratio,
     matrix-element difference, or frames for a count) in its own comment or the comment block right above it."""
-    import yaml  # noqa: PLC0415
-
     path = Path(__file__).resolve().parents[1] / "configs/verify/verify.yaml"
     lines = path.read_text().splitlines()
     numeric = {k for k, v in yaml.safe_load("\n".join(lines)).items() if isinstance(v, (int, float))}
