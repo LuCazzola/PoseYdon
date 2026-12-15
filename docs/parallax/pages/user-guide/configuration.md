@@ -21,7 +21,7 @@ rather than checked, so a `str` field takes anything, `null` passes for any fiel
 unannotated constructor argument takes any value. Bare names in `features.blocks`,
 `conditioners:` and `losses:` fail only when the object is built.
 `poseydon list [kind]` prints every registry and the names in it (`registries()` in
-`src/poseydon/cli.py`).
+`src/poseydon/cli.py`); a kind it does not have exits 2 and names the kinds it has.
 `schedules:` prints empty: the latent-mix schedules sit in a plain dict, not in `SCHEDULES`.
 
 A config's `custom_imports` (top level and `data`) are imported before it is decoded, so
