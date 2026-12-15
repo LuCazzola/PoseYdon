@@ -61,7 +61,7 @@ A known gap is reported as an expected failure, and the test requires the gap's 
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
 `generate` (`CANNOT_GENERATE`).
 
-`tests/test_rules.py` holds the written repo rules a scan can check. Today it holds ten:
+`tests/test_rules.py` holds the written repo rules a scan can check. Today it holds eleven:
 no tracked file under `src`, `configs`, `scripts`, `tools` or the docs pages sends the reader to a
 specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
 The site is public, so no tracked file under the docs pages or `README.md` holds a home path
@@ -74,6 +74,12 @@ or `tests`. In a checkout the editable install puts the repo root on `sys.path`,
 would otherwise pass. A file under `docs/parallax/tools/` imports only the standard library and its
 sibling modules, because those tools run with a bare `python3`. The scan reads every `import`
 statement with `ast`, including ones inside a function.
+`pip install poseydon` brings only `[project] dependencies` (`pyproject.toml`), while `uv sync` adds the
+`dev` and `train` groups and `test_wheel_outside_the_checkout` borrows that environment, so a second scan
+checks the library's third-party imports: each module's distribution (found through `importlib.metadata`,
+or the module's own name when nothing installed provides it) is a `[project]` dependency. A package only a
+dependency group provides (`wandb`, `transformers`, `fbx`) is imported inside a function, or inside a `try`
+whose handler catches `ImportError`, never bare at module level; any other package fails.
 No string in the library names a path under `scripts/`, `tools/` or `tests/`, or a `data/<dataset>` folder,
 because a pip install has none of them and a dataset's paths belong in its config. The same test reads every
 string constant with `ast`, including the pieces of an f-string or of implicitly joined literals. It skips

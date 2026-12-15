@@ -1,17 +1,20 @@
 """Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
 under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
 docs hold no home path, email address, private IP, internal host name or credential; the library imports none of the tooling nor
-names it, one dataset's folder or one rig, in a string, and the docs tools import only the standard library; process, models, sampling and ops import none of
+names it, one dataset's folder or one rig, in a string, and the docs tools import only the standard library; every
+third-party module the library imports is a declared dependency of the wheel, an opt-in group's only where guarded; process, models, sampling and ops import none of
 what the Generation page says each knows nothing about; every tracked rig manifest names its joints, never indexes them; no
 comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; the docs map names every
 package, script and test file; `poseydon list` shows every registry the library defines; and the docs check passes."""
 
 import ast
 import importlib
+import importlib.metadata
 import re
 import subprocess
 import sys
 import tokenize
+import tomllib
 from collections import Counter
 from pathlib import Path
 
@@ -109,6 +112,54 @@ def test_imports_stay_on_their_side():
             for match in [*TOOLING_PATH.finditer(node.value), *filter(None, [rig.match(node.value)])]
         ]
     assert not found, "a library string names the tooling, one dataset's folder or one rig:\n" + "\n".join(found)
+
+
+def _distribution(spec):
+    return re.sub(r"[-_.]+", "-", re.match(r"[A-Za-z0-9][\w.-]*", spec)[0]).lower()
+
+
+def _guarded(tree):
+    """Nodes inside a function body or inside the `try` of a handler that catches `ImportError`."""
+    owners = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))]
+    for node in ast.walk(tree):
+        caught = [n for h in getattr(node, "handlers", []) if h.type for n in ast.walk(h.type)]
+        if any(isinstance(n, ast.Name) and n.id in ("ImportError", "ModuleNotFoundError") for n in caught):
+            owners += node.body
+    return {id(inner) for owner in owners for inner in ast.walk(owner)}
+
+
+def test_library_imports_only_what_the_wheel_declares():
+    """`pip install poseydon` brings only `[project] dependencies`, so every third-party module the library
+    imports belongs to one of them. A package an opt-in dependency group provides (`wandb`, `transformers`,
+    `fbx`) is imported only inside a function or a `try` that catches `ImportError`, never at module level."""
+    root = Path(__file__).resolve().parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    declared = {_distribution(spec) for spec in project["project"]["dependencies"]}
+    opt_in = {_distribution(s) for group in project["dependency-groups"].values() for s in group if isinstance(s, str)}
+    providers = importlib.metadata.packages_distributions()
+    found, seen = [], set()
+    for path in sorted((root / "src/poseydon").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        guarded = _guarded(tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                names = [node.module]
+            else:
+                continue
+            for top in {name.split(".")[0] for name in names} - sys.stdlib_module_names - {"poseydon"}:
+                seen.add(top)
+                dists = {_distribution(d) for d in providers.get(top, [top])}
+                where = f"{path.relative_to(root)}:{node.lineno}: `{top}`"
+                if dists & declared:
+                    continue
+                if not dists & opt_in:
+                    found.append(f"{where} is in no [project] dependency nor dependency group")
+                elif id(node) not in guarded:
+                    found.append(f"{where} comes from a dependency group, imported at module level")
+    assert {"numpy", "torch", "yaml"} <= seen, f"the scan found only {sorted(seen)}"
+    assert not found, "a library import that `pip install poseydon` does not provide:\n" + "\n".join(found)
 
 
 JOINT_WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])")
