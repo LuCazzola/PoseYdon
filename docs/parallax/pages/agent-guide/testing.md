@@ -56,7 +56,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   one rigid fit about the up axis. Then the model trains a few steps, generates on each rig, and the
   exported file must have the source rig's structure.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
-  once per command and once through the whole quickstart (prepare, train, sample, export).
+  once per command and through the whole quickstart (prepare, train, sample, export), once as
+  commands and once as Python through `poseydon.api`.
 
 A known gap is reported as an expected failure, and the test requires the gap's own error first, so
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run

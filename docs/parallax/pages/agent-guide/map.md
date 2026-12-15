@@ -24,6 +24,7 @@ library package has an API page under **API** in the nav.
 | Training | `src/poseydon/training` | config to objects (`build.py`), `MotionTask`, Lightning wrappers, retarget validation and its metrics, the checkpoint recipe |
 | Export | `src/poseydon/export` | `RigRecord`: moving a clip between model view, prepared and source |
 | Configuration | `src/poseydon/config.py` | the draccus schemas (`DataConfig`, `TrainConfig`, `SampleConfig`, ...) over `configs/`, and the `--key value` overrides; each registered component's config is generated from its constructor (`src/poseydon/core/registry.py`) |
+| Python API | `src/poseydon/api.py` | `prepare`, `train`, `sample`, `export`: the quickstart's four steps as functions of a loaded config, which the commands of those names call |
 | CLI | `src/poseydon/cli.py` | `poseydon ingest / prepare / train / sample / retarget / export / list` |
 
 ## Tooling

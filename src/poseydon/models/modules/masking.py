@@ -112,7 +112,7 @@ class MotionMasker(nn.Module):
         self.chains = float(chains)
         # Registered only when a rate is set, like `SemanticEncoder.v_joint_emb` and `kl_layer`: a
         # default-config model must lack the key, or a strict load of an existing checkpoint
-        # (`cli._load_weights`, `strict=True`) fails on a parameter it never had reason to save.
+        # (`api._load_weights`, `strict=True`) fails on a parameter it never had reason to save.
         if self.enabled:
             self.null_token = nn.Parameter(torch.randn(d_model))
 

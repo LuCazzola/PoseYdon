@@ -89,7 +89,10 @@ that folder: its index must hold exactly the corpus's moving clips (`CLIPS[1:]` 
 with its file. The whole quickstart must run there too, from the same raw files: `prepare`, then
 `train` for the debug trainer's steps, `sample` of 16 frames on the first rig (`Biped`) and
 `export` back onto it, each command exiting 0. The exported BVH must have that rig's joint names,
-hierarchy and the 16 frames. A command that still reads a file from the checkout fails here.
+hierarchy and the 16 frames. The same four steps run once more as Python, through
+`poseydon.api` (`prepare`, `train`, `sample`, `export` on configs from `poseydon.config.load` with
+the same overrides), and their BVH must pass the same checks. A command that still reads a file
+from the checkout fails here.
 
 !!! warning "Inferred, not confirmed"
     Real clips stand in for generated ones in the first half because a model's own output has
