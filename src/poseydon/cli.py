@@ -425,7 +425,11 @@ def registries() -> dict:
 
 
 def _list(args: argparse.Namespace) -> int:
-    for kind, registry in registries().items():
+    kinds = registries()
+    if args.kind is not None and args.kind not in kinds:
+        print(f"unknown kind {args.kind!r}; known kinds: {', '.join(kinds)}", file=sys.stderr)
+        return 2
+    for kind, registry in kinds.items():
         if args.kind in (None, kind):
             print(f"{kind}:")
             for name in registry.names():

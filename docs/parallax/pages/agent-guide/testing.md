@@ -88,7 +88,7 @@ code does not count). A longer explanation is cut to the constraint itself or mo
 Every numeric key in `configs/verify/verify.yaml` names its unit (fraction of rig extent, degrees, ratio,
 matrix-element difference, or frames for `n_frames`) in its own comment or the comment block right above it.
 Every module-level `Registry(...)` under `src/poseydon/` is in `registries()` (`src/poseydon/cli.py`),
-so `poseydon list` prints it with its names.
+so `poseydon list` prints it with its names; `poseydon list` with a kind it does not have exits 2.
 The [map](map.md) names every package under `src/poseydon/`, every tracked file under `scripts/`
 (`__init__.py` aside) and every tracked `tests/test_*.py`, by its path in backticks (a test file
 may go by its bare name); `tools/probe_*.py` is covered by the glob the map already writes.

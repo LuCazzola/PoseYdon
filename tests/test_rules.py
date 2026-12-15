@@ -231,3 +231,5 @@ def test_list_prints_every_registry(capsys):
         assert f"\n{kind}:\n" in printed, f"`poseydon list` prints no `{kind}:` heading"
         block = printed.split(f"\n{kind}:\n", 1)[1].split(":\n", 1)[0]
         assert all(f"  {name}\n" in block for name in registry.names()), f"`{kind}:` does not print its names"
+    assert main(["list", "no_such_kind"]) == 2, "`poseydon list` accepts a kind it does not have"
+    assert "sources" in capsys.readouterr().err, "an unknown kind's error does not name the known ones"
