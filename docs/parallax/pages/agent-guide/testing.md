@@ -59,7 +59,7 @@ A known gap is reported as an expected failure, and the test requires the gap's 
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
 `generate` (`CANNOT_GENERATE`), and `poseydon train` from the wheel finds no `configs/train.yaml`.
 
-`tests/test_rules.py` holds the written repo rules a scan can check. Today it holds seven:
+`tests/test_rules.py` holds the written repo rules a scan can check. Today it holds eight:
 no tracked file under `src`, `configs`, `scripts`, `tools` or the docs pages sends the reader to a
 specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
 The site is public, so no tracked file under the docs pages or `README.md` holds a home path
@@ -76,6 +76,8 @@ unquoted `3`, `yes`) in `facing`, `foot_joints` or `promote_root`. A joint whose
 A comment is at most three lines: no tracked Python file outside `third_party` and `data` holds a run of
 more than three consecutive comment-only lines (read with `tokenize`, so a `#` inside a string or after
 code does not count). A longer explanation is cut to the constraint itself or moved into the docstring it explains.
+Every numeric key in `configs/verify/verify.yaml` names its unit (fraction of rig extent, degrees, ratio,
+matrix-element difference, or frames for `n_frames`) in its own comment or the comment block right above it.
 Every module-level `Registry(...)` under `src/poseydon/` is in `registries()` (`src/poseydon/cli.py`),
 so `poseydon list` prints it with its names.
 And the [docs check](#docs-checks) exits 0 from the repo root; the strict site build needs its own tool
