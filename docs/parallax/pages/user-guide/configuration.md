@@ -36,7 +36,11 @@ list of one. `test_stage1_survives_a_broken_rig` (`tests/test_roundtrip.py`) run
 a prepare stage and a clip filter (`clips:`, the `CLIP_OPS` registry) registered by a module
 outside the library, named only through `--custom_imports`, and checks the clips it wrote
 went through the stage, and that the clip the filter drops is not written but listed, with
-the filter's reason, in `<paths.root>/dropped.json`.
+the filter's reason, in `<paths.root>/dropped.json`. The `quickstart-user-model`
+case of `test_wheel_outside_the_checkout` (`tests/test_quickstart.py`) does the same for a model:
+registered from a module beside the run, trained and sampled from its checkpoint by the installed
+wheel. `sample` needs the same `--custom_imports` as `train`: the checkpoint's recipe does not
+record them.
 
 Configs are draccus dataclasses (`src/poseydon/config.py`: `TrainConfig`, `SampleConfig`,
 `CorpusConfig`) filled from `configs/train.yaml`, `configs/sample.yaml` and

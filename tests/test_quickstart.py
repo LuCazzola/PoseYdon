@@ -113,16 +113,44 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch):
 
 WHEEL_RIG = synthetic.RIGS[0].name
 PREPARE = ["prepare", "--data", synthetic.NAME]
-TRAIN = [*RUN, "--model", "anytop", *MAX_PATH, "--trainer", "debug", "--validation", "null"]
-SAMPLE = [*RUN, "--model", "anytop", *MAX_PATH, "--skeleton", WHEEL_RIG, "--sampler.steps", "4", "--n_frames", str(FRAMES),
-          "--n_samples", "1"]
-QUICKSTART = [
-    PREPARE,
-    ["train", *TRAIN, "--out", "runs", "--quiet"],
-    ["sample", *SAMPLE, "--checkpoint", "runs/*/checkpoints/last.ckpt", "--out", "samples"],
-    ["export", f"samples/{WHEEL_RIG}__sample_000.anim.npz", "--corpus", str(synthetic.ROOT), "--rig", WHEEL_RIG,
-     "--out", "generated.bvh", "--representation", "source"],
-]
+ANYTOP = ["--model", "anytop"]
+# A model of the user's own, in `mine.py` beside the run: the wheel knows it only through `--custom_imports`.
+# It notes the command that ran it, so the test sees it both trained and sampled.
+MINE = ["--custom_imports", "mine", "--model.type", "mine"]
+USER_MODEL = """
+import sys
+from poseydon.models import MODELS, AnyTop
+
+@MODELS.register("mine")
+class Mine(AnyTop):
+    def forward(self, *args, **kwargs):
+        with open("mine.calls", "a") as calls:
+            calls.write(sys.argv[1] + "\\n")
+        return super().forward(*args, **kwargs)
+"""
+
+
+def _train(model: list[str]) -> list[str]:
+    return [*RUN, *model, *MAX_PATH, "--trainer", "debug", "--validation", "null"]
+
+
+def _sample(model: list[str]) -> list[str]:
+    return [*RUN, *model, *MAX_PATH, "--skeleton", WHEEL_RIG, "--sampler.steps", "4", "--n_frames", str(FRAMES),
+            "--n_samples", "1"]
+
+
+def _quickstart(model: list[str]) -> list[list[str]]:
+    return [
+        PREPARE,
+        ["train", *_train(model), "--out", "runs", "--quiet"],
+        ["sample", *_sample(model), "--checkpoint", "runs/*/checkpoints/last.ckpt", "--out", "samples"],
+        ["export", f"samples/{WHEEL_RIG}__sample_000.anim.npz", "--corpus", str(synthetic.ROOT), "--rig", WHEEL_RIG,
+         "--out", "generated.bvh", "--representation", "source"],
+    ]
+
+
+TRAIN, SAMPLE, QUICKSTART = _train(ANYTOP), _sample(ANYTOP), _quickstart(ANYTOP)
+USER_QUICKSTART = [f"open('mine.py', 'w').write({USER_MODEL!r})", *_quickstart(MINE)]
 # The same four steps as Python, the way the user guide's quickstart writes them.
 PYTHON_QUICKSTART = f"""
 from poseydon.api import export, prepare, sample, train
@@ -140,6 +168,7 @@ export(clip, corpus={str(synthetic.ROOT)!r}, rig={WHEEL_RIG!r}, out="generated.b
     pytest.param([PREPARE], None, id="prepare"),
     pytest.param(QUICKSTART, None, id="quickstart"),
     pytest.param([PYTHON_QUICKSTART], None, id="quickstart-python"),
+    pytest.param(USER_QUICKSTART, None, id="quickstart-user-model"),
 ])
 def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: str | None, tmp_path, monkeypatch):
     """The wheel's own files, run from an empty folder with the checkout out of reach.
@@ -174,7 +203,10 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
             assert run.returncode != 0 and missing in run.stderr, f"{what} no longer fails on {missing}: {run.stderr[-500:]}"
             pytest.xfail(f"{what} reads {missing} from the working folder, and the wheel carries none")
         assert run.returncode == 0, f"{what}: {run.stderr[-500:]}"
-    if commands in (QUICKSTART, [PYTHON_QUICKSTART]):
+    if commands == USER_QUICKSTART:
+        ran = set((empty / "mine.calls").read_text().split()) if (empty / "mine.calls").is_file() else set()
+        assert ran == {"train", "sample"}, f"the user's own model ran under {sorted(ran)}, not under train and sample"
+    if commands in (QUICKSTART, [PYTHON_QUICKSTART], USER_QUICKSTART):
         back = BVH.read(empty / "generated.bvh")
         source = BVH.read(empty / synthetic.RAW / "source" / WHEEL_RIG / "rest.bvh")
         what = f"the quickstart from the wheel on {WHEEL_RIG}"
