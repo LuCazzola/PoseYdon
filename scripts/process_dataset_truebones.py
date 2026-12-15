@@ -123,10 +123,9 @@ def process_species(
                 report.write(out_root / "rigs" / manifest.name / "report.json")
                 return 0, [f"{manifest.name}: skipped, {reason}"], 0
 
-    # A leaf joint's rotation is lost in a plain BVH, so the files keep it
-    # (`BVH.from_animation`, `leaf_rotations`): an FBX has no End Sites, so its
-    # wing tips, toes and ear tips are leaves, as are the joints `prune_unskinned`
-    # leaves childless. A BVH source's leaves are End Sites, which come back as they were.
+    # A plain BVH loses a leaf joint's rotation, so the files keep it (`BVH.from_animation`, `leaf_rotations`):
+    # an FBX has no End Sites, so its wing, toe and ear tips and the joints `prune_unskinned` leaves childless are
+    # leaves. A BVH source's leaves are End Sites, which come back as they were.
     clips_dir = out_root / "clips" / manifest.name
     clips_dir.mkdir(parents=True, exist_ok=True)
     clip_params: dict[str, dict] = {}
@@ -139,10 +138,8 @@ def process_species(
     cropped: set[str] = set()   # clips a `clips:` op cut, whose lowest joint is no longer the grounded one
     n_written = n_frames = 0
     for action in actions:
-        # One bad clip must not cost a whole species. Some Truebones species
-        # ship clips rigged differently from their own T-pose (Elephant's
-        # __Take_001 has 43 joints against the T-pose's 51); those are reported
-        # and skipped rather than aborting the other twenty.
+        # One bad clip must not cost a whole species: some Truebones clips are rigged unlike their own T-pose
+        # (Elephant's __Take_001 has 43 joints against the T-pose's 51), so they are reported and skipped.
         clip_id = f"{manifest.name}-{action}"
         kept, reason = [], None
         try:
@@ -221,13 +218,9 @@ def _sanity_check(
     if not written:
         return warnings
 
-    # The identity check below only holds at the rest frame itself, so this
-    # must read back the rest source's own written clip -- not just any
-    # clip -- by the same action-slug it was written under. `rest_action`
-    # is the module's one source of truth for that slug (a rig without
-    # `rest_pose:` has its bind pose, `bind_pose.bvh`); re-deriving it
-    # inline here would be a second copy of the rule this plan exists to
-    # de-duplicate.
+    # The identity check below only holds at the rest frame, so this reads back the rest source's own clip, under
+    # `rest_action`'s slug (the one source of truth for it; a rig without `rest_pose:` has `bind_pose.bvh`), not a
+    # re-derived copy of that rule.
     subject = clips_dir / f"{rest_action(manifest)}.bvh"
     if not subject.is_file():
         # Falling back silently would measure facing/identity on an
@@ -283,11 +276,9 @@ def _sanity_check(
         diameter = tree_diameter(anim.offsets, anim.parents)
         if abs(diameter - scale.target) > 1e-3 * scale.target:
             warnings.append(f"{manifest.name}: rest diameter is {diameter:.4f}, not {scale.target}")
-    # Upright, or a wrong or missing `up_axis:` in the manifest. On its side,
-    # the right-to-left direction across hips and shoulders turns vertical;
-    # upside down, the feet sit clearly above the hips and shoulders. Read on
-    # the posed rest frame: without `rest_relative` (`--data unimate`) the rest
-    # rotations carry the shape and the offsets alone are not the rest pose.
+    # Upright, or a wrong or missing `up_axis:` in the manifest: on its side the hips/shoulders right-to-left axis
+    # turns vertical, upside down the feet sit above them. Read on the posed rest frame: without `rest_relative`
+    # (`--data unimate`) the rest rotations carry the shape and the offsets alone are not the rest pose.
     if not faced:
         print(f"{label} no facing pair: left as it stands")
     else:
@@ -315,10 +306,9 @@ def _sanity_check(
                     f"{subject.name}"
                 )
 
-    # Every joint but the root (which carries `FaceAxis`'s turn) reads as
-    # identity at the rest frame. Only `rest_relative` makes it so: a chain
-    # without it (`--data unimate`, whose bind pose keeps its joints' own frames)
-    # skips the check.
+    # Every joint but the root (which carries `FaceAxis`'s turn) reads as identity at the rest frame. Only
+    # `rest_relative` makes it so: a chain without it (`--data unimate`, whose bind pose keeps its joints' own
+    # frames) skips the check.
     if "rest_relative" in stages:
         identity_err = float(
             np.abs(np.abs((anim.rotations[0, 1:] * QUAT_IDENTITY).sum(axis=-1)) - 1.0).max()

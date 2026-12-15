@@ -234,10 +234,8 @@ def run_retarget(
     method = reconstruct or recipe.DEFAULT_RECONSTRUCT
     reconstructor = RECONSTRUCTORS.get(method)()
     if not reconstructor.produces_rotations:
-        # Checked BEFORE the sampler runs: a hundred denoising steps followed by
-        # "this method cannot write a BVH" is a hundred steps spent to learn
-        # something knowable up front, and two of the three files written is
-        # worse than none.
+        # Checked BEFORE the sampler runs: a hundred steps to learn something knowable up front,
+        # leaving two of the three files written, is worse than failing now.
         raise ValueError(
             f"`{method}` produces no rotations, so a retarget cannot be written as "
             "BVH. The recipe records `positions_ik` for exactly this reason."

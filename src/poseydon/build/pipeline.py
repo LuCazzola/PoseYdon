@@ -91,9 +91,8 @@ class BuildResult:
     #: Non-fatal notices that do not withhold any artefact.
     #: A non-empty `warnings` list must never, by itself, fail the build.
     warnings: list[str] = field(default_factory=list)
-    #: Rigs (or the index pass) that raised and produced NO artefact for that
-    #: step. Distinct from `warnings` on purpose: `scripts/build_features.py`
-    #: exits non-zero exactly when this is non-empty, so a rig that merely
+    #: Rigs (or the index pass) that raised and produced NO artefact for that step. Unlike `warnings`,
+    #: `scripts/build_features.py` exits non-zero exactly when this is non-empty, so a rig that merely
     #: warns (Camel, Goat) must never land here.
     failures: list[str] = field(default_factory=list)
 
@@ -153,24 +152,9 @@ def build_skeleton(config: BuildConfig, rig: str) -> None:
         config.root / "clips" / rig / f"{rest_action(manifest)}.bvh"
     ).to_animation()
 
-    # This reduction must equal the one `build_stats` fits under, or
-    # `skeleton.npz`'s `reduction_source_of` would describe a different lens
-    # than `stats.npz`'s moments were measured through. Two things differ
-    # between the calls, and neither can change which joints are removed:
-    #
-    # * a different CLIP. Prepared clips of one rig share their OFFSET block
-    #   (see this docstring above), and `_next_removal` selects on
-    #   `norm(offsets)`, `parents` and `names` anyway, which a rotation leaves
-    #   unchanged.
-    # * the rigid-body form. `build_stats` reduces
-    #   `as_rigid_body(joint_translation="drop")`; that drops per-joint
-    #   TRANSLATION channels and touches offsets/parents/names not at all.
-    #
-    # Load-bearing and derived nowhere else. If `as_rigid_body` ever starts
-    # rewriting offsets, or `_next_removal` ever reads a rotation-dependent
-    # quantity, this comment and its twin at `build_stats` are where it breaks.
-    # The one exception is the still joints, measured here over every clip
-    # and recorded below, so that every later reduction reads the same set.
+    # Must equal `build_stats`'s reduction (twin note there) or `reduction_source_of` and `stats.npz` disagree. Its
+    # clip and rigid-body form differ, but `_next_removal` reads only `norm(offsets)`, `parents` and `names`, which
+    # neither changes. Still joints are measured once, here over every clip and recorded, so all reductions share them.
     still = still_joints(
         [
             BVH.read(path).to_animation().as_rigid_body(joint_translation="drop")
@@ -199,12 +183,8 @@ def build_skeleton(config: BuildConfig, rig: str) -> None:
     for stage, params in rig_params.items():
         for key, value in params.items():
             array = np.array(json.dumps(value)) if key == "source_channels" else np.asarray(value)
-            # `RestRelative.fit` stores `names` as a plain list of strings
-            # boxed into an object array only so it round-trips through
-            # `RigTransform.load(allow_pickle=True)` -- it is not ragged like
-            # `source_channels`, so re-cast it to a fixed-width string array
-            # here rather than carrying the object dtype (and the trap that
-            # comes with it) into the training-facing file for no reason.
+            # `RestRelative.fit` boxes `names` into an object array only to round-trip the pickled `RigTransform.load`;
+            # unlike `source_channels` it is not ragged, so keep the object dtype out of the training-facing file.
             if stage == "rest_relative" and key == "names" and array.dtype == object:
                 array = array.astype("<U")
             payload[f"prepare/{stage}/{key}"] = array
@@ -223,11 +203,8 @@ def build_stats(config: BuildConfig, rig: str) -> None:
     arrays, spec = [], None
     for path in config.corpus.clips(config.root, rig):
         anim = BVH.read(path).to_animation().as_rigid_body(joint_translation="drop")
-        # The rigid-body form, and a different clip on every iteration --
-        # unlike `build_skeleton`'s single rest clip. Removal is selected on
-        # `norm(offsets)`, `parents` and `names`, none of which either
-        # difference can change, so every one of these reductions equals the
-        # one `skeleton.npz` records. See the full argument there.
+        # Rigid-body form and a different clip per iteration, unlike `build_skeleton`'s rest clip; neither changes the
+        # `norm(offsets)`, `parents` and `names` removal selects on, so each equals `skeleton.npz`'s (argued there).
         reduction = build_reduction(anim, rules, layout=reduction_layout(config.schema), still=still)
         reduced = apply_reduction(anim, reduction)
         features, spec = extract_features(

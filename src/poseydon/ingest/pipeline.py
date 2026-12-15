@@ -115,10 +115,8 @@ def ingest_clip(
     # translation and it is dropped here, explicitly, at that boundary.
     anim = BVH.read(bvh_path).to_animation().as_rigid_body(joint_translation="drop")
 
-    # Relative, not absolute: BVH stores a frame TIME, so a round rate is a
-    # rounded repeating decimal on disk. Truebones writes 0.033333, which reads
-    # back as 30.00003 fps -- a real 30 fps file that an exact check rejects.
-    # 1e-3 accepts that rounding while still separating 30 from 24 or 25.
+    # Relative, not exact: BVH stores a rounded frame TIME, so Truebones' 0.033333 reads back as 30.00003 fps. 1e-3
+    # accepts that rounding while still separating 30 from 24 or 25.
     if manifest.fps is not None and not math.isclose(manifest.fps, anim.fps, rel_tol=1e-3):
         raise ValueError(
             f"{bvh_path.name}: manifest requests {manifest.fps} fps but the source "

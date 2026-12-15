@@ -59,10 +59,9 @@ from poseydon.ops.retarget_run import (
 from poseydon.process.base import Process
 from poseydon.sampling.base import Sampler
 
-#: Offsets at or below this are End Sites, not bones. Same constant, and the
-#: same reason, as `features.reduce` and `ScaleToMeanBoneLength`: a zero-length
-#: bone contributes nothing to the numerator and one to the denominator, so
-#: including it scales every metric by a rig-dependent factor.
+#: Offsets at or below this are End Sites, not bones. Same constant and reason as `features.reduce` and
+#: `ScaleToMeanBoneLength`: a zero-length bone adds nothing to the numerator and one to the denominator,
+#: so including it scales every metric by a rig-dependent factor.
 BONE_TOLERANCE = 1e-8
 
 #: Horizontal plane. Y is up throughout the codebase.
@@ -348,11 +347,9 @@ def retarget_metrics(
     resolved = target_skeleton(dataset, target_rig)
     scale = mean_bone_length(anim.offsets)
 
-    # Planted according to the RAW PREDICTION -- the model's own claim that this
-    # foot is down -- and slid according to the SOLVED output, which is what was
-    # written. Detecting contact on the solved output instead would bound the
-    # metric by the manifest's own speed threshold and make it unable to report
-    # a bad clip.
+    # Planted per the RAW PREDICTION (the model's own claim that this foot is down), slid per the SOLVED
+    # output, which is what was written. Contact detected on the solved output would bound the metric by
+    # the manifest's own speed threshold and leave it unable to report a bad clip.
     flags = contact_flags(result.predicted_positions, resolved)
     residual_mean, residual_max = ik_residual(
         result.predicted_positions, result.solved_positions, scale=scale

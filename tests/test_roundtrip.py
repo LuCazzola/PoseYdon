@@ -215,11 +215,9 @@ def test_round_trip(clip: Path, tmp_path, request):
     prepared = RigidBodyAnimation.load(clip).as_rigid_body(joint_translation="drop")
     model = apply_reduction(prepared, record.reduction)
 
-    # Reduction leg: expanding the model view puts every joint back where the
-    # prepared clip had it. World-exact, not rotation-exact: a folded joint's
-    # rotation stays on its parent, and the two are coincident.
-    # A still joint comes back at its rig's constant rotation, which a clip
-    # holds only to the dataset's `drop_still` degrees; it is checked to that.
+    # Reduction leg: expanding the model view puts every joint back where the prepared clip had it, world-exact,
+    # not rotation-exact (a folded joint's rotation stays on its coincident parent). A still joint comes back at its
+    # rig's constant rotation, which a clip holds only to the dataset's `drop_still` degrees: checked to that.
     config = _config(dataset)
     manifest = SkeletonManifest.load(corpus / "rigs" / rig / "manifest.yaml", contact_defaults(config.data.labels.contact))
     with np.load(corpus / "rigs" / rig / "skeleton.npz", allow_pickle=True) as data:
@@ -236,11 +234,9 @@ def test_round_trip(clip: Path, tmp_path, request):
               if op.kind == COLLAPSE and prepared.parents[prepared.names.index(op.parent)] >= 0]
     assert not folded, f"reduction leg: folded into non-root {folded[:3]}, losing its rotation"
 
-    # Features leg: extracting and rebuilding (the model as identity) gives the
-    # model view back. Features are root-invariant in XZ and a velocity block
-    # costs the last frame; both are by design, so they are factored out.
-    # Both rotation layouts are checked, the dataset's and the other one, so
-    # switching `schema:` can't break recovery unnoticed.
+    # Features leg: extracting and rebuilding (the model as identity) gives the model view back, up to the root's
+    # XZ (features are root-invariant there) and a velocity block's lost last frame, both by design. Both rotation
+    # layouts are checked, the dataset's and the other, so switching `schema:` can't break recovery unnoticed.
     schema = list(config.features.blocks)
     swap = {"rot6d_joint": ["rot6d_bone"], "rot6d_bone": ["rot6d_joint", "heading"], "heading": []}
     for names in (schema, [m for n in schema for m in swap.get(n, [n])]):
@@ -256,9 +252,8 @@ def test_round_trip(clip: Path, tmp_path, request):
         shift[1] = 0.0
         err = np.abs(got + shift - want).max() / scale
         assert err <= POS_TOL, f"features leg ({layout}): joints off by {err:.2e} of extent"
-        # Every rotation that orients something comes back: under `rot6d_joint`
-        # every joint's, leaves included; under `rot6d_bone` every joint with a
-        # child (its reduction keeps the leaf that carries a parent's rotation,
+        # Every rotation that orients something comes back: under `rot6d_joint` every joint's, leaves included;
+        # under `rot6d_bone` every joint with a child (its reduction keeps the leaf carrying a parent's rotation,
         # so the only leaves left are zero-length and orient nothing).
         if layout == "rot6d_bone":
             made = [n for j, n in enumerate(view.names) if j not in view.parents
@@ -513,17 +508,15 @@ def test_round_trip_mesh(clip: Path, tmp_path, request):
     got_root, want_root = world[:, back.names.index(root), :3, 3], source_world[:, source_names.index(root), :3, 3]
     err = np.linalg.norm(got_root - want_root, axis=-1).max() / extent
     assert err <= FBX_TOL, f"original file: root `{root}` off the source file by {err:.2e} of extent"
-    # Orientation only: a node's world scale is the asset's (an `Animation` has
-    # none), and Anaconda's files disagree on it from clip to clip by up to 0.4%.
-    # A mirrored frame is compared with its x axis taken off (`unmirrored`, the reader's convention),
-    # frame by frame: a clip can animate a node's scale through zero, mirroring it where the asset is not.
+    # Orientation only: world scale is the asset's (an `Animation` has none; Anaconda's clips disagree by 0.4%).
+    # A mirrored frame drops its x axis (`unmirrored`, the reader's convention) frame by frame: a clip can
+    # animate a node's scale through zero, mirroring it where the asset is not.
     err = np.abs(rotation_part(unmirrored(got[..., :3, :3])) - rotation_part(unmirrored(want[..., :3, :3]))).max(axis=(0, 2, 3))
     worst = int(err.argmax())
     assert err[worst] <= FBX_TOL, f"original file: `{checked[worst]}` turned off the source file by {err[worst]:.2e}"
-    # Scale. FBX: the asset's world scale (Bear's `feast` animates a neck's scale by 3.5%, which
-    # an `Animation` cannot carry). GLB: the asset's local scale, as glTF's own clips keep it, so
-    # the world scale is the source's, shear under an unevenly scaled parent included, wherever
-    # the source keeps that local scale (a clip that animates scale is the same loss as Bear's).
+    # Scale. FBX: the asset's world scale (Bear's `feast` animates a neck's scale by 3.5%, which an `Animation`
+    # cannot carry). GLB: the asset's local scale, as glTF's clips keep it, so world scale and shear under an uneven
+    # parent match the source wherever it keeps that local scale (a clip animating scale is Bear's same loss).
     if kind == ".glb":
         source_all = source_world[:, [source_names.index(n) for n in asset.names]]
         source_local = np.linalg.inv(source_all[:, np.maximum(asset.parents, 0)]) @ source_all

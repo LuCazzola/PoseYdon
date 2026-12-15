@@ -74,11 +74,9 @@ class SkeletonManifest:
     #: Foot-contact thresholds; a dataset supplies them (`labels.contact`).
     contact: ContactParams | None
     source: Path
-    #: Filename of the clip whose first frame is this rig's rest pose, relative
-    #: to the rig's RAW source directory -- e.g. "__IdleLoop.bvh". A filename
-    #: rather than a path because consumers resolve it in different domains:
-    #: stage 1 wants `source/<Rig>/<file>`, everything downstream wants the
-    #: prepared clip `clips/<Rig>/<action>.bvh`.
+    #: Filename of the clip whose first frame is this rig's rest pose, relative to the rig's RAW source directory (e.g.
+    #: "__IdleLoop.bvh"). Not a path, because consumers resolve it in different domains: stage 1 wants
+    #: `source/<Rig>/<file>`, everything downstream the prepared clip `clips/<Rig>/<action>.bvh`.
     rest_pose: str | None = None
     #: The source's up axis, ``"+Y"`` to ``"-Z"``. A BVH does not record it,
     #: so a rig authored Z-up has to say so; stage 1 turns it to +Y up first.

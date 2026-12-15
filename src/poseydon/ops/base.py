@@ -26,15 +26,9 @@ class Operation(ABC):
     def build_controls(self, cond: Cond) -> Sequence[Control]:
         """The controls that express this operation."""
 
-    #: Classifier-free guidance strength, in the standard convention:
-    #: `uncond + w * (cond - uncond)`. So 0 is the UNCONDITIONAL branch, 1 is
-    #: the conditional one, (0, 1) weakens the conditioning and above 1
-    #: extrapolates past it. 1.0 is the default because it is the identity --
-    #: the setting that samples the model as it was trained.
-    #:
-    #: Declared here rather than on each subclass so `wrap_model` has ONE
-    #: implementation: `Generate` and `Retarget` differ in what they condition
-    #: on, not in how guidance works.
+    #: Classifier-free guidance strength, `uncond + w * (cond - uncond)`: 0 unconditional, 1 the
+    #: default identity (samples the model as trained), (0, 1) weakens, above 1 extrapolates. Declared
+    #: here so `wrap_model` has ONE implementation: operations differ in what they condition on.
     guidance_scale: float = 1.0
 
     def wrap_model(self, model: Denoiser) -> Denoiser:

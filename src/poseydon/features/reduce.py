@@ -298,12 +298,8 @@ def build_reduction(
     still = dict(still or {})
     ops: list[RemovalOp] = []
     current = anim
-    # Re-derived every iteration, deliberately: dropping a zero-offset leaf can
-    # leave its parent a zero-offset leaf in turn, and that parent is then
-    # droppable by case 1 even though it began as an internal joint with
-    # siblings. Scorpion/Bip01_Neck1 is exactly this shape. Testing the
-    # CURRENT hierarchy ensures we capture joints as they actually become
-    # droppable, not as they began.
+    # Removal tests the CURRENT hierarchy each iteration: a parent left a zero-offset leaf is droppable by case 1
+    # though it began internal with siblings (Scorpion/Bip01_Neck1).
     # The FULL rig's leaves: its End Sites, which carry no rotation of their own.
     end_sites = frozenset(
         name for j, name in enumerate(anim.names) if not _children_of(anim.parents, j)

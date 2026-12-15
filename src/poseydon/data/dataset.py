@@ -100,14 +100,9 @@ class MotionDataset:
         self._anims: dict[str, RigidBodyAnimation] = {}
         self._rest_frames: dict[str, np.ndarray] = {}
 
-        # `__init__` used to extract features for every clip just to count
-        # windows -- 1145 full extractions before the first sample. The index
-        # already knows each clip's frame count; the only unknown is how many
-        # frames the SCHEMA costs (`local_vel` consumes one), and that is a
-        # constant across clips. Measure it once, on the first record.
-        #
-        # That one probe leaves one clip in `self._anims`, and it stays there:
-        # it is the clip `spec` reaches for next anyway.
+        # The index knows each clip's frame count; only the frames the SCHEMA costs (`local_vel` consumes one) are not,
+        # and they are constant across clips, so measure once on the first record rather than extract all 1145 clips.
+        # The probe's clip stays in `self._anims`, where `spec` reaches for it next.
         first = self.records[0]
         self._frame_cost = first.n_frames - self._extract(first)[0].shape[0]
 

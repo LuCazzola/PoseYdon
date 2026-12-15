@@ -1,13 +1,15 @@
 """Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
 under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
 docs hold no home path, email address or private IP; the library imports none of the tooling and the
-docs tools only the standard library; and `poseydon list` shows every registry the library defines."""
+docs tools only the standard library; no comment block runs past three lines; and `poseydon list` shows
+every registry the library defines."""
 
 import ast
 import importlib
 import re
 import subprocess
 import sys
+import tokenize
 from pathlib import Path
 
 CITATION = re.compile(
@@ -80,6 +82,34 @@ def test_imports_stay_on_their_side():
                 elif path.parts[0] == "docs" and top not in sys.stdlib_module_names | docs_tools:
                     found.append(f"{path}:{node.lineno}: a docs tool imports `{top}`")
     assert not found, "an import crosses a side:\n" + "\n".join(found)
+
+
+NOT_CODE = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING,
+            tokenize.ENDMARKER}
+
+
+def test_comment_blocks_stay_short():
+    """A comment, when one is warranted, is at most three lines (CLAUDE.md, "Agent Behavior"): no run of
+    more than three consecutive comment-only lines in a tracked Python file outside `third_party` and `data`."""
+    files = subprocess.run(
+        ["git", "ls-files", "-z", "--", "*.py", ":!third_party", ":!data"], capture_output=True, check=True, text=True
+    )
+    paths = [p for p in filter(None, files.stdout.split("\0")) if Path(p).exists()]
+    assert len(paths) > 50, f"the scan found only {len(paths)} Python files"
+    found = []
+    for path in paths:
+        with open(path, "rb") as f:
+            tokens = list(tokenize.tokenize(f.readline))
+        code = {line for t in tokens if t.type not in NOT_CODE for line in range(t.start[0], t.end[0] + 1)}
+        lines = [t.start[0] for t in tokens if t.type == tokenize.COMMENT and t.start[0] not in code]
+        runs = []
+        for line in lines:
+            if runs and line == runs[-1][-1] + 1:
+                runs[-1].append(line)
+            else:
+                runs.append([line])
+        found += [f"{path}:{run[0]}: {len(run)} lines" for run in runs if len(run) > 3]
+    assert not found, "a comment block longer than three lines; cut it or move it into the docstring:\n" + "\n".join(found)
 
 
 def test_list_prints_every_registry(capsys):
