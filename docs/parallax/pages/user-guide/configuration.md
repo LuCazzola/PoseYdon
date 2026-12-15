@@ -33,8 +33,10 @@ A config's `custom_imports` (top level and `data`) are imported before it is dec
 a user can register a class of their own and name it the same way, without editing the
 library. One module given on the command line (`--custom_imports my.module`) is read as a
 list of one. `test_stage1_survives_a_broken_rig` (`tests/test_roundtrip.py`) runs stage 1 with
-a prepare stage registered by a module outside the library, named only through
-`--custom_imports`, and checks the clips it wrote went through it. The `quickstart-user-model`
+a prepare stage and a clip filter (`clips:`, the `CLIP_OPS` registry) registered by a module
+outside the library, named only through `--custom_imports`, and checks the clips it wrote
+went through the stage, and that the clip the filter drops is not written but listed, with
+the filter's reason, in `<paths.root>/dropped.json`. The `quickstart-user-model`
 case of `test_wheel_outside_the_checkout` (`tests/test_quickstart.py`) does the same for a model:
 registered from a module beside the run, trained and sampled from its checkpoint by the installed
 wheel. `sample` needs the same `--custom_imports` as `train`: the checkpoint's recipe does not
