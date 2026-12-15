@@ -85,12 +85,14 @@ PRUNED_SKIP: dict[tuple[str, str], str] = {
     ),
 }
 
-#: A prepare stage of the user's own, lifting every clip far above any rig's height.
+#: A prepare stage of the user's own, lifting every clip far above any rig's height, and a clip
+#: filter of the user's own, dropping one action.
 LIFT = 1000.0
-USER_STAGE = '''
+USER_MODULE = '''
 import dataclasses
 from typing import ClassVar
 
+from poseydon.build.clips import CLIP_OPS, ClipOp
 from poseydon.build.prepare import PrepareStage
 
 
@@ -109,6 +111,17 @@ class Lift(PrepareStage):
 
     def invert(self, anim, params):
         return self.apply(anim, params, -1.0)
+
+
+@CLIP_OPS.register("drop_action")
+class DropAction(ClipOp):
+    name = "drop_action"
+
+    def __init__(self, action: str) -> None:
+        self.action = action
+
+    def windows(self, anim, clip_id):
+        return "the user's filter" if clip_id.endswith(f"-{self.action}") else [(0, anim.n_frames, 1)]
 '''
 
 
@@ -409,13 +422,18 @@ def test_round_trip(clip: Path, tmp_path, request):
 def test_stage1_survives_a_broken_rig(request, tmp_path):
     """Stage 1 over two rigs, one of them unreadable (`Ghost`, a manifest with no
     source): the other is still written, and the broken one is named in the warnings.
-    The chain ends on a stage of the user's own (`USER_STAGE`), registered from a module
-    outside the library that the run knows only through ``--custom_imports``."""
+    The chain ends on a stage of the user's own and the ``clips:`` group on a filter of the
+    user's own (`USER_MODULE`), both registered from a module outside the library that the
+    run knows only through ``--custom_imports``."""
     dataset = request.config.getoption("--dataset")
-    (tmp_path / "user_stages.py").write_text(USER_STAGE)
-    chain = [*map(entry_of, _config(dataset).data.prepare), {"type": "lift", "height": LIFT}]
+    (tmp_path / "user_stages.py").write_text(USER_MODULE)
+    data = _config(dataset).data
+    chain = [*map(entry_of, data.prepare), {"type": "lift", "height": LIFT}]
     rigs = Path("data") / dataset / "rigs"
     rig = sorted(p.name for p in rigs.iterdir() if p.is_dir())[0]
+    loaded = SkeletonManifest.load(rigs / rig / "manifest.yaml")
+    gone = sorted(a for a in SOURCES.build(data.source).actions(data, loaded) if a != rest_action(loaded))[0]
+    filters = [{"type": "drop_action", "action": gone}, *map(entry_of, data.clips)]
     text = (rigs / rig / "manifest.yaml").read_text()
     for name, manifest in ((rig, text), ("Ghost", text.replace(f"skeleton: {rig}", "skeleton: Ghost"))):
         (tmp_path / "rigs" / name).mkdir(parents=True)
@@ -426,7 +444,8 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
     run = subprocess.run(
         [sys.executable, "scripts/process_dataset_truebones.py", "--data", dataset, f"--data.paths.root={tmp_path}",
          f"--data.paths.rigs={tmp_path}/rigs", f"--data.paths.index={tmp_path}/index.jsonl",
-         "--custom_imports", "user_stages", f"--data.prepare={json.dumps(chain)}", "--rigs", "Ghost", rig],
+         "--custom_imports", "user_stages", f"--data.prepare={json.dumps(chain)}",
+         f"--data.clips={json.dumps(filters)}", "--rigs", "Ghost", rig],
         capture_output=True, text=True, check=False, env={**os.environ, "PYTHONPATH": str(tmp_path)},
     )
     assert run.returncode == 0, run.stderr[-2000:]
@@ -436,6 +455,8 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
     assert RigTransform.load(tmp_path / "rigs" / rig / "preproc.npz").chain[-1] == chain[-1]
     for path in clips:
         assert (BVH.read(path).translations[:, 0, 1] > LIFT / 2).all(), f"{path.name}: the user's stage did not run"
+    assert f"{gone}.bvh" not in {p.name for p in clips}, f"{gone}: the user's filter did not run"
+    assert json.loads((tmp_path / "dropped.json").read_text())[f"{rig}-{gone}"] == "drop_action: the user's filter"
 
 
 def test_up_axis(request):
