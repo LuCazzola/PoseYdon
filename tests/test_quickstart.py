@@ -112,7 +112,7 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch):
 
 @pytest.mark.parametrize(("command", "missing"), [
     pytest.param(["list", "models"], None, id="list"),
-    pytest.param(["train", "--print-config"], "configs/train.yaml", id="train"),
+    pytest.param(["train", "--print-config"], None, id="train"),
 ])
 def test_wheel_outside_the_checkout(command: list[str], missing: str | None, tmp_path):
     """The wheel's own files, run from an empty folder with the checkout out of reach.

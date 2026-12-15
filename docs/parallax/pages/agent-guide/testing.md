@@ -59,7 +59,7 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
 
 A known gap is reported as an expected failure, and the test requires the gap's own error first, so
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
-`generate` (`CANNOT_GENERATE`), and `poseydon train` from the wheel finds no `configs/train.yaml`.
+`generate` (`CANNOT_GENERATE`).
 
 `tests/test_rules.py` holds the written repo rules a scan can check. Today it holds ten:
 no tracked file under `src`, `configs`, `scripts`, `tools` or the docs pages sends the reader to a

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from poseydon.ingest.pipeline import ingest_corpus
 
-CONFIG_DIR = "configs"
+CONFIG_DIR_HELP = "default: the working folder's configs/, else the installed package's copy"
 CONFIG_HELP = (
     "any other `--key value` changes the config (`poseydon.config`): `--data unimate` "
     "swaps in configs/data/unimate.yaml, `--model.type anytop` switches the model, "
@@ -38,10 +38,10 @@ def _ingest(args: argparse.Namespace) -> int:
 def _config(schema, args: argparse.Namespace):
     from draccus.utils import DecodingError, ParsingError
 
-    from poseydon.config import load
+    from poseydon.config import CONFIGS, load
 
     try:
-        return load(schema, args.config_name, args.overrides, Path(args.config_dir))
+        return load(schema, args.config_name, args.overrides, Path(args.config_dir or CONFIGS))
     except (DecodingError, ParsingError, ValueError, FileNotFoundError) as error:
         raise SystemExit(f"poseydon {args.command}: {error}") from None
 
@@ -447,7 +447,7 @@ def main(argv: list[str] | None = None) -> int:
     ingest.set_defaults(func=_ingest)
 
     train = sub.add_parser("train", help="train a model", epilog=CONFIG_HELP, allow_abbrev=False)
-    train.add_argument("--config-dir", default=CONFIG_DIR)
+    train.add_argument("--config-dir", default=None, help=CONFIG_DIR_HELP)
     train.add_argument("--config-name", default="train")
     train.add_argument("--out", default="runs", help="directory of runs; this run gets one inside")
     train.add_argument(
@@ -460,7 +460,7 @@ def main(argv: list[str] | None = None) -> int:
     sample = sub.add_parser(
         "sample", help="generate motion and write BVH", epilog=CONFIG_HELP, allow_abbrev=False
     )
-    sample.add_argument("--config-dir", default=CONFIG_DIR)
+    sample.add_argument("--config-dir", default=None, help=CONFIG_DIR_HELP)
     sample.add_argument("--config-name", default="sample")
     sample.add_argument("--checkpoint", default=None)
     sample.add_argument("--out", default="samples")
@@ -474,7 +474,7 @@ def main(argv: list[str] | None = None) -> int:
         "retarget", help="carry one clip's motion onto another rig and write BVH",
         epilog=CONFIG_HELP, allow_abbrev=False,
     )
-    retarget.add_argument("--config-dir", default=CONFIG_DIR)
+    retarget.add_argument("--config-dir", default=None, help=CONFIG_DIR_HELP)
     retarget.add_argument("--config-name", default="sample")
     retarget.add_argument("--checkpoint", default=None)
     retarget.add_argument(
