@@ -2,8 +2,8 @@
 under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
 docs hold no home path, email address, private IP, internal host name or credential; the library imports none of the tooling nor
 names it, or one dataset's folder, in a string, and the docs tools import only the standard library; every tracked rig manifest names its joints, never indexes them; no
-comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; `poseydon list` shows
-every registry the library defines; and the docs check passes."""
+comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; the docs map names every
+package, script and test file; `poseydon list` shows every registry the library defines; and the docs check passes."""
 
 import ast
 import importlib
@@ -189,6 +189,23 @@ def test_docs_check_passes():
     run = subprocess.run([sys.executable, "docs/parallax/tools/check_docs.py"], cwd=root, capture_output=True,
                          text=True, check=False)
     assert run.returncode == 0, "the docs check failed:\n" + run.stdout + run.stderr
+
+
+def test_map_names_every_package_script_and_test():
+    """The agent guide's map names every package under `src/poseydon/`, every tracked file under `scripts/`
+    and every tracked `tests/test_*.py`; a test file may go by its bare name inside the Tests row."""
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "docs/parallax/pages/agent-guide/map.md").read_text(encoding="utf-8")
+    files = subprocess.run(["git", "ls-files", "-z", "--", "src/poseydon", "scripts", "tests"], cwd=root,
+                           capture_output=True, check=True, text=True).stdout.split("\0")
+    parts = [Path(f).parts for f in files if f]
+    packages = {f"src/poseydon/{p[2]}" for p in parts if len(p) == 4 and p[3] == "__init__.py"}
+    scripts = {"/".join(p) for p in parts if p[0] == "scripts" and p[-1] != "__init__.py"}
+    tests = {"/".join(p) for p in parts if len(p) == 2 and p[0] == "tests" and re.fullmatch(r"test_\w+\.py", p[1])}
+    assert len(packages) >= 10 and scripts and len(tests) >= 5, "the scan found too few files to check"
+    missing = [p for p in sorted(packages | scripts) if f"`{p}`" not in text]
+    missing += [p for p in sorted(tests) if f"`{p}`" not in text and f"`{Path(p).name}`" not in text]
+    assert not missing, "the map (docs/parallax/pages/agent-guide/map.md) does not name: " + ", ".join(missing)
 
 
 def test_list_prints_every_registry(capsys):
