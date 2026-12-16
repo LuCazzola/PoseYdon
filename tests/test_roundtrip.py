@@ -27,8 +27,8 @@ every kept joint where the source has it (the clip's own joint translation,
 which `EnforceRigid` drops and records per clip, included). What it loses by
 design is not asserted: the locator chain above a
 promoted root and its dead subtree (constant pose), and the root's own
-rotation where the reduction folded a joint into it (End Sites, the only
-joints it drops, carry none). Joints `prune_unskinned` removed come back from
+rotation where the reduction folded a joint into it (a joint it drops comes
+back at its constant rotation). Joints `prune_unskinned` removed come back from
 the clip's record where they have no kept joint below them, else at their bind:
 their world rotation is not asserted and their position only to the bound
 `_pruned_tolerance` states. The features leg
@@ -267,11 +267,13 @@ def test_round_trip(clip: Path, tmp_path, request):
         still = load_still(data)
     expanded = invert_reduction(model, record.reduction)
     _assert_same_world(expanded, prepared, EXACT_TOL, "reduction leg", skip=still)
-    if still:
-        held = [prepared.names.index(n) for n in still]
-        turned = _angle_deg(prepared.rotations[:, held], expanded.rotations[:, held]).max()
-        degrees = next(r.degrees for r in record.reduction_rules if r.name == "drop_still")
-        assert turned <= degrees, f"reduction leg: a still joint turned {turned:.3f} deg"
+    held = sorted({prepared.names.index(n) for n in still} | {prepared.names.index(op.name) for op in record.reduction.ops if op.kind == DROP})
+    if held:
+        turned = _angle_deg(prepared.rotations[:, held], expanded.rotations[:, held]).max(axis=0)
+        degrees = next((r.degrees for r in record.reduction_rules if r.name == "drop_still"), 0.0)
+        worst = int(turned.argmax())
+        assert turned[worst] <= degrees + ROT_TOL_DEG, (
+            f"reduction leg: `{prepared.names[held[worst]]}` comes back {turned[worst]:.3f} deg off its own rotation")
     # A fold loses its parent's own world rotation, so it may only target the root.
     folded = [op.parent for op in record.reduction.ops
               if op.kind == COLLAPSE and prepared.parents[prepared.names.index(op.parent)] >= 0]
@@ -303,11 +305,10 @@ def test_round_trip(clip: Path, tmp_path, request):
                     and prepared.names.index(n) in prepared.parents and n not in still]
             assert not made, f"features leg ({layout}): reduction made {made[:3]} leaves, losing their rotation"
         else:
-            # Only End Sites and still joints may drop: any other joint has a
-            # rotation of its own.
+            # Only still joints may drop: every joint, leaves included, has a slot for its rotation, and a mesh
+            # source's leaf (Bear's `NPC_*Arm2_ForearmTwist2`) turns its skin.
             dropped = [op.name for op in _record(corpus, rig, layout).reduction.ops
-                       if op.kind == DROP and prepared.names.index(op.name) in prepared.parents
-                       and op.name not in still]
+                       if op.kind == DROP and op.name not in still]
             assert not dropped, f"features leg ({layout}): reduction dropped joints {dropped[:3]}, losing their rotation"
         held = [j for j in range(view.n_joints) if layout == "rot6d_joint" or j in view.parents]
         turn = quat_mul(quat_inverse(view.rotations[: len(features), held]), rebuilt.rotations[:, held])
