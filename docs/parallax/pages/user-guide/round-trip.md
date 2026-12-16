@@ -101,8 +101,12 @@ to BVH with no user BVH layout to follow writes each leaf as a joint with rotati
 and a zero-offset End Site below it (`leaf_rotations` in `src/poseydon/io/bvh.py`); our
 reader drops that End Site again.
 
-`test_up_axis` makes one clip's kept joints translate before preparing it, since no synthetic
-clip does, and checks that the inverted clip, and the BVH written from it, put them back.
+Each synthetic corpus has a joint that translates on purpose, so `test_round_trip` judges a
+clip's own joint translation through the files: the `synthetic` Biped's `Head` stretches
+along its bone through its position channels, and the `synthetic_glb` take `Reach` gives
+every skinned leaf (hands and feet) a translation track. `test_up_axis` makes every kept joint
+below the root of one clip translate before preparing it, and checks that the inverted clip,
+and the BVH written from it, put them back.
 
 ## FBX through the Autodesk SDK, not Blender
 

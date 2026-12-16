@@ -110,7 +110,11 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
             assert 0 <= lost <= 1, f"{what}: {lost} frames short of the source (a velocity costs one)"
             keep = [j for j, name in enumerate(source.names) if name not in held]
             got = back.to_animation().global_positions()[:, keep]
-            want = source.to_animation().global_positions()[: len(got), keep]
+            # A generated clip has no record of a clip's own joint translation, so a stretched joint is held at its offset.
+            rigid = source.to_animation()
+            for j in [rigid.names.index(joint.name) for joint in rig.joints if joint.stretch]:
+                rigid.translations[:, j] = rigid.offsets[j]
+            want = rigid.global_positions()[: len(got), keep]
             extent = np.ptp(want[0], axis=0).max()
             np.testing.assert_allclose(back.offsets, source.offsets, rtol=0, atol=TOL * extent, err_msg=f"{what}: OFFSET block")
             scale, rotation, shift = similarity(got.reshape(-1, 3), want.reshape(-1, 3))
