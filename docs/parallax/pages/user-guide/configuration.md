@@ -19,7 +19,8 @@ each name with the rig-specific rules of `configs/text/t5_joint_names.yaml` (`--
 to strip and tails to trim. `reconstruct:` in `configs/sample.yaml` is a `type:`
 slot of `RECONSTRUCTORS`: `{type: positions_ik, learning_rate: 0.2}` sets the solver's own
 arguments, and an argument a reconstructor does not take (`iterations` on `fk`) fails when the
-config loads. Each slot has
+config loads. It defaults to `null`, which takes the reconstruction the checkpoint's recipe
+records. Each slot has
 its own registry, so short names only need to be unique within that slot. The registry
 generates each class's config dataclass from its constructor signature. In a `type:`
 slot, an unknown key or an unknown type fails when the config loads; values are coerced

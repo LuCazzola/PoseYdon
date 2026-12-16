@@ -99,7 +99,7 @@ def _retarget(args: argparse.Namespace) -> int:
     from poseydon.ops.retarget_run import run_retarget
     from poseydon.sampling.diffusion import DDPM
     from poseydon.training.build import build_dataset, build_model, build_process
-    from poseydon.training.recipe import DEFAULT_RECONSTRUCT
+    from poseydon.training.recipe import DEFAULT_RECONSTRUCT, reconstruct_of
 
     # AnyTop, `configs/sample.yaml`'s default model, has no semantic encoder and `Retarget.run` refuses it rather than
     # return unconditional motion, so this verb defaults to a model that can; an explicit `--model ...` still wins.
@@ -121,11 +121,7 @@ def _retarget(args: argparse.Namespace) -> int:
     if state is not None:
         _load_weights(model, state)
 
-    # The recipe, not this verb, says how a generated tensor becomes a skeleton: `sample`, `retarget` and validation
-    # read the same recorded choice, so they cannot disagree on what the checkpoint's output means. `None` lets
-    # `run_retarget` fall back to the recipe module's default.
-    method = str(recorded["reconstruct"]) if recorded and "reconstruct" in recorded else None
-    if method is None and recorded is not None:
+    if config.reconstruct is None and recorded is not None and "reconstruct" not in recorded:
         print(
             f"{args.checkpoint}'s recipe records no reconstruction; "
             f"falling back to `{DEFAULT_RECONSTRUCT}`",
@@ -145,7 +141,7 @@ def _retarget(args: argparse.Namespace) -> int:
             out_dir=args.out,
             device=device,
             generator=torch.Generator(device=device).manual_seed(config.seed),
-            reconstruct=method,
+            reconstruct=reconstruct_of(config.reconstruct, recorded),
             guidance_scale=args.guidance_scale,
         )
     except (LookupError, ValueError) as failure:

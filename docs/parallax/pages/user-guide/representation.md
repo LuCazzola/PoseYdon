@@ -49,10 +49,12 @@ The representation is redundant: it carries both rotations and positions. On rea
 they agree; on model output they can disagree by more than three bone lengths. So
 `src/poseydon/features/reconstruct.py` offers three readings: `fk` (forward kinematics
 from rotations), `positions` (raw positions) and `positions_ik` (an IK solve onto the
-positions). Each entry point picks differently: `poseydon sample` reads `reconstruct:` in
-`configs/sample.yaml` (default `fk`); `poseydon retarget` takes the value recorded in the
-checkpoint's recipe (`src/poseydon/cli.py`); `RetargetValidation` passes none, so
-`run_retarget` uses its default (`src/poseydon/training/validation.py`).
+positions). `poseydon sample`, `poseydon retarget` and `RetargetValidation` pick the same one,
+through `reconstruct_of` in `src/poseydon/training/recipe.py`: `reconstruct:` in
+`configs/sample.yaml` when it names one (it is `null` there), else the value the checkpoint's
+recipe records, else `DEFAULT_RECONSTRUCT` (`positions_ik`). A training config has no
+`reconstruct:`, so a run's recipe records the default, and its validation callback reconstructs
+with that (`src/poseydon/training/build.py`).
 
 Recovery from rotations is exact rather than fitted (`src/poseydon/features/recover.py`).
 The IK solver (`src/poseydon/solvers`) is for the cases that genuinely need one.
