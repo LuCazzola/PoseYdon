@@ -59,7 +59,7 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   `operation: {type: blend, ...}` naming a clip of each rig and sampling on the second, and both samples
   must be finite and as long as asked. Then the model generates on each rig, and the exported file
   must have the source rig's structure. Last, `poseydon sample` in-betweens a clip named in
-  `operation: {type: inbetween, ...}` over all 100 steps (#136), and the held frames must be within
+  `operation: {type: inbetween, ...}` in 4 strided steps, whose last is not step 0, and the held frames must be within
   `HELD` of the clip's frames, root-relative, as a fraction of its extent.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
   once per command and through the whole quickstart (prepare, train, sample, export), once as

@@ -79,9 +79,10 @@ reference is again a file the library did not produce.
   samples 16 frames in 4 sampler steps on each rig, and the sample is exported the same way. The
   file must have the source rig's names, hierarchy, channels and offsets, 16 finite frames, and no
   translation on a joint other than the root. Then `poseydon sample` in-betweens Biped's `walk`,
-  holding its first and last 4 of 16 frames, in all 100 sampler steps. The held frames' joint
+  holding its first and last 4 of 16 frames, in 4 sampler steps. The held frames' joint
   positions, each taken relative to the root, must lie within `HELD` (4e-2) of the clip's extent
-  from the clip's own, rebuilt the same way. They measure 7.5e-3, and holding no frame measures 0.19. Nothing here judges
+  from the clip's own, rebuilt the same way. They measure 9.9e-3 (`anytop`); held frames left noised to the
+  last step's level measured 9.5e-2, and holding no frame measures 0.19. Nothing here judges
   whether the motion is good.
 
 `modiffae` is listed in `CANNOT_GENERATE`: the test requires `poseydon sample` to raise a
