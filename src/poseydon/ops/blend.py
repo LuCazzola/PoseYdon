@@ -22,9 +22,10 @@ class Blend(Operation):
         reference: torch.Tensor,
         target: torch.Tensor,
         schedule: str = "ease",
-        length: int | None = None,
+        frame_dim: int = 0,
         **schedule_kwargs: object,
     ) -> None:
+        """``frame_dim`` is the latents' frame axis, the one the schedule runs along (see `LatentMix`)."""
         if reference.shape != target.shape:
             raise ValueError(
                 f"reference {tuple(reference.shape)} and target {tuple(target.shape)} "
@@ -32,8 +33,8 @@ class Blend(Operation):
             )
         self.reference = reference
         self.target = target
-        frames = length if length is not None else reference.shape[0]
-        self.alpha: np.ndarray = build_schedule(schedule, frames, **schedule_kwargs)
+        self.frame_dim = frame_dim
+        self.alpha: np.ndarray = build_schedule(schedule, reference.shape[frame_dim], **schedule_kwargs)
 
     def build_controls(self, cond: Cond) -> Sequence[Control]:
-        return [LatentMix(self.reference, self.target, self.alpha)]
+        return [LatentMix(self.reference, self.target, self.alpha, frame_dim=self.frame_dim)]
