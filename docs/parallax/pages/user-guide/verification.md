@@ -164,6 +164,14 @@ with the clip's own record, so where the rig's `preproc.npz` holds `enforce_rigi
 keeps every joint rig cleanup did not remove at its own offset in the source from its nearest such ancestor, not at the rest offset.
 C3's placed files hold the prepared clip, whose bones are rigid, and keep the rest offset.
 
+The laws model the FBX writer, which gives each node the asset's world scale, so a joint's frame is its rotation. A GLB
+keeps each node's local scale instead (see [the round trip](round-trip.md)): under an unevenly scaled or mirrored parent a
+node's world frame carries a shear that changes as the parent turns. `SourcePose.local_scale` switches the laws to that
+writer: a frame is the node's whole linear part, `node_scale` gives each joint the asset's local scale under the parent the
+laws left, and a rigid bone still turns with the polar rotation of its parent's frame (the x axis taken off a mirrored
+one), as the pipeline's restored clip has no scale. The verifier reads no GLB yet; `test_round_trip_mesh` holds the GLB
+it writes on `synthetic_glb` to these laws, joint by joint.
+
 **C3, canonical files.** The `2_prepared` and `3_model` files (written in canonical space) against the source with the same
 laws, the model stage adding the reduction's. ONE similarity is fitted for the whole clip from the expected skin vertices to the
 file's; `C3-shape` is the residual, judged like C2b-untraced. `C3-placement` (`pipeline`) compares the fit with the `space`

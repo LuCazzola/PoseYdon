@@ -632,19 +632,29 @@ def test_round_trip_mesh(clip: Path, tmp_path, request):
         what = "the asset's"
     spread = np.abs(np.linalg.norm(got[..., :3, :3], axis=-2) / np.linalg.norm(rest[..., :3, :3], axis=-2) - 1).max(initial=0.0)
     assert spread <= 1e-4, f"original file: a node's scale is {spread:.1%} off {what}"
-    if kind == ".glb":   # the verifier's loss laws (only an FBX run reaches them) keep a clip held at rest where it is
+    if kind == ".glb":   # the verifier's loss laws (`local_scale`, a GLB's) keep a clip held at rest where it is
         loss = loss_record(SimpleNamespace(data_name=dataset, rig=rig, action=action, skin_fbx=None))
         order = sorted(range(len(back.names)), key=lambda j: len(_chain(back.parents, j)))   # parents first
         with np.load(Path(data.source.cache) / rig / f"{action}.npz") as cached:
             bind = np.where(np.isnan(cached["bind"]), cached["world"][0], cached["bind"])
         bind = bind[[source_names.index(back.names[j]) for j in order]]
         parents = np.array([order.index(p) if p >= 0 else -1 for p in back.parents[order]])
-        still = laws.SourcePose(tuple(back.names[j] for j in order), parents, bind[None], bind)
+        still = laws.SourcePose(tuple(back.names[j] for j in order), parents, bind[None], bind, local_scale=True)
         stages = [s for s in loss.stages if s not in loss.reduction]   # a reduction rule's recorded turn is no rest
         held = laws.expected_pose(still, stages, loss.params | {"enforce_rigid": {}}).world[0]
         moved = np.linalg.norm(held[:, :3, 3] - bind[:, :3, 3], axis=-1).max() / extent
         turned = np.abs(held[:, :3, :3] - bind[:, :3, :3]).max() / np.abs(bind[:, :3, :3]).max()
         assert max(moved, turned) <= EXACT_TOL, f"loss laws {stages}: a clip at rest moves {moved:.2e} of extent, turns {turned:.2e}"
+        # ...and put the moving clip where the file has it, removed joints and node scale included
+        clip_pose = replace(still, world=source_world[:, [source_names.index(n) for n in still.names]],
+                            asset=asset.world()[0][order])
+        want = laws.expected_pose(clip_pose, loss.stages, loss.params).world
+        got = back.world()[:, order]
+        moved = np.linalg.norm(got[..., :3, 3] - want[..., :3, 3], axis=-1).max(axis=0) / extent
+        turned = np.abs(got[..., :3, :3] - want[..., :3, :3]).max(axis=(0, 2, 3)) / np.abs(bind[:, :3, :3]).max()
+        worst = int(np.maximum(moved, turned).argmax())
+        assert max(moved[worst], turned[worst]) <= FBX_TOL, \
+            f"loss laws: `{still.names[worst]}` off the file by {moved[worst]:.2e} of extent, its frame by {turned[worst]:.2e}"
 
     # 2. Prepared and model files: the same asset, mesh and all, placed in
     #    canonical space with every joint where the prepared clip has it.
