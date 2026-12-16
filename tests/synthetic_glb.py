@@ -44,7 +44,8 @@ class Joint:
 @dataclass(frozen=True)
 class Take:
     """The walk with one variation. ``expect`` is the frames the index must hold (give or take ``slack``),
-    or the filter that must drop it."""
+    or the filter that must drop it. ``unskinned`` (degrees) moves the joints no vertex follows: the root
+    turns that far and travels, a pass-through holds that far off its bind."""
 
     action: str
     frames: int
@@ -57,6 +58,7 @@ class Take:
     parts: int = 1
     amount: float = 1.0
     leap: float = 0.0
+    unskinned: float = 0.0
     slack: int = 0
 
 
@@ -87,6 +89,8 @@ TAKES = (
     Take("Still", 40, "a clip in which nothing moves", "trim_static", amount=0.0),
     Take("Faint", 60, "a clip that barely moves", "low_activity", amount=0.004),
     Take("Leap", 60, "two actions joined: the root jumps between two frames", "jump", leap=40.0),
+    Take("Carried", 60, "joints no vertex follows that move: a control root carries the trajectory, "
+         "a pass-through holds a turn off its bind", 60, heading=-20.0, unskinned=30.0),
 )
 #: The joints no vertex follows, and how `prune_unskinned` must remove each.
 REMOVED = {"Nub": "leaf", "Ctrl": "root", "Neck": "passthrough"}
@@ -180,17 +184,30 @@ def _mesh(rig: Rig, world: dict[str, np.ndarray], only: str | None) -> list[np.n
 
 
 def _tracks(rig: Rig, take: Take, seed: int) -> dict[tuple[str, str], np.ndarray]:
-    """``(joint, path)`` -> one value per frame; unskinned joints get no track."""
+    """``(joint, path)`` -> one value per frame; unskinned joints get none unless ``take.unskinned`` moves them."""
     above = Rotation.from_matrix(_bind(rig)[next(j.parent for j in rig.joints if j.name == rig.mover)][:3, :3]).inv()
     rng = np.random.default_rng(seed)
     moving = np.zeros(take.frames)
     moving[take.still[0]: take.frames - take.still[1]] = 1.0
     phase = np.cumsum(moving) * 2 * np.pi / 24
     travelled = np.cumsum(moving) / FPS
-    yaw = take.heading + take.turn * np.cumsum(moving) / max(moving.sum(), 1.0)
+    progress = np.cumsum(moving) / max(moving.sum(), 1.0)
+    yaw = take.heading + take.turn * progress
     tracks: dict[tuple[str, str], np.ndarray] = {}
     for joint in rig.joints:
         if not joint.skinned:
+            if not take.unskinned:
+                continue
+            bind = Rotation.from_euler("xyz", joint.bind, degrees=True)
+            if joint.parent is None:
+                reach = float(np.linalg.norm(next(j.offset for j in rig.joints if j.name == rig.mover)))
+                carry = np.asarray(joint.offset) + reach * progress[:, None] * np.array([0.6, 0.0, -0.4])
+                tracks[joint.name, "translation"] = carry.astype(np.float32)
+                turn = Rotation.from_euler("y", take.unskinned * progress[:, None], degrees=True)
+                tracks[joint.name, "rotation"] = (turn * bind).as_quat().astype(np.float32)
+            elif any(j.parent == joint.name for j in rig.joints):
+                held = bind * Rotation.from_euler("z", take.unskinned, degrees=True)
+                tracks[joint.name, "rotation"] = np.tile(held.as_quat(), (take.frames, 1)).astype(np.float32)
             continue
         swing = take.amount * rng.uniform(8, 30, size=3) * np.sin(phase[:, None] * rng.integers(1, 3, size=3) + rng.uniform(0, 6, size=3))
         if joint.name == rig.mover:
