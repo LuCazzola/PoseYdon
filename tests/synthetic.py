@@ -2,7 +2,8 @@
 runs with no licensed file. The raw BVH text is written by hand here, not by
 `poseydon.io.bvh`, so the round trip has a source the library did not produce.
 Between them the rigs carry a locator root, a Z-up source, a posed rest, a joint
-with position channels, a still joint, End Sites and a zero-length child of the root.
+whose position channels stretch it along its bone, a still joint, End Sites and a
+zero-length child of the root.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ class Joint:
     offset: Vec
     end: Vec | None = None
     position: bool = False
+    stretch: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -83,7 +85,7 @@ def _biped() -> Rig:
         Joint("Spine", "Hips", (0, 12, 0)),
         Joint("Chest", "Spine", (0, 14, 0)),
         Joint("Neck", "Chest", (0, 16, 0)),
-        Joint("Head", "Neck", (0, 8, 0), end=(0, 12, 0), position=True),
+        Joint("Head", "Neck", (0, 8, 0), end=(0, 12, 0), position=True, stretch=0.5),
         Joint("Prop", "Chest", (-10, 5, 0), end=(-8, 0, 0)),
     ]
     for side, z in (("L", -1.0), ("R", 1.0)):
@@ -162,7 +164,7 @@ def _motion(rig: Rig, clip: Clip, order: list[Joint], seed: int) -> np.ndarray:
     for joint in order:
         cycles, phase, gain = rng.integers(1, 3, 3), rng.uniform(0.0, 1.0, 3), rng.uniform(0.3, 1.0, 3)
         euler = gain * clip.swing * np.sin(2 * np.pi * (cycles * t + phase)) + np.asarray(rig.rest.get(joint.name, (0, 0, 0)))
-        place = np.tile(np.asarray(joint.offset, dtype=float), (clip.frames, 1))
+        place = np.asarray(joint.offset, dtype=float) * (1.0 + joint.stretch * np.sin(2 * np.pi * cycles[0] * t))
         if joint.name in rig.still:
             euler = np.tile(np.asarray(rig.still[joint.name], dtype=float), (clip.frames, 1))
         elif joint.name == rig.mover:
