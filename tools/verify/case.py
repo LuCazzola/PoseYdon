@@ -60,6 +60,9 @@ def loss_record(case: Case) -> LossRecord:
     if "promote_root" in params:
         params["promote_root"] = {"chain": [str(n) for n in promote["names"][:-1]],
                                   "dead": [str(n) for n in promote["dead_names"]]}
+    if "enforce_rigid" in params:   # `4_roundtrip` is restored with the clip's own record, where it has one
+        own = record.clip_params.get(case.action, {}).get("enforce_rigid", {})
+        params["enforce_rigid"] = {"replayed": "dropped" in own}
     prune = record.params.get("prune_unskinned")
     if prune is not None:
         params["prune_unskinned"] = {"removed": [str(n) for n in prune["removed"]],

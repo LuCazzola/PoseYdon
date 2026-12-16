@@ -23,8 +23,9 @@ One test per clip, so `-k Camel` or `-k Camel/bite` narrows the probe:
 
 What is asserted is what the round trip promises (docs/parallax/pages/user-guide/round-trip.md):
 structure exact, root trajectory exact, every observable world rotation exact,
-bones rigid. What it loses by design is not asserted: per-joint translation
-(`EnforceRigid`, one rigid geometry per rig), the locator chain above a
+every kept joint where the source has it (the clip's own joint translation,
+which `EnforceRigid` drops and records per clip, included). What it loses by
+design is not asserted: the locator chain above a
 promoted root and its dead subtree (constant pose), and the root's own
 rotation where the reduction folded a joint into it (End Sites, the only
 joints it drops, carry none). Joints `prune_unskinned` removed come back from
@@ -416,9 +417,11 @@ def test_round_trip(clip: Path, tmp_path, request):
             off.append(f"`{names[j]}` {miss:.2e} from `{names[k]}`'s frame (bound {bound:.2e})")
     assert not off, f"export leg: removed joints off the source: {'; '.join(off)}"
 
-    # The documented loss, asserted rather than assumed: bones are rigid.
-    moving = np.ptp(back.translations[:, 1:], axis=0).max()
-    assert moving <= POS_TOL * extent, "export leg: a non-root joint translates"
+    # The clip's own joint translation comes back (`EnforceRigid`'s record), so every kept joint is where the source has it.
+    kept = [j for j in range(len(names)) if j not in locators and j not in pruned]
+    miss = np.linalg.norm(back_pos[:, kept] - src_pos[:, kept], axis=-1).max(axis=0) / extent
+    worst = int(miss.argmax())
+    assert miss[worst] <= POS_TOL, f"export leg: `{names[kept[worst]]}` off the source by {miss[worst]:.2e} of extent"
 
 
 def test_stage1_survives_a_broken_rig(request, tmp_path):
@@ -461,12 +464,14 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
     assert json.loads((tmp_path / "dropped.json").read_text())[f"{rig}-{gone}"] == "drop_action: the user's filter"
 
 
-def test_up_axis(request):
+def test_up_axis(request, tmp_path):
     """A rig authored Z-up and declared `up_axis: +Z` prepares to the same clip
     as its Y-up original, and inverts back to its own Z-up convention.
 
     The corpus is all Y-up, so this turns one real rig to Z-up to exercise
-    `UpAxis`.
+    `UpAxis`. The clip's kept joints are first made to translate, which the
+    prepared clip drops (`EnforceRigid`) and the inverted one must put back:
+    no synthetic clip stretches a joint.
     """
     dataset = request.config.getoption("--dataset")
     corpus, data = Path("data") / dataset, _config(dataset).data
@@ -486,8 +491,19 @@ def test_up_axis(request):
         rig_params = chain.fit_rig(turn(rest), resolve(man, rest.names), evidence=evidence)
         return chain.apply(turn(clip), resolve(man, clip.names), rig_params)
 
+    # Every joint the chain keeps below the root stretches, as a raw Rat tail or Goat spine does.
+    kept = prepare(manifest, rest, clip, lambda a: a)[0].names
+    t = np.linspace(0.0, 2 * np.pi, clip.n_frames)[:, None]
+    stretch = [0.2 * np.linalg.norm(clip.offsets[j]) * np.sin(t + j) if n in kept[1:] else 0 * t for j, n in enumerate(clip.names)]
+    clip = replace(clip, translations=clip.translations + np.stack(stretch, axis=1))
+
     to_z = quat_between(np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0]))
     want, want_params = prepare(manifest, rest, clip, lambda a: a)
+    dropped = [n for n in clip.names if n not in kept]
+    restored = chain.invert(want, want_params)
+    _assert_same_world(restored, clip, EXACT_TOL, f"{rig}: a clip's own joint translation restored", dropped)
+    BVH.from_animation(restored, leaf_rotations=True).write(tmp_path / "restored.bvh")
+    _assert_same_world(BVH.read(tmp_path / "restored.bvh").to_animation(), clip, POS_TOL, f"{rig}: restored BVH", dropped)
     got, got_params = prepare(replace(manifest, up_axis="+Z"), rest, clip, lambda a: rotate_rig(a, to_z))
     _assert_same_world(got, want, EXACT_TOL, f"{rig}: Z-up prepared")
     _assert_same_world(

@@ -745,9 +745,11 @@ class EnforceRigid(PrepareStage):
     on raw Truebones -- which is why the stage is explicit rather than something
     the parser does silently.
 
-    ``invert`` is the identity on the animation, because a rigid animation
-    already carries its offsets in every translation slot. What has to be put
-    back is the FILE's channel declaration, and that is the writer's job:
+    What a clip drops is recorded per clip (`record`, ``dropped``: each joint's
+    translation minus its offset), and ``invert`` adds it back to that clip, so
+    a supplied clip restores with its own joint translation. Generated motion,
+    or a clip of another length, has no such record and stays rigid. The FILE's
+    channel declaration is the writer's job:
     ``BVH.from_animation(anim, channels=params["source_channels"])``.
 
     ``fit`` infers a channel layout from the observed motion, but that
@@ -769,8 +771,21 @@ class EnforceRigid(PrepareStage):
     #: After `promote_root`, so the translation channel kept is the PROMOTED root's, not the locator's.
     after: ClassVar[tuple[str, ...]] = ("up_axis", "promote_root")
     scope: ClassVar[str] = RIG
+    clip_keys: ClassVar[tuple[str, ...]] = ("dropped",)
+
+    def record(self, anim: Animation, params: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+        """``dropped`` (frames, joints, 3): the translation `apply` takes off each
+        non-root joint, beyond its offset (the root's row is zero), joints in
+        the order of the fitted ``names``."""
+        dropped = anim.translations - anim.offsets[np.newaxis]
+        dropped[:, 0] = 0.0
+        return {"dropped": dropped}
 
     def fit(self, anim: Animation, resolved: Any) -> dict[str, np.ndarray]:
+        # A prepared clip read back from its BVH lists joints depth-first, not in this order.
+        return {**self._channels(anim), "names": np.array(anim.names)}
+
+    def _channels(self, anim: Animation) -> dict[str, np.ndarray]:
         if self.source_channels is not None:
             stored = np.empty(len(self.source_channels), dtype=object)
             stored[:] = list(self.source_channels)
@@ -808,7 +823,14 @@ class EnforceRigid(PrepareStage):
         return anim.as_rigid_body(joint_translation=self.joint_translation)
 
     def invert(self, anim: Animation, params: dict[str, np.ndarray]) -> Animation:
-        return anim
+        dropped, names = params.get("dropped"), [str(n) for n in params.get("names", ())]
+        if dropped is None or len(dropped) != anim.n_frames or sorted(names) != sorted(anim.names):
+            return anim   # generated motion, or another clip's record
+        return Animation(
+            rotations=anim.rotations, translations=anim.translations + dropped[:, [names.index(n) for n in anim.names]],
+            offsets=anim.offsets,
+            parents=anim.parents, names=anim.names, fps=anim.fps,
+        )
 
 
 @dataclass(frozen=True)
