@@ -203,7 +203,8 @@ def prepare_rig(
             path.unlink()
 
     report.write(out_root / "rigs" / manifest.name / "report.json")
-    RigTransform(rig_params=rig_params, clip_params=clip_params, chain=chain.entries).save(
+    source_rest = {"names": np.array(rest.names), "parents": np.asarray(rest.parents), "offsets": rest.offsets}
+    RigTransform(rig_params=rig_params, clip_params=clip_params, chain=chain.entries, rest=source_rest).save(
         out_root / "rigs" / manifest.name / "preproc.npz"
     )
     warnings.extend(_sanity_check(manifest, clips_dir, rig_params.get("bone_relative"), chain, cropped))

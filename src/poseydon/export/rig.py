@@ -25,6 +25,7 @@ from poseydon.build.prepare import PrepareChain, RigTransform, merge_params, sim
 from poseydon.build.sources import REST_FBX, REST_GLB
 from poseydon.core.animation import Animation, RigidBodyAnimation
 from poseydon.core.rotations import QUAT_IDENTITY
+from poseydon.core.skeleton import SkeletonManifest, resolve
 from poseydon.features.reduce import build_reduction, invert_reduction, load_rules, load_still
 
 @dataclass
@@ -44,6 +45,8 @@ class RigRecord:
     clip_params: dict = field(default_factory=dict)
     #: The reduce rules `skeleton.npz` records, the dataset's when stage 2 ran.
     reduction_rules: tuple = ()
+    #: The source rig's rest skeleton (`RigTransform.rest`).
+    rest: dict = field(default_factory=dict)
 
     @classmethod
     def load(cls, corpus: str | Path, rig: str, layout: str = "rot6d_joint") -> RigRecord:
@@ -62,14 +65,15 @@ class RigRecord:
             rules = load_rules(data)
             reduction = build_reduction(rest, rules, layout=layout, still=load_still(data))
         prep = corpus / "rigs" / rig / "preproc.npz"
-        params, clip_params, chain = {}, {}, PrepareChain(())
+        params, clip_params, chain, source_rest = {}, {}, PrepareChain(()), {}
         if prep.is_file():
             transform = RigTransform.load(prep)
             params, clip_params, chain = transform.rig_params, transform.clip_params, transform.prepare_chain()
+            source_rest = transform.rest
         # Inversion reads the persisted parameters, so the chain needs neither
         # this rig's channel layout nor its promotion target -- only the stages
         # and their order, which preproc.npz records as built.
-        return cls(corpus, rig, chain, params, reduction, clip_params, reduction_rules=rules)
+        return cls(corpus, rig, chain, params, reduction, clip_params, reduction_rules=rules, rest=source_rest)
 
     @property
     def _model_names(self) -> tuple[str, ...]:
@@ -88,6 +92,27 @@ class RigRecord:
         if clip not in self.clip_params:
             raise KeyError(f"unknown clip `{clip}` for rig `{self.rig}`")
         return merge_params(self.params, self.clip_params[clip])
+
+    def prepare(self, anim: Animation) -> Animation:
+        """A clip of the source rig -> the prepared clip, every joint, canonical: `restore`'s way back in.
+
+        A clip added after the corpus was built is prepared with what the corpus recorded, not refitted: the
+        joints rig cleanup kept, the rig's scale and the rig's rest skeleton, whose offsets replace the clip's own
+        bind. So it lands on the corpus's skeleton however few clips come with it; only the clip-scoped stages
+        (facing, centring, grounding) fit on it. It must name every joint of the source rig, in any order.
+        """
+        if not self.rest:
+            raise ValueError(f"`{self.rig}`'s preproc.npz records no rest skeleton: prepare the corpus again")
+        names = [str(n) for n in self.rest["names"]]
+        missing = [n for n in names if n not in anim.names]
+        if missing:
+            raise ValueError(f"{self.rig}: the clip lacks {len(missing)} of the rig's joints ({', '.join(missing[:4])})")
+        order = [anim.names.index(n) for n in names]
+        anim = Animation(anim.rotations[:, order], anim.translations[:, order], self.rest["offsets"].copy(),
+                         self.rest["parents"].astype(np.int32), tuple(names), anim.fps)
+        manifest = SkeletonManifest.load(self.corpus / "rigs" / self.rig / "manifest.yaml")
+        prepared, _ = self.chain.apply(anim, resolve(manifest, anim.names), self.params_for())
+        return prepared
 
     def restore(self, anim: Animation, facing_from: str | None = None, rigid: bool = False) -> Animation:
         """The model view or a prepared clip -> the source rig, in source space.
