@@ -4,7 +4,7 @@
         model view --expand--> prepared clip                   (reduction leg)
         model view --features--> --fk--> model view            (features leg)
         prepared --invert each stage--> unprepared             (preparation leg)
-        model view --RigRecord.restore, BVH.from_animation--> file    (export leg)
+        model view --poseydon.api.export--> BVH file                (export leg)
 
 Each leg is checked on its own, so a failure names the step that broke: the
 reduction, one preparation stage by name, the features, or the written file.
@@ -46,6 +46,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from poseydon.api import export
 from poseydon.build.run import chain_for
 
 from poseydon.build.corpus import rest_action
@@ -326,8 +327,8 @@ def test_round_trip(clip: Path, tmp_path, request):
 
     # Export leg: back onto the user's rig, through a real file. It must hold
     # what the preparation leg unprepared in memory, then match the source.
-    restored = record.restore(model, facing_from=action)
-    BVH.from_animation(restored, channels=record.source_channels).write(tmp_path / "out.bvh")
+    model.save(tmp_path / "model.anim.npz")
+    export(tmp_path / "model.anim.npz", corpus, rig, tmp_path / "out.bvh", representation="source", facing_from=action)
     back = BVH.read(tmp_path / "out.bvh")
     _assert_same_world(
         back.to_animation(), unprepared, POS_TOL,
@@ -390,12 +391,13 @@ def test_round_trip(clip: Path, tmp_path, request):
     err = np.linalg.norm(back_pos[:, root] - src_pos[:, root], axis=-1).max() / extent
     assert err <= POS_TOL, f"export leg: root `{source.names[root]}` off by {err:.2e} of extent"
 
-    # A joint's world rotation is observable only through its children.
+    # In a BVH a leaf has no rotation channels, so its rotation is observable only through its children; an FBX or
+    # GLB source gives every node one.
     has_child = np.zeros(len(names), dtype=bool)
     has_child[source.parents[source.parents >= 0]] = True
     checked = [
         j for j in range(len(names))
-        if has_child[j] and j not in locators and j not in removed
+        if (has_child[j] or not is_bvh) and j not in locators and j not in removed
     ]
     angles = _angle_deg(src_rot[:, checked], back_rot[:, checked]).max(axis=0)
     worst = int(angles.argmax())

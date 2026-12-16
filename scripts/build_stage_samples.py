@@ -61,7 +61,8 @@ def build(data, rig: str, out: Path, action: str | None = None) -> str:
         placed, space = record.placement(anim, facing_from=action)
         FBX.from_animation(placed, record.asset, space, record.fixed).write(dest / f"{name}.fbx", embed_textures=True)
     BVH.from_animation(model).write(dest / "3_model.bvh")
-    BVH.from_animation(restored, channels=record.source_channels).write(dest / "4_roundtrip.bvh")
+    BVH.from_animation(restored, channels=record.source_channels,
+                       leaf_rotations=record.source_channels is None).write(dest / "4_roundtrip.bvh")
     FBX.from_animation(restored, record.asset, fixed=record.fixed).write(dest / "4_roundtrip.fbx", embed_textures=True)
     return action
 

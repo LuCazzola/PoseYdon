@@ -222,7 +222,8 @@ def export(
         if representation == "source":
             anim = record.restore(anim, facing_from=facing_from)
         channels = record.source_channels if representation == "source" else None
-        BVH.from_animation(anim, channels=channels).write(out)
+        # With no user BVH layout to honour, a leaf keeps its rotation (an FBX or GLB source gives it one).
+        BVH.from_animation(anim, channels=channels, leaf_rotations=channels is None).write(out)
     return Path(out)
 
 

@@ -91,7 +91,11 @@ The fold also gives every skeleton the same one-joint root (the 46 Biped rigs ca
   kept joint below it comes back with its recorded rotation, at its rigid offset).
 
 Everything else is asserted: the structure, the root trajectory, every observable world
-rotation, and rigid bones.
+rotation, and rigid bones. A leaf's rotation is observable when the source is an FBX or
+GLB, which gives every node one. A BVH writes a leaf with no channels, so `poseydon export`
+to BVH with no user BVH layout to follow writes each leaf as a joint with rotation channels
+and a zero-offset End Site below it (`leaf_rotations` in `src/poseydon/io/bvh.py`); our
+reader drops that End Site again.
 
 ## FBX through the Autodesk SDK, not Blender
 
