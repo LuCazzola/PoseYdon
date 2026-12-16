@@ -73,10 +73,16 @@ reference is again a file the library did not produce.
   `linear` schedule then cross-fades them through the sampler, in 4 steps. The output must have the
   clip's shape and be finite. Nothing is exported, and nothing judges the blend. A model with no
   `encode` (AnyTop) has no semantic latent to blend, and `Blend.run` must raise a `TypeError` on it.
+  A model with an `encode` then blends through `poseydon sample` with the operation in the config,
+  Biped's `walk` into Quad's `hop` sampled on Quad, and both samples must have 16 finite frames.
 - **The model's own output.** The model trains for the 5 steps of `configs/trainer/debug.yaml`,
   samples 16 frames in 4 sampler steps on each rig, and the sample is exported the same way. The
   file must have the source rig's names, hierarchy, channels and offsets, 16 finite frames, and no
-  translation on a joint other than the root. Nothing here judges whether the motion is good.
+  translation on a joint other than the root. Then `poseydon sample` in-betweens Biped's `walk`,
+  holding its first and last 4 of 16 frames, in all 100 sampler steps. The held frames' joint
+  positions, each taken relative to the root, must lie within `HELD` (4e-2) of the clip's extent
+  from the clip's own, rebuilt the same way. They measure 7.5e-3, and holding no frame measures 0.19. Nothing here judges
+  whether the motion is good.
 
 `modiffae` is listed in `CANNOT_GENERATE`: the test requires `poseydon sample` to raise a
 `KeyError` naming the `clean_motion` conditioner, then reports an expected failure. It fails once

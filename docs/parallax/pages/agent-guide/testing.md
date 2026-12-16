@@ -55,8 +55,12 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   exported with `poseydon export` as a generated clip would be, and must match the raw source after
   one rigid fit about the up axis. Then the model trains a few steps. A model with an `encode` blends
   two clips of each rig with `Blend`, and the output must have the clip's shape and be finite; on a
-  model with none, `Blend` must raise. Then the
-  model generates on each rig, and the exported file must have the source rig's structure.
+  model with none, `Blend` must raise. The same model then blends through `poseydon sample`, with
+  `operation: {type: blend, ...}` naming a clip of each rig and sampling on the second, and both samples
+  must be finite and as long as asked. Then the model generates on each rig, and the exported file
+  must have the source rig's structure. Last, `poseydon sample` in-betweens a clip named in
+  `operation: {type: inbetween, ...}` over all 100 steps (#136), and the held frames must be within
+  `HELD` of the clip's frames, root-relative, as a fraction of its extent.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
   once per command and through the whole quickstart (prepare, train, sample, export), once as
   commands, once as Python through `poseydon.api`, and once as commands on a model the user

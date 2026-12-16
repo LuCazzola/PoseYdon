@@ -39,6 +39,26 @@ MoDiffAE's semantic latent is `(T, B, 1, C)`, and a latent laid out otherwise pa
 own axis. `Blend`, like `Retarget`, raises a `TypeError` on a model with no `encode`
 (AnyTop): nothing there reads the mixed latent, so sampling would return unblended motion.
 
+## A config names clips, Python passes tensors
+
+`poseydon sample` builds `operation:` from the config (`src/poseydon/api.py`), and a config
+cannot hold a tensor. So `inbetween` and `blend` are registered as thin operations that name
+clips as `<rig>/<action>` and build the tensor-taking `Inbetween` and `Blend` at `run`
+(`src/poseydon/ops/inbetween.py`, `src/poseydon/ops/blend.py`):
+
+```yaml
+operation: {type: inbetween, clip: Biped/walk, head: 8, tail: 8}
+operation: {type: blend, reference: Biped/walk, target: Quad/hop, schedule: linear}
+```
+
+Before `run`, `sample` hands each clip over through `Operation.bind`, at full length and one row
+per sample; the operation keeps its first `n_frames` and raises a `ValueError` on a shorter clip.
+`inbetween` holds the clip's first `head` and last `tail` frames and samples on the clip's rig;
+a `skeleton:` naming another rig is a `ValueError`. `blend` encodes both clips with the sampling
+model, so they may be of any rig, and samples on `skeleton:`. Its schedule takes no arguments
+from a config, so `static` blends at its default `alpha` of 0.5. `retarget` writes three files
+per run and keeps its own command, `poseydon retarget`.
+
 ## Latent operation is a subclass, not a config switch
 
 A model that works on features inherits pass-through `prepare` and `restore` from
