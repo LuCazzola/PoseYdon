@@ -54,7 +54,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   Then real clips are normalized, denormalized, rebuilt and
   exported with `poseydon export` as a generated clip would be, and must match the raw source after
   one rigid fit about the up axis. Then the model trains a few steps. A model with an `encode` blends
-  two clips of each rig with `Blend`, and the output must have the clip's shape and be finite. Then the
+  two clips of each rig with `Blend`, and the output must have the clip's shape and be finite; on a
+  model with none, `Blend` must raise. Then the
   model generates on each rig, and the exported file must have the source rig's structure.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
   once per command and through the whole quickstart (prepare, train, sample, export), once as
