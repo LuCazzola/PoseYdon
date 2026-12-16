@@ -62,7 +62,8 @@ class Take:
 
 @dataclass(frozen=True)
 class Rig:
-    """The rig with one set of variations. ``expect`` is ``kept``, or how the skip must be recorded."""
+    """The rig with one set of variations. ``expect`` is ``kept``, or how the skip must be recorded;
+    ``takes`` overrides a take's ``expect`` on this rig."""
 
     name: str
     seen: str
@@ -72,6 +73,10 @@ class Rig:
     armature: tuple[float, float, float] | None = None
     mover: str = "Pelvis"
     eye: str = "Head"
+    takes: dict[str, int | str] | None = None
+
+    def outcome(self, take: Take) -> int | str:
+        return (self.takes or {}).get(take.action, take.expect)
 
 
 TAKES = (
@@ -88,7 +93,7 @@ REMOVED = {"Nub": "leaf", "Ctrl": "root", "Neck": "passthrough"}
 
 
 def _critter(name: str, seen: str, size: float, facing: dict | None, *, armature: tuple[float, float, float] | None = None,
-             limbs: bool = True, expect: str = "kept") -> Rig:
+             limbs: bool = True, expect: str = "kept", takes: dict[str, int | str] | None = None) -> Rig:
     def limb(side: str, z: float) -> list[Joint]:
         return [
             Joint(f"{side}Thigh", "Pelvis", (0, -5 * size, 9 * z * size)),
@@ -107,7 +112,7 @@ def _critter(name: str, seen: str, size: float, facing: dict | None, *, armature
         Joint("Nub", "Head", (0, 0, 0), bind=(10, 20, 30), skinned=False),
         *(limb("L", -1.0) + limb("R", 1.0) if limbs else ()),
     ]
-    return Rig(name, seen, expect, tuple(joints), facing, armature)
+    return Rig(name, seen, expect, tuple(joints), facing, armature, takes=takes)
 
 
 PAIR = {"pair": {"right": "RThigh", "left": "LThigh"}}
@@ -118,6 +123,9 @@ RIGS = (
              "a channel that drives no node, an extra yaw in the manifest", 0.7, {**PAIR, "extra_yaw_deg": 35.0},
              armature=(-UNIT, UNIT, 1.3 * UNIT)),
     _critter("Twig", "fewer joints than the recipe trains on", 1.0, None, limbs=False, expect="3 joints outside"),
+    # The walk's distance does not shrink with the rig, so Faint still crosses a fifth of Mite's size: not faint.
+    _critter("Mite", "a rig two centimetres tall that walks over a metre, far from the origin for its size", 0.02, PAIR,
+             takes={"Faint": 60}),
 )
 
 
