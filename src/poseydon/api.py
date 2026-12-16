@@ -157,7 +157,7 @@ def sample(
             written.append(Path(f"{stem}.positions.npy"))
             print(f"wrote {stem}.positions.npy  (`{method}` yields no rotations, so no BVH)")
         else:
-            # The animation exactly as generated: the BVH rounds to 6 decimals and has no channels for a leaf.
+            # The animation exactly as generated: the BVH has no channels for a leaf.
             anim.save(f"{stem}.anim.npz")
             BVH.from_animation(anim).write(f"{stem}.bvh")
             written.append(Path(f"{stem}.anim.npz"))

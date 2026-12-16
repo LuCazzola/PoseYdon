@@ -74,7 +74,7 @@ from poseydon.io.bvh import BVH
 from tools.verify import laws
 from tools.verify.case import loss_record
 
-# BVH stores six decimals, so a write/read cycle is exact only to that.
+# A BVH file stores Euler angles, so a write/read cycle is exact only to their float64 round off.
 POS_TOL = 1e-5  # fraction of the rig's extent
 EXACT_TOL = 1e-9  # same, for legs that never touch a file
 # FBX keys are float32, and their rounding adds up along a chain: Anaconda's
