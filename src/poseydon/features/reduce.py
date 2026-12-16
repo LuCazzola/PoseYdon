@@ -17,10 +17,11 @@ Two cases, and they are not interchangeable:
   and the two are not interchangeable:
 
   - `rot6d_joint` stores each joint's own rotation, so a leaf may go only if
-    it has none: an End Site (a leaf of the FULL rig, which a BVH gives no
-    channels). A real joint that becomes a leaf once its End Site is dropped
-    keeps its own rotation, and that rotation drives skin (Bear's
-    `NPC_*Arm2_ForearmTwist2`, Scorpion's `Bip01_Neck1`), so it is kept;
+    that rotation never changes: it is measured still (`still_joints`) and comes
+    back at its constant rotation. Being a leaf says nothing: a BVH End Site
+    has no rotation, but a mesh source's leaf node, or a real joint left a leaf
+    once its End Site is dropped, turns skin (Bear's `NPC_*Arm2_ForearmTwist2`,
+    Scorpion's `Bip01_Neck1`), so it is kept;
   - `rot6d_bone` stores each joint's rotation in its children's slots, so a
     leaf that is its parent's only child carries the parent's rotation and is
     kept. A real joint therefore never becomes a leaf, and never drops;
@@ -42,7 +43,7 @@ A third case is measured on the data rather than read off the geometry: a
 STILL subtree, a real joint whose rotation never changes over any frame of
 any prepared clip of its rig, with every joint below it (3ds Max `*Nub` tip
 bones, never-animated lips, eyes and muscles, Rat's `Trajectory` ground
-marker). It is dropped leaf by leaf, whatever its offset, and comes back at its
+marker, a zero-length leaf that never turns). It is dropped leaf by leaf, whatever its offset, and comes back at its
 constant rotation and its offset, so on the corpus it is exact; a generated
 clip cannot move it, which no clip does either. `still_joints` measures it at
 stage 2, under the manifest's `still_joint_degrees`, and `skeleton.npz`
@@ -134,7 +135,7 @@ class ReduceRule(ABC):
 
     @abstractmethod
     def removal(self, anim: RigidBodyAnimation, joint: int, layout: str,
-                end_sites: frozenset[str], still: Mapping[str, np.ndarray]) -> RemovalOp | None:
+                still: Mapping[str, np.ndarray]) -> RemovalOp | None:
         """The removal of ``joint`` this rule makes, or None."""
 
 
@@ -151,7 +152,7 @@ class DropStill(ReduceRule):
     degrees: float = 0.5
     name: ClassVar[str] = "drop_still"
 
-    def removal(self, anim, joint, layout, end_sites, still):
+    def removal(self, anim, joint, layout, still):
         parent = int(anim.parents[joint])
         name = anim.names[joint]
         if _children_of(anim.parents, joint) or name not in still:
@@ -164,27 +165,27 @@ class DropStill(ReduceRule):
 
 @dataclass(frozen=True)
 class DropEndSites(ReduceRule):
-    """A zero-offset leaf that carries no rotation of its own: under
-    `rot6d_joint` an End Site of the full rig; under `rot6d_bone` any such leaf
-    except a parent's only child, whose slot holds the parent's rotation."""
+    """A zero-offset leaf that loses no rotation: under `rot6d_joint` one that
+    never turns (`still_joints`), put back at its constant rotation; under
+    `rot6d_bone` any such leaf except a parent's only child, whose slot holds
+    the parent's rotation."""
 
     tolerance: float = 1e-8
     name: ClassVar[str] = "drop_end_sites"
 
-    def removal(self, anim, joint, layout, end_sites, still):
+    def removal(self, anim, joint, layout, still):
+        name = anim.names[joint]
         if _children_of(anim.parents, joint) or np.linalg.norm(anim.offsets[joint]) >= self.tolerance:
             return None
         parent = int(anim.parents[joint])
-        # `rot6d_bone` stores a joint's rotation in its children's slots,
-        # so a leaf that is its parent's only child holds the only copy of
-        # the parent's rotation (an ear's, a tail tip's): keep it.
         if layout == "rot6d_bone" and len(_children_of(anim.parents, parent)) == 1:
             return None
-        # `rot6d_joint` keeps a joint's own rotation in its own slot: only
-        # an End Site has none to lose.
-        if layout == "rot6d_joint" and anim.names[joint] not in end_sites:
+        # A leaf of the prepared rig need not be an End Site: a mesh source's
+        # leaf node turns its skin (Bear's `NPC_*Arm2_ForearmTwist2`).
+        if layout == "rot6d_joint" and name not in still:
             return None
-        return RemovalOp(anim.names[joint], anim.names[parent], joint, DROP, offset=tuple(anim.offsets[joint]))
+        rotation = tuple(still[name]) if name in still else tuple(QUAT_IDENTITY)
+        return RemovalOp(name, anim.names[parent], joint, DROP, offset=tuple(anim.offsets[joint]), rotation=rotation)
 
 
 @dataclass(frozen=True)
@@ -195,7 +196,7 @@ class FoldIntoRoot(ReduceRule):
     tolerance: float = 1e-8
     name: ClassVar[str] = "fold_into_root"
 
-    def removal(self, anim, joint, layout, end_sites, still):
+    def removal(self, anim, joint, layout, still):
         children = _children_of(anim.parents, joint)
         parent = int(anim.parents[joint])
         if not children or np.linalg.norm(anim.offsets[joint]) >= self.tolerance:
@@ -225,18 +226,15 @@ def _next_removal(
     anim: RigidBodyAnimation,
     rules: Sequence[ReduceRule],
     layout: str,
-    end_sites: frozenset[str],
     still: Mapping[str, np.ndarray],
 ) -> RemovalOp | None:
     """The first removable joint, or None when the rig is fully reduced.
 
-    ``end_sites`` are the leaves of the rig the reduction started from; see the
-    module docstring for why `rot6d_joint` drops only those. ``still`` maps the
-    still joints to their constant rotation (`still_joints`).
+    ``still`` maps the still joints to their constant rotation (`still_joints`).
     """
     for joint in range(1, anim.n_joints):
         for rule in rules:
-            op = rule.removal(anim, joint, layout, end_sites, still)
+            op = rule.removal(anim, joint, layout, still)
             if op is not None:
                 return op
     return None
@@ -293,18 +291,14 @@ def build_reduction(
     `rot6d_bone`, see `reduction_layout`): what a dropped leaf takes with it
     depends on where rotations are stored. ``still`` is `still_joints`' result,
     as `skeleton.npz` records it (`load_still`); without it no still joint is
-    dropped.
+    dropped, nor under `rot6d_joint` any leaf.
     """
     still = dict(still or {})
     ops: list[RemovalOp] = []
     current = anim
     # Removal tests the CURRENT hierarchy each iteration: a parent left a zero-offset leaf is droppable by case 1
     # though it began internal with siblings (Scorpion/Bip01_Neck1).
-    # The FULL rig's leaves: its End Sites, which carry no rotation of their own.
-    end_sites = frozenset(
-        name for j, name in enumerate(anim.names) if not _children_of(anim.parents, j)
-    )
-    while (op := _next_removal(current, rules, layout, end_sites, still)) is not None:
+    while (op := _next_removal(current, rules, layout, still)) is not None:
         ops.append(op)
         current = _remove(current, op)
 
@@ -401,15 +395,16 @@ def still_joints(
     anims: Sequence[RigidBodyAnimation],
     degrees: float | None,
     protected: Iterable[str] = (),
+    tolerance: float = 1e-8,
 ) -> dict[str, np.ndarray]:
     """The joints that never rotate, each with its constant rotation.
 
     A joint qualifies when its local rotation stays within ``degrees`` of the
     first clip's first frame over every frame of every clip in ``anims`` (one
-    rig's prepared clips), and every joint below it does too. Only subtrees
-    under a real joint count: an End Site always qualifies, and dropping every
-    End Site with an offset would remove each limb's tip, not a joint nobody
-    animates. The root never counts, nor does a subtree holding a
+    rig's prepared clips), and every joint below it does too. A lone leaf
+    counts only at zero length (closer than ``tolerance`` to its parent): one
+    with an offset is a limb's tip, which carries a position, not a joint
+    nobody animates. The root never counts, nor does a subtree holding a
     ``protected`` joint: the manifest's feet and facing pairs, which features
     read by name (a toe's `*Nub` tip is where foot contact is measured on
     many Truebones rigs). ``degrees=None`` returns nothing.
@@ -432,7 +427,8 @@ def still_joints(
     keep: set[int] = set()
     for joint in range(1, first.n_joints):
         below = subtree(joint)
-        if children[joint] and all(steady[j] and first.names[j] not in protected for j in below):
+        whole = children[joint] or np.linalg.norm(first.offsets[joint]) < tolerance
+        if whole and all(steady[j] and first.names[j] not in protected for j in below):
             keep.update(below)
     return {first.names[j]: reference[j] for j in sorted(keep)}
 

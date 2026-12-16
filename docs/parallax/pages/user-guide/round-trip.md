@@ -83,8 +83,10 @@ Joints leave at two different points, and the difference matters:
   record (generated motion), is restored at its bind pose. `configs/data/unimate.yaml` and
   `configs/data/objaverse.yaml` use it.
 - **Reduction** (`src/poseydon/features/reduce.py`, the `reduce:` list) is a lens applied
-  at feature time and never baked into the corpus. It drops End Sites, still subtrees
-  and a zero-length sole child of the root, and it puts each of them back on export.
+  at feature time and never baked into the corpus. It drops zero-length leaves, still subtrees
+  and a zero-length sole child of the root, and it puts each of them back on export. Under
+  `rot6d_joint` a zero-length leaf drops only if it never turns: a BVH End Site has no
+  rotation, but a mesh source's leaf node may turn skin.
 
 The reduction docstring explains the root fold. Folding into a parent loses that
 parent's world rotation, and the root is the one parent whose rotation drives no skin.
