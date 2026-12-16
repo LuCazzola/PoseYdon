@@ -41,6 +41,7 @@ to it:
 | a root that jumps between two frames | dropped by `jump` |
 | a rig left with 3 joints | absent from the index, recorded among the corpus's dropped clips as `3 joints outside [8, 150]` (the `joint_range` filter; the record does not name it) |
 | a root, a mid-chain joint and a zero-length leaf no vertex follows, each with a bind turn | removed by `prune_unskinned` as `root`, `passthrough` and `leaf` |
+| a clip in which that root turns and travels, carrying the trajectory, and that mid-chain joint holds a turn off its bind | kept whole, and the same three joints removed as the same kinds |
 
 The rigs also carry an armature scaled to centimetres, nodes stored out of hierarchy order, a skin on
 two meshes, a mirrored and unevenly scaled armature given as a matrix, a channel that drives no node,
