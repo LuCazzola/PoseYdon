@@ -152,7 +152,10 @@ positions within `untraced_tol` of rig extent, joint world rotations within `unt
 `C2b-traced`, source against expected, is the loss the laws explain; it is shown and never judged. Its note and `by_stage` field name the source of that loss: what each law adds on the one before it, in the order the laws apply (`enforce_rigid` last), then `node_scale` for the node scale the writer gives. `C2b-rest` holds the rest
 inputs the laws read (bone lengths, node scales) to the vendor file's bind, and runs even when a law is missing. A lossy stage
 with neither law nor lossless declaration makes `C2b-untraced` `NOT RUN`: the fix is a law, not a tolerance. The expected pose is
-computed from pipeline records (idea `s8ia`), so the evidence is `independent` only up to those inputs.
+computed from pipeline records (idea `s8ia`), so the evidence is `independent` only up to those inputs. `4_roundtrip` is restored
+with the clip's own record, so where the rig's `preproc.npz` holds `enforce_rigid`'s per-clip `dropped`, the `enforce_rigid` law
+keeps every joint rig cleanup did not remove at its own offset in the source from its nearest such ancestor, not at the rest offset.
+C3's placed files hold the prepared clip, whose bones are rigid, and keep the rest offset.
 
 **C3, canonical files.** The `2_prepared` and `3_model` files (written in canonical space) against the source with the same
 laws, the model stage adding the reduction's. ONE similarity is fitted for the whole clip from the expected skin vertices to the
@@ -239,8 +242,9 @@ false red, only BVHs in the asset's frames (the pipeline's) are meant. `B4-reade
 (`tools/verify/blender_read.py`, run by `scripts/verify_motion.sh file ...`) against our reader, joint positions after one similarity
 within `blender_tol`, the fitted scale held to 1; it agrees with the SDK-side reader on vendor BVHs to 1.1e-5 at worst (39 files, 8 rigs),
 unlike its FBX import (see C6). No loss law is applied to a BVH: `B2-joints` wants the file equal to its source, so the
-round trip's own `4_roundtrip.bvh` against the source clip is red by the traced losses alone (Goat `attack`: 0.52 of
-extent at the held `Null`, 0.04 to 0.08 on the limbs from `enforce_rigid`), and the round trip is judged through its FBX.
+round trip's own `4_roundtrip.bvh` against the source clip is red by the traced losses alone (Goat `attack`, measured before
+`enforce_rigid` recorded its per-clip translation: 0.52 of extent at the held `Null`, 0.04 to 0.08 on the limbs from
+`enforce_rigid`), and the round trip is judged through its FBX.
 `tests/test_verify.py` (`test_bvh_files_with_and_without_a_mesh`) runs the lines directly on a vendor
 Camel BVH (offset, channel order, NaN, truncation, empty) and `file` on a meshless one; B4 needs Blender, so it is `NOT RUN` there.
 

@@ -89,13 +89,14 @@ class RigRecord:
             raise KeyError(f"unknown clip `{clip}` for rig `{self.rig}`")
         return merge_params(self.params, self.clip_params[clip])
 
-    def restore(self, anim: Animation, facing_from: str | None = None) -> Animation:
+    def restore(self, anim: Animation, facing_from: str | None = None, rigid: bool = False) -> Animation:
         """The model view or a prepared clip -> the source rig, in source space.
 
         ``facing_from=<action>`` restores with that clip's own parameters: its
         recorded yaw and, on a clip of its length, the motion of the joints
-        `prune_unskinned` removed. Without it, the rig-level facing (the rest
-        pose's) and those joints at their bind.
+        `prune_unskinned` removed and the joint translation `enforce_rigid`
+        dropped (unless ``rigid``). Without it, the rig-level facing (the rest
+        pose's), those joints at their bind and rigid bones.
         """
         if tuple(anim.names) == self._model_names:
             current = self.expand(anim)
@@ -104,6 +105,8 @@ class RigRecord:
         else:
             raise ValueError(f"{self.rig}: animation is neither the model view nor the prepared rig")
         params = self.params_for(facing_from)
+        if rigid and "enforce_rigid" in params:
+            params["enforce_rigid"] = {k: v for k, v in params["enforce_rigid"].items() if k != "dropped"}
         running = list(reversed(self.chain.stages))
         if facing_from is None and "face_axis" not in params:
             raise KeyError(
@@ -131,11 +134,10 @@ class RigRecord:
     def source_channels(self) -> tuple[tuple[str, ...], ...] | None:
         """The source BVH's CHANNELS layout, for writing a restored clip.
 
-        `EnforceRigid.invert` is the identity on the animation precisely
-        because the declaration is the writer's job: a joint the source gave
-        position channels gets them back, carrying its rest offset, so the file
-        is structurally the rig the user supplied and the bones still do not
-        stretch.
+        The declaration is the writer's job, not `EnforceRigid.invert`'s: a joint
+        the source gave position channels gets them back, carrying the clip's own
+        translation where the clip recorded one and the rest offset otherwise, so
+        the file is structurally the rig the user supplied.
 
         ``None`` (the writers' default layout) where the source has no layout
         (`fbx_cache`): `EnforceRigid` then infers one, flagged `inferred`, on the
@@ -194,7 +196,7 @@ class RigRecord:
         from the stages.
         """
         prepared = self.expand(anim) if tuple(anim.names) == self._model_names else anim
-        restored = self.restore(prepared, facing_from=facing_from)
+        restored = self.restore(prepared, facing_from=facing_from, rigid=True)
         names = [n for n in prepared.names if n in restored.names]
         source = restored.global_positions()[:, [restored.names.index(n) for n in names]]
         target = prepared.global_positions()[:, [prepared.names.index(n) for n in names]]

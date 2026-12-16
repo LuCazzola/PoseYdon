@@ -82,11 +82,23 @@ def promote_root(pose: SourcePose, params: dict) -> SourcePose:
 def enforce_rigid(pose: SourcePose, params: dict) -> SourcePose:
     """Constant bone lengths, only the root moves: a joint keeps its rotation and sits at
     ``p_parent + R_parent o`` with ``o`` the rest offset in the parent's rest frame; a joint with no driven
-    parent keeps its position. Runs after the laws that turn joints, on the rotations they left."""
+    parent keeps its position. Runs after the laws that turn joints, on the rotations they left.
+
+    ``replayed`` (a clip restored with its own record) gives every joint not ``removed`` (by rig cleanup)
+    its own offset instead, frame by frame: from its nearest ancestor not removed, ``a``, as ``source`` (the
+    clip before any law) has it in ``a``'s frame. ``params``: ``replayed``, ``source``, ``removed``."""
     world = pose.world.copy()
+    source = params["source"] if params.get("replayed") else None
+    removed = set(params.get("removed", ()))
     for j, name in enumerate(pose.names):
         p = int(pose.parents[j])
-        if name not in pose.held and p >= 0 and pose.names[p] not in pose.held:
+        if source is not None and name not in removed:
+            while p >= 0 and pose.names[p] in removed:
+                p = int(pose.parents[p])
+            if name not in pose.held and p >= 0 and pose.names[p] not in pose.held:
+                own = np.linalg.solve(_rot(source[:, p]), (source[:, j, :3, 3] - source[:, p, :3, 3])[..., None])[..., 0]
+                world[:, j, :3, 3] = world[:, p, :3, 3] + np.einsum("fab,fb->fa", _rot(world[:, p]), own)
+        elif name not in pose.held and p >= 0 and pose.names[p] not in pose.held:
             offset = _rot(pose.rest[p]).T @ (pose.rest[j, :3, 3] - pose.rest[p, :3, 3])
             world[:, j, :3, 3] = world[:, p, :3, 3] + _rot(world[:, p]) @ offset
     return replace(pose, world=world)
@@ -178,10 +190,14 @@ def expected_steps(pose: SourcePose, stages: Sequence[str], params: dict) -> lis
             return MissingLaw(stage)
     if "bone_relative" in stages and {"drop_still", "fold_into_root"} & set(stages):
         return MissingLaw("bone_relative with drop_still or fold_into_root (their constants are bone-relative)")
-    steps = []
+    steps, source = [], pose.world
+    removed = params.get("prune_unskinned", {}).get("removed", ())
     for stage in [s for s in stages if s != "enforce_rigid"] + [s for s in stages if s == "enforce_rigid"]:
         if stage in LAWS:
-            pose = LAWS[stage](pose, params.get(stage, {}))
+            given = params.get(stage, {})
+            if stage == "enforce_rigid":
+                given = {**given, "source": source, "removed": removed}
+            pose = LAWS[stage](pose, given)
             steps.append((stage, pose))
     world, scale = pose.world.copy(), _scale(pose.placed)
     for j, name in enumerate(pose.names):

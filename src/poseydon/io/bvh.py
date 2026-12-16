@@ -311,7 +311,8 @@ class BVH:
         user supplied.
 
         ``leaf_rotations`` keeps the rotation of a leaf joint: it is written as a
-        JOINT with rotation channels (where ``channels`` gives it none) and a
+        JOINT with rotation channels (where ``channels`` gives it none; position
+        channels too where it translates) and a
         zero-offset End Site marked `SYNTHETIC_END`, which `read` drops again.
         """
         if leaf_rotations:
@@ -320,8 +321,10 @@ class BVH:
             if channels is None:
                 channels = cls.from_animation(animation).channels
             channels = [tuple(spec) for spec in channels]
+            moves = ~np.all(np.isclose(animation.translations, animation.offsets[np.newaxis], atol=1e-9), axis=(0, 2))
             for j in leaves:
-                channels[j] = channels[j] or _DEFAULT_ROTATION_CHANNELS
+                channels[j] = channels[j] or ((*_POSITION_CHANNELS, *_DEFAULT_ROTATION_CHANNELS) if moves[j]
+                                              else _DEFAULT_ROTATION_CHANNELS)
             extra = len(leaves)
             animation = Animation(
                 rotations=np.concatenate([animation.rotations, np.broadcast_to(QUAT_IDENTITY, (animation.n_frames, extra, 4))], axis=1),

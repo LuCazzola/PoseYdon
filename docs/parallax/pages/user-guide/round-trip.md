@@ -27,7 +27,11 @@ is turned so its own frame 0 faces +Z.
 
 A rig-scoped stage can also record something per clip (`clip_keys`, written by its
 `record`): what its `apply` takes out of that clip and only that clip can give back.
-`prune_unskinned` is the one stage that does, with the rotation of each joint it removes.
+`prune_unskinned` does, with the rotation of each joint it removes, and so does
+`enforce_rigid`, with each joint's translation beyond its offset (`dropped`). The prepared
+clip, and so the model, sees rigid bones at the rest pose's offsets; restoring a clip with
+its own record (`facing_from=<action>`) gives back its joint translation, while a clip with
+no record (generated motion), or of another length than the record, stays rigid.
 
 ## Two stages on disk, each file with one writer
 
@@ -84,18 +88,21 @@ The fold also gives every skeleton the same one-joint root (the 46 Biped rigs ca
 
 `tests/test_roundtrip.py` lists what it deliberately does not assert:
 
-- per-joint translation, because `enforce_rigid` keeps one rigid geometry per rig;
 - the locator chain above a promoted root;
 - the root's own rotation where a joint was folded into it;
 - the motion of the joints `prune_unskinned` removed above a kept joint (one with no
   kept joint below it comes back with its recorded rotation, at its rigid offset).
 
 Everything else is asserted: the structure, the root trajectory, every observable world
-rotation, and rigid bones. A leaf's rotation is observable when the source is an FBX or
+rotation, and every other joint's position, its own translation included. A leaf's rotation is observable when the source is an FBX or
 GLB, which gives every node one. A BVH writes a leaf with no channels, so `poseydon export`
 to BVH with no user BVH layout to follow writes each leaf as a joint with rotation channels
+(and position channels where it translates)
 and a zero-offset End Site below it (`leaf_rotations` in `src/poseydon/io/bvh.py`); our
 reader drops that End Site again.
+
+`test_up_axis` makes one clip's kept joints translate before preparing it, since no synthetic
+clip does, and checks that the inverted clip, and the BVH written from it, put them back.
 
 ## FBX through the Autodesk SDK, not Blender
 
