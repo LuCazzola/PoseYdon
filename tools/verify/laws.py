@@ -20,7 +20,8 @@ class SourcePose:
     """Joints in the user's rig: ``world`` is ``(F, J, 4, 4)``, ``rest`` ``(J, 4, 4)`` the dataset's rest pose
     (bone offsets, bind rotations). ``asset`` is the pose of the FBX the file is written onto (its node scale,
     and the transform of the ``held`` joints); it defaults to ``rest``, which it equals where the dataset's
-    rest pose is that asset."""
+    rest pose is that asset. ``local_scale``: the file keeps each node's local scale, as a GLB does, not the
+    asset's world scale, as an FBX does; a joint's frame is then its whole linear part, shear included."""
 
     names: tuple[str, ...]
     parents: np.ndarray
@@ -28,6 +29,7 @@ class SourcePose:
     rest: np.ndarray
     held: tuple[str, ...] = ()
     asset: np.ndarray | None = None
+    local_scale: bool = False
 
     @property
     def placed(self) -> np.ndarray:
@@ -54,18 +56,34 @@ def _rot(m: np.ndarray) -> np.ndarray:
     return m[..., :3, :3] / _scale(m)[..., None, :]
 
 
-def _unrot(m: np.ndarray) -> np.ndarray:
-    """The inverse of `_rot`: not its transpose, as under an unevenly scaled parent the frame is sheared."""
-    return np.linalg.inv(_rot(m))
+def _frame(pose: SourcePose, m: np.ndarray) -> np.ndarray:
+    return m[..., :3, :3] if pose.local_scale else _rot(m)
 
 
-def _turn(pose: SourcePose, j: int, rotation: np.ndarray) -> None:
-    pose.world[:, j, :3, :3] = rotation * _scale(pose.world[:, j])[:, None, :]
+def _unframe(pose: SourcePose, m: np.ndarray) -> np.ndarray:
+    """The inverse of `_frame`: not its transpose, as under an unevenly scaled parent the frame is sheared."""
+    return np.linalg.inv(_frame(pose, m))
+
+
+def _bone(pose: SourcePose, m: np.ndarray) -> np.ndarray:
+    """The rotation a rigid bone turns with: under ``local_scale`` the polar rotation of the frame, a mirrored
+    one made proper by negating its x axis first, so that no shear or stretch above changes a bone's length."""
+    if not pose.local_scale:
+        return _rot(m)
+    flip = np.ones((*m.shape[:-2], 3))
+    flip[..., 0] = np.where(np.linalg.det(m[..., :3, :3]) < 0, -1.0, 1.0)
+    u, _, vt = np.linalg.svd(m[..., :3, :3] * flip[..., None, :])
+    u[..., :, -1] *= np.sign(np.linalg.det(u @ vt))[..., None]
+    return u @ vt
+
+
+def _turn(pose: SourcePose, j: int, frame: np.ndarray) -> None:
+    pose.world[:, j, :3, :3] = frame if pose.local_scale else frame * _scale(pose.world[:, j])[:, None, :]
 
 
 def _rest_bind(pose: SourcePose, j: int, p: int) -> np.ndarray:
-    """``j``'s rest rotation relative to its parent's."""
-    return _unrot(pose.rest[p]) @ _rot(pose.rest[j]) if p >= 0 else _rot(pose.rest[j])
+    """``j``'s rest frame relative to its parent's."""
+    return _unframe(pose, pose.rest[p]) @ _frame(pose, pose.rest[j]) if p >= 0 else _frame(pose, pose.rest[j])
 
 
 def _hold(pose: SourcePose, names: Sequence[str]) -> SourcePose:
@@ -101,11 +119,11 @@ def enforce_rigid(pose: SourcePose, params: dict) -> SourcePose:
             while p >= 0 and pose.names[p] in removed:
                 p = int(pose.parents[p])
             if name not in pose.held and p >= 0 and pose.names[p] not in pose.held:
-                own = np.linalg.solve(_rot(source[:, p]), (source[:, j, :3, 3] - source[:, p, :3, 3])[..., None])[..., 0]
-                world[:, j, :3, 3] = world[:, p, :3, 3] + np.einsum("fab,fb->fa", _rot(world[:, p]), own)
+                own = np.linalg.solve(_bone(pose, source[:, p]), (source[:, j, :3, 3] - source[:, p, :3, 3])[..., None])[..., 0]
+                world[:, j, :3, 3] = world[:, p, :3, 3] + np.einsum("fab,fb->fa", _bone(pose, world[:, p]), own)
         elif name not in pose.held and p >= 0 and pose.names[p] not in pose.held:
-            offset = _unrot(pose.rest[p]) @ (pose.rest[j, :3, 3] - pose.rest[p, :3, 3])
-            world[:, j, :3, 3] = world[:, p, :3, 3] + _rot(world[:, p]) @ offset
+            offset = np.linalg.solve(_bone(pose, pose.rest[p]), pose.rest[j, :3, 3] - pose.rest[p, :3, 3])
+            world[:, j, :3, 3] = world[:, p, :3, 3] + _bone(pose, world[:, p]) @ offset
     return replace(pose, world=world)
 
 
@@ -129,18 +147,18 @@ def prune_unskinned(pose: SourcePose, params: dict) -> SourcePose:
         while a >= 0:
             kept_below[a], a = True, int(pose.parents[a])
     kept = [j for j, name in enumerate(pose.names) if name not in kind and above[j] and int(pose.parents[j]) >= 0]
-    riding = {j: _rot(pose.rest[j]) for j, name in enumerate(pose.names) if kind.get(name) == "root"}
+    riding = {j: _frame(pose, pose.rest[j]) for j, name in enumerate(pose.names) if kind.get(name) == "root"}
     for j, name in enumerate(pose.names):
         if kind.get(name, "root") != "root":
             p = int(pose.parents[j])
             local = _rest_bind(pose, j, p)
             if p >= 0 and not kept_below[j]:
-                local = _unrot(pose.world[:, p]) @ _rot(pose.world[:, j])
+                local = _unframe(pose, pose.world[:, p]) @ _frame(pose, pose.world[:, j])
             if above[j] and len(kept) == 1:
                 out.world[:, j, :3, 3] = pose.world[:, kept[0], :3, 3] + pose.rest[j, :3, 3] - pose.rest[kept[0], :3, 3]
             if above[j] and p >= 0:
                 riding[j] = riding[p] @ local
-            _turn(out, j, riding[j] if j in riding else (_rot(out.world[:, p]) if p >= 0 else np.eye(3)) @ local)
+            _turn(out, j, riding[j] if j in riding else (_frame(pose, out.world[:, p]) if p >= 0 else np.eye(3)) @ local)
     return out
 
 
@@ -155,8 +173,8 @@ def drop_still(pose: SourcePose, params: dict) -> SourcePose:
     for j, name in enumerate(pose.names):
         if name in q:
             p = int(pose.parents[j])
-            above = _rot(out.world[:, p]) @ _unrot(pose.rest[p]) if p >= 0 else np.eye(3)
-            _turn(out, j, above @ q[name] @ _rot(pose.rest[j]))
+            above = _frame(pose, out.world[:, p]) @ _unframe(pose, pose.rest[p]) if p >= 0 else np.eye(3)
+            _turn(out, j, above @ q[name] @ _frame(pose, pose.rest[j]))
     return out
 
 
@@ -173,8 +191,8 @@ def fold_into_root(pose: SourcePose, params: dict) -> SourcePose:
     out = replace(pose, world=pose.world.copy())
     for name, parent in zip(params["names"], params["parents"]):
         c, r = pose.names.index(name), pose.names.index(parent)
-        turned = _rot(pose.world[:, c])
-        _turn(out, r, turned @ _unrot(pose.rest[c]) @ _rot(pose.rest[r]) if params.get("relative") else turned)
+        turned = _frame(pose, pose.world[:, c])
+        _turn(out, r, turned @ _unframe(pose, pose.rest[c]) @ _frame(pose, pose.rest[r]) if params.get("relative") else turned)
     return out
 
 
@@ -189,7 +207,8 @@ def expected_steps(pose: SourcePose, stages: Sequence[str], params: dict) -> lis
     """``pose`` after each law of ``stages`` in turn, as ``(stage, pose so far)``, or the first stage with
     neither a law nor a lossless declaration. ``enforce_rigid`` goes last of the laws (it rebuilds positions
     from the final rotations); the last step, ``node_scale``, gives every joint not held the asset's node
-    scale, as the writer does."""
+    scale, as the writer does: its world scale, or under ``local_scale`` its local scale, each joint keeping
+    its position and the direction of its frame relative to its parent's."""
     for stage in stages:
         if stage not in LAWS and stage not in LOSSLESS:
             return MissingLaw(stage)
@@ -204,11 +223,27 @@ def expected_steps(pose: SourcePose, stages: Sequence[str], params: dict) -> lis
                 given = {**given, "source": source, "removed": removed}
             pose = LAWS[stage](pose, given)
             steps.append((stage, pose))
-    world, scale = pose.world.copy(), _scale(pose.placed)
-    for j, name in enumerate(pose.names):
-        if name not in pose.held:
-            world[:, j, :3, :3] = _rot(world[:, j]) * scale[j]
+    world, at = pose.world.copy(), pose.placed
+    depth = [len(_chain(pose.parents, j)) for j in range(len(pose.names))]
+    for j in sorted(range(len(pose.names)), key=depth.__getitem__):   # a local scale sits on its parent's
+        p = int(pose.parents[j])
+        if pose.names[j] in pose.held:
+            continue
+        if not pose.local_scale:
+            world[:, j, :3, :3] = _rot(world[:, j]) * _scale(at[j])
+            continue
+        own, above = (at[j], np.eye(3)) if p < 0 else (np.linalg.inv(at[p]) @ at[j], world[:, p, :3, :3])
+        local = pose.world[:, j, :3, :3] if p < 0 else np.linalg.solve(pose.world[:, p, :3, :3], pose.world[:, j, :3, :3])
+        world[:, j, :3, :3] = above @ (local / _scale(local)[..., None, :] * _scale(own))
     return [*steps, ("node_scale", replace(pose, world=world))]
+
+
+def _chain(parents: np.ndarray, j: int) -> list[int]:
+    """``j``'s ancestors."""
+    out, p = [], int(parents[j])
+    while p >= 0:
+        out, p = [*out, p], int(parents[p])
+    return out
 
 
 def expected_pose(pose: SourcePose, stages: Sequence[str], params: dict) -> SourcePose | MissingLaw:
