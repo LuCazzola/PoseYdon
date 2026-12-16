@@ -37,7 +37,8 @@ or `--collect-only` included, so two runs at once in one checkout disturb each o
 
 `synthetic_glb` is one rig and one walk plus variations. Each variation gives the rig (`RIGS`) or the
 clip (`TAKES`) one property real assets have, and declares what the pipeline must make of it: kept,
-cut, dropped by a named filter, or the rig skipped. `tests/test_cases.py` checks every declaration,
+cut, dropped by a named filter, or the rig skipped. A rig whose property changes a take's outcome
+declares that take's outcome for itself (`Rig.takes`). `tests/test_cases.py` checks every declaration,
 and that the index holds no other clip of those rigs.
 A property seen on real data that the pipeline must survive, filter or catch is added there as one
 more variation, with its expected outcome.

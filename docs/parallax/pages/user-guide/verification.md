@@ -37,15 +37,16 @@ to it:
 | a clip still before and after it moves | the moving frames, within 2 (the only row with a tolerance) |
 | one take split over two animations | one clip of the take's length |
 | a clip in which nothing moves | dropped by `trim_static` |
-| a clip that barely moves | dropped by `low_activity` |
+| a clip that barely moves | dropped by `low_activity`, except on the rig two centimetres tall: its walk keeps its length, so it is large for that rig and the clip is kept whole |
 | a root that jumps between two frames | dropped by `jump` |
 | a rig left with 3 joints | absent from the index, recorded among the corpus's dropped clips as `3 joints outside [8, 150]` (the `joint_range` filter; the record does not name it) |
 | a root, a mid-chain joint and a zero-length leaf no vertex follows, each with a bind turn | removed by `prune_unskinned` as `root`, `passthrough` and `leaf` |
 
 The rigs also carry an armature scaled to centimetres, nodes stored out of hierarchy order, a skin on
 two meshes, a mirrored and unevenly scaled armature given as a matrix, a channel that drives no node,
-a manifest with no facing pair and one with an extra yaw; these have no row because the round-trip
-test is what judges them.
+a manifest with no facing pair and one with an extra yaw, and a rig two centimetres tall whose walk
+goes over a metre, as Objaverse's smallest assets do; these have no row because the round-trip test is
+what judges them.
 
 Neither corpus reads an FBX file, grounds a rig on its mesh or builds a Truebones rest asset, so
 those paths are judged only where the real corpora are.

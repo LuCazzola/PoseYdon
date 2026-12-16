@@ -25,16 +25,17 @@ def test_each_variation_ends_as_declared(request):
             assert not kept, f"{rig.name} ({rig.seen}) is in the index"
             assert dropped.get(rig.name, "").startswith(rig.expect), f"{rig.name} ({rig.seen}): recorded as `{dropped.get(rig.name)}`"
             continue
-        assert kept == {take.action for take in corpus.TAKES if isinstance(take.expect, int)}, f"{rig.name}: the index holds {sorted(kept)}"
+        assert kept == {take.action for take in corpus.TAKES if isinstance(rig.outcome(take), int)}, f"{rig.name}: the index holds {sorted(kept)}"
         removed = RigRecord.load(corpus.ROOT, rig.name).params["prune_unskinned"]
         got = dict(zip(map(str, removed["removed"]), map(str, removed["kind"]), strict=True))
         assert got == corpus.REMOVED, f"{rig.name}: joints no vertex follows were removed as {got}"
         for take in corpus.TAKES:
             what, reason = f"{rig.name}/{take.action} ({take.seen})", dropped.get(f"{rig.name}-{take.action}", "")
-            if isinstance(take.expect, str):
-                assert (rig.name, take.action) not in index, f"{what}: kept, `{take.expect}` should drop it"
-                assert reason.startswith(take.expect), f"{what}: dropped by `{reason}`, not by `{take.expect}`"
+            expect = rig.outcome(take)
+            if isinstance(expect, str):
+                assert (rig.name, take.action) not in index, f"{what}: kept, `{expect}` should drop it"
+                assert reason.startswith(expect), f"{what}: dropped by `{reason}`, not by `{expect}`"
             else:
                 assert not reason, f"{what}: dropped by `{reason}`"
                 frames = index[rig.name, take.action]
-                assert abs(frames - take.expect) <= take.slack, f"{what}: {frames} frames in the index, expected {take.expect}"
+                assert abs(frames - expect) <= take.slack, f"{what}: {frames} frames in the index, expected {expect}"
