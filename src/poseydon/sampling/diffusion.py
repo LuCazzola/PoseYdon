@@ -91,8 +91,10 @@ class DDIM(Sampler):
             raise ValueError(
                 f"cannot take {steps} DDIM steps from a {process.num_steps}-step process"
             )
+        # Counted down from the last step: counted up from 0, a strided ladder starts above
+        # unit noise at a step that still holds signal, and biases every sample.
         stride = process.num_steps / steps
-        return sorted({int(i * stride) for i in range(steps)})
+        return sorted({round(process.num_steps - 1 - i * stride) for i in range(steps)})
 
     def _alpha_bar(self, process: GaussianDiffusion, step: int, device) -> torch.Tensor:
         if step < 0:
