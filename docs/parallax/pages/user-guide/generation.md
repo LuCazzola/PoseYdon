@@ -24,7 +24,10 @@ loop (`src/poseydon/ops/base.py`). Blending, for example, is the `latent_mix` co
 rather than a method on the model. Its per-frame weights come from a schedule named in
 the `SCHEDULES` registry (`static`, `linear`, `ease`), so a user's own schedule joins by
 registering (`src/poseydon/sampling/controls/latent_mix.py`); an unknown name is a
-`KeyError` that lists the registered ones.
+`KeyError` that lists the registered ones. The schedule runs along the latent's frame
+axis, `frame_dim`, which `Blend` and `LatentMix` share. It defaults to 0 because
+MoDiffAE's semantic latent is `(T, B, 1, C)`, and a latent laid out otherwise passes its
+own axis.
 
 ## Latent operation is a subclass, not a config switch
 

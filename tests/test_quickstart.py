@@ -17,18 +17,24 @@ from pathlib import Path
 import numpy as np
 import pytest
 import synthetic
+import torch
 
+from poseydon.api import _load_weights
 from poseydon.build.corpus import cache_dir
 from poseydon.build.index import CorpusIndex
 from poseydon.build.prepare import similarity
 from poseydon.cli import main
 from poseydon.config import SampleConfig, load
+from poseydon.core.batch import Masks
+from poseydon.data.collate import collate
 from poseydon.export.rig import RigRecord
 from poseydon.features import reconstruct
 from poseydon.io.bvh import BVH
 from poseydon.models import MODELS
+from poseydon.ops import Blend
 from poseydon.ops.retarget_run import _whole_clip, find_clip, find_clip_of_rig
-from poseydon.training.build import build_dataset
+from poseydon.sampling.base import SAMPLERS
+from poseydon.training.build import build_dataset, build_model, build_process
 
 # A conditioner's own argument, matched by the model's, so one left at its default breaks the run.
 RUN = ["--data", synthetic.NAME, "--conditioners", "[{type: topology, max_path: 3}, tpose, norm_stats]"]
@@ -46,6 +52,25 @@ def _export(anim_file: Path, rig: str, out: Path) -> BVH:
     assert main(["export", str(anim_file), "--corpus", str(synthetic.ROOT), "--rig", rig,
                  "--out", str(out), "--representation", "source"]) == 0
     return BVH.read(out)
+
+
+def _blend(model: str, checkpoint: Path) -> None:
+    """Two clips of each rig cross-faded through the trained model's semantic latent, as `Blend` takes them."""
+    config = load(SampleConfig, "sample", [*RUN, "--model", model, *MAX_PATH, "--sampler.steps", "4"])
+    dataset, process, sampler = build_dataset(config), build_process(config), SAMPLERS.build(config.sampler)
+    for rig in synthetic.RIGS:
+        a, b = (collate([_whole_clip(dataset, find_clip(dataset, rig.name, c.action))]) for c in synthetic.CLIPS[1:3])
+        frames = min(a.n_frames, b.n_frames)
+        net = build_model(config, feature_dim=a.spec.dim).eval()
+        _load_weights(net, torch.load(checkpoint, map_location="cpu", weights_only=True))
+        masks = Masks(frames=torch.ones(1, frames, dtype=torch.bool), joints=a.masks.joints)
+        with torch.no_grad():
+            (z_a, _), (z_b, _) = (net.encode(x.x[..., :frames], x.cond, masks) for x in (a, b))
+            out = Blend(z_a, z_b, schedule="linear").run(
+                net, process, sampler, (1, a.n_joints, a.spec.dim, frames), a.cond, masks=masks)
+        what = f"{model} on {rig.name}, {synthetic.CLIPS[1].action} blended into {synthetic.CLIPS[2].action}"
+        assert out.shape == (1, a.n_joints, a.spec.dim, frames), f"{what}: came out {tuple(out.shape)}"
+        assert torch.isfinite(out).all(), f"{what}: not finite"
 
 
 @pytest.mark.parametrize("model", sorted(MODELS.names()))
@@ -89,6 +114,8 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch):
     assert main(["train", *RUN, "--model", model, *MAX_PATH, "--trainer", "debug", "--validation", "null",
                  "--out", str(tmp_path / "runs"), "--quiet"]) == 0
     checkpoint = next((tmp_path / "runs").glob("*/checkpoints/last.ckpt"))
+    if hasattr(MODELS.get(model), "encode"):
+        _blend(model, checkpoint)
     for rig in synthetic.RIGS:
         sample = ["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--skeleton", rig.name,
                   "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(tmp_path / "samples")]
