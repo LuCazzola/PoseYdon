@@ -62,6 +62,10 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   commands, once as Python through `poseydon.api`, and once as commands on a model the user
   registers from a module in that folder (`--custom_imports`).
 
+`tests/test_sampling.py` needs no corpus: every registered process and sampler runs against the exact
+denoiser of Gaussian data ([Generation](../user-guide/generation.md)), so a broken schedule, `to_z0` or
+sampler step shows up without training a model.
+
 A known gap is reported as an expected failure, and the test requires the gap's own error first, so
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
 `generate` (`CANNOT_GENERATE`).

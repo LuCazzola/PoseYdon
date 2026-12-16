@@ -19,6 +19,15 @@ The last column is checked as imports: no layer imports a module that stands for
 [Testing](../agent-guide/testing.md)). An operation still calls the denoiser contract in
 `src/poseydon/models/base.py`, but no concrete network.
 
+Every registered process and sampler is checked without a trained network
+(`test_samplers_draw_the_data_distribution` in `tests/test_sampling.py`). For data drawn from one
+Gaussian, the best possible denoiser has a closed form, which the test builds through the process's own
+`corrupt` and `target`. Each process must recover a clean sample through `to_z0`. Each sampler that
+accepts the process must then draw the data's mean and a spread no wider than the data's, and DDIM's
+`invert` followed by `sample` must return the clips it started from. A strided DDIM ladder counts down
+from the last step: counted up from 0, 20 steps on 100 started from unit noise at step 95, where the
+cosine schedule still holds signal, and every sample's mean shifted by about 3%.
+
 So a new motion task is usually one control plus a thin operation, not a new sampling
 loop (`src/poseydon/ops/base.py`). Blending, for example, is the `latent_mix` control
 rather than a method on the model. Its per-frame weights come from a schedule named in
