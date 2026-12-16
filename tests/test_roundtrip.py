@@ -501,9 +501,9 @@ def test_up_axis(request, tmp_path):
     want, want_params = prepare(manifest, rest, clip, lambda a: a)
     dropped = [n for n in clip.names if n not in kept]
     restored = chain.invert(want, want_params)
-    _assert_same_world(restored, clip, EXACT_TOL, f"{rig}: a clip's own joint translation restored", skip=dropped)
+    _assert_same_world(restored, clip, EXACT_TOL, f"{rig}: a clip's own joint translation restored", dropped)
     BVH.from_animation(restored, leaf_rotations=True).write(tmp_path / "restored.bvh")
-    _assert_same_world(BVH.read(tmp_path / "restored.bvh").to_animation(), clip, POS_TOL, f"{rig}: restored BVH", skip=dropped)
+    _assert_same_world(BVH.read(tmp_path / "restored.bvh").to_animation(), clip, POS_TOL, f"{rig}: restored BVH", dropped)
     got, got_params = prepare(replace(manifest, up_axis="+Z"), rest, clip, lambda a: rotate_rig(a, to_z))
     _assert_same_world(got, want, EXACT_TOL, f"{rig}: Z-up prepared")
     _assert_same_world(
