@@ -84,7 +84,9 @@ def sample(
     """Generate ``config.n_samples`` clips under a decoded `poseydon.config.SampleConfig` into ``out``.
 
     Returns one file per sample: its ``.anim.npz`` (what `export` reads, written beside a BVH of it), or
-    its ``.positions.npy`` when the reconstruction yields no rotations. Raises `ValueError` when the
+    its ``.positions.npy`` when the reconstruction yields no rotations. The clips ``config.operation`` names
+    are loaded through `Operation.bind`, and an operation that fixes the rig (``inbetween``) samples on it.
+    Raises `ValueError` when the
     checkpoint's recorded recipe disagrees with ``config``, `LookupError` when the corpus has no clip of
     the skeleton. No checkpoint samples from an untrained model.
     """
@@ -96,7 +98,7 @@ def sample(
     from poseydon.features import reconstruct
     from poseydon.io.bvh import BVH
     from poseydon.ops.base import OPERATIONS
-    from poseydon.ops.retarget_run import _whole_clip, find_clip_of_rig
+    from poseydon.ops.retarget_run import _resolve, _whole_clip, find_clip_of_rig
     from poseydon.sampling.base import SAMPLERS
     from poseydon.core.registry import entry_of
     from poseydon.training.build import build_dataset, build_model, build_process
@@ -108,7 +110,12 @@ def sample(
     state, recorded = _checkpoint_recipe(config, checkpoint, "sampling")
 
     dataset = build_dataset(config)
-    skeleton = config.skeleton or dataset.records[0].skeleton
+    n, frames = config.n_samples, config.n_frames
+    operation = OPERATIONS.build(config.operation)
+    if config.skeleton and operation.rig and config.skeleton != operation.rig:
+        raise ValueError(f"the operation samples on {operation.rig} and `skeleton` asks for {config.skeleton}")
+    operation.bind(lambda clip: collate([_whole_clip(dataset, _resolve(dataset, clip))] * n))
+    skeleton = operation.rig or config.skeleton or dataset.records[0].skeleton
     record = find_clip_of_rig(dataset, skeleton)
 
     # The rest clip supplies the skeleton's conditioning and geometry; see `find_clip_of_rig` for why.
@@ -118,14 +125,13 @@ def sample(
     if state is not None:
         _load_weights(model, state)
 
-    n, frames = config.n_samples, config.n_frames
     cond = Cond({k: _tile(v, n) for k, v in template.cond.payloads.items()})
     masks = Masks(
         frames=torch.ones(n, frames, dtype=torch.bool),
         joints=template.masks.joints[:1].repeat(n, 1),
     )
     with torch.no_grad():
-        generated = OPERATIONS.build(config.operation).run(
+        generated = operation.run(
             model=model,
             process=process,
             sampler=SAMPLERS.build(config.sampler),

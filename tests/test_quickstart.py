@@ -41,6 +41,8 @@ from poseydon.training.recipe import read_recipe
 RUN = ["--data", synthetic.NAME, "--conditioners", "[{type: topology, max_path: 3}, tpose, norm_stats]"]
 MAX_PATH = ["--model.max_path", "3"]
 FRAMES = 16
+KEEP = 4
+HELD = 4e-2
 TOL = 1e-5
 MAIN = "import sys; from poseydon.cli import main; sys.exit(main(sys.argv[1:]))"
 CANNOT_GENERATE = {
@@ -138,6 +140,15 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
                          "--content", f"{giver}/{action}", "--target", target, "--out", str(out), *chosen]) == 0
             used = str(np.load(out / written)["reconstruct"])
             assert used == (chosen[-1] if chosen else recorded), f"{model}: retarget {chosen} reconstructed with {used}"
+        # Blend named in the config: a clip of each rig cross-faded, sampled on the last rig.
+        mix = f"{{type: blend, reference: {giver}/{action}, target: {target}/{synthetic.CLIPS[3].action}, schedule: linear}}"
+        blended = tmp_path / "blend"
+        assert main(["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--operation", mix,
+                     "--skeleton", synthetic.RIGS[-1].name, "--sampler.steps", "4", "--n_frames", str(FRAMES),
+                     "--n_samples", "2", "--out", str(blended)]) == 0
+        for i in range(2):
+            got = np.load(blended / f"{synthetic.RIGS[-1].name}__sample_{i:03d}.positions.npy")
+            assert got.shape[0] == FRAMES and np.isfinite(got).all(), f"{model}: blend sample {i} is {got.shape}"
     for rig in synthetic.RIGS:
         sample = ["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--skeleton", rig.name,
                   "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(tmp_path / "samples")]
@@ -160,6 +171,20 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
         assert back.rotations.shape[0] == FRAMES, f"{what}: {back.rotations.shape[0]} frames, asked for {FRAMES}"
         assert np.isfinite(back.rotations).all() and np.isfinite(back.translations).all(), f"{what}: not finite"
         assert np.ptp(back.translations[:, 1:], axis=0).max() <= TOL * extent, f"{what}: a non-root joint translates"
+    # In-betweening named in the config: the clip's first and last KEEP frames held, the rest generated. All 100
+    # steps, since a strided ladder leaves the held frames noised to its last step's level (#136). Root-relative,
+    # since the root path runs through the generated middle; holding nothing measures 0.19 here.
+    rig, clip, held = synthetic.RIGS[0].name, synthetic.CLIPS[1].action, tmp_path / "inbetween"
+    assert main(["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--operation",
+                 f"{{type: inbetween, clip: {rig}/{clip}, head: {KEEP}, tail: {KEEP}}}", "--n_frames", str(FRAMES),
+                 "--n_samples", "1", "--out", str(held)]) == 0
+    item = _whole_clip(dataset, find_clip(dataset, rig, clip))
+    features = dataset._normalizer(rig, item.spec).denormalize(item.features[:FRAMES].astype("float64"))
+    want, _ = reconstruct(recorded, features, item.spec, dataset._anim(find_clip_of_rig(dataset, rig)))
+    got = np.load(held / f"{rig}__sample_000.positions.npy")
+    pose = [*range(KEEP), *range(FRAMES - KEEP, FRAMES)]
+    off = np.abs((got - got[:, :1]) - (want - want[:, :1]))[pose].max() / np.ptp(want[0], axis=0).max()
+    assert off <= HELD, f"{model} on {rig}, in-betweened: its held frames are {off:.2e} of extent off {rig}/{clip}"
 
 
 WHEEL_RIG = synthetic.RIGS[0].name
