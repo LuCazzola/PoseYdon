@@ -54,7 +54,9 @@ operation: {type: blend, reference: Biped/walk, target: Quad/hop, schedule: line
 Before `run`, `sample` hands each clip over through `Operation.bind`, at full length and one row
 per sample; the operation keeps its first `n_frames` and raises a `ValueError` on a shorter clip.
 `inbetween` holds the clip's first `head` and last `tail` frames and samples on the clip's rig;
-a `skeleton:` naming another rig is a `ValueError`. `blend` encodes both clips with the sampling
+a `skeleton:` naming another rig is a `ValueError`. A sampler hands `Control.after_step` the level
+the step brought the state to, so the held frames are re-noised to that level and written clean
+after the last step, however strided the ladder. `blend` encodes both clips with the sampling
 model, so they may be of any rig, and samples on `skeleton:`. Its schedule takes no arguments
 from a config, so `static` blends at its default `alpha` of 0.5. `retarget` writes three files
 per run and keeps its own command, `poseydon retarget`.

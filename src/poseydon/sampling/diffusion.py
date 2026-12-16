@@ -64,7 +64,7 @@ class DDPM(Sampler):
             else:
                 z_t = mean
 
-            z_t = apply_after(controls, z_t, t, cond)
+            z_t = apply_after(controls, z_t, t - 1, cond)
         return z_t
 
 
@@ -152,7 +152,7 @@ class DDIM(Sampler):
                     shape, device=device, generator=generator
                 )
 
-            z_t = apply_after(controls, z_t, t, cond)
+            z_t = apply_after(controls, z_t, torch.full_like(t, previous), cond)
         return z_t
 
     def invert(

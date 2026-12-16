@@ -171,13 +171,13 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
         assert back.rotations.shape[0] == FRAMES, f"{what}: {back.rotations.shape[0]} frames, asked for {FRAMES}"
         assert np.isfinite(back.rotations).all() and np.isfinite(back.translations).all(), f"{what}: not finite"
         assert np.ptp(back.translations[:, 1:], axis=0).max() <= TOL * extent, f"{what}: a non-root joint translates"
-    # In-betweening named in the config: the clip's first and last KEEP frames held, the rest generated. All 100
-    # steps, since a strided ladder leaves the held frames noised to its last step's level (#136). Root-relative,
-    # since the root path runs through the generated middle; holding nothing measures 0.19 here.
+    # In-betweening named in the config: the clip's first and last KEEP frames held, the rest generated, on a
+    # strided ladder whose last step is not t=0. Root-relative, since the root path runs through the generated
+    # middle; holding nothing measures 0.19 here.
     rig, clip, held = synthetic.RIGS[0].name, synthetic.CLIPS[1].action, tmp_path / "inbetween"
     assert main(["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--operation",
-                 f"{{type: inbetween, clip: {rig}/{clip}, head: {KEEP}, tail: {KEEP}}}", "--n_frames", str(FRAMES),
-                 "--n_samples", "1", "--out", str(held)]) == 0
+                 f"{{type: inbetween, clip: {rig}/{clip}, head: {KEEP}, tail: {KEEP}}}", "--sampler.steps", "4",
+                 "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(held)]) == 0
     item = _whole_clip(dataset, find_clip(dataset, rig, clip))
     features = dataset._normalizer(rig, item.spec).denormalize(item.features[:FRAMES].astype("float64"))
     want, _ = reconstruct(recorded, features, item.spec, dataset._anim(find_clip_of_rig(dataset, rig)))
