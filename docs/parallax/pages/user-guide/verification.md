@@ -281,8 +281,9 @@ The pipeline's own code cannot serve as the reference, because that would be cir
 - The **loss laws** (`tools/verify/laws.py`) restate what each lossy stage is defined to
   do, written from each stage's stated definition and never imported from
   `poseydon.build` or `poseydon.features`. `tests/test_verify.py` guards that rule.
-  A joint's rotation there is its world matrix with unit columns. Under an unevenly scaled
-  parent that frame is sheared, so the laws undo it with its inverse, not its transpose.
+  A joint's rotation there is its world matrix with unit columns (under `local_scale`, a GLB's,
+  its whole linear part). Under an unevenly scaled parent that frame is sheared, so the laws
+  undo it with its inverse, not its transpose.
 - The **reference skin** (`tools/verify/skin.py`) deforms the vendor mesh by plain linear
   blend skinning, independently of the SDK's own evaluation.
 - **Blender** is a second, independent reader of the written files
