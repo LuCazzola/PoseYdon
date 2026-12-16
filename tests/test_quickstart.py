@@ -55,7 +55,8 @@ def _export(anim_file: Path, rig: str, out: Path) -> BVH:
 
 
 def _blend(model: str, checkpoint: Path) -> None:
-    """Two clips of each rig cross-faded through the trained model's semantic latent, as `Blend` takes them."""
+    """Two clips of each rig cross-faded through the trained model's semantic latent, as `Blend` takes them.
+    A model with no `encode` has no such latent, and `Blend` must refuse it rather than sample unblended motion."""
     config = load(SampleConfig, "sample", [*RUN, "--model", model, *MAX_PATH, "--sampler.steps", "4"])
     dataset, process, sampler = build_dataset(config), build_process(config), SAMPLERS.build(config.sampler)
     for rig in synthetic.RIGS:
@@ -64,10 +65,15 @@ def _blend(model: str, checkpoint: Path) -> None:
         net = build_model(config, feature_dim=a.spec.dim).eval()
         _load_weights(net, torch.load(checkpoint, map_location="cpu", weights_only=True))
         masks = Masks(frames=torch.ones(1, frames, dtype=torch.bool), joints=a.masks.joints)
+        shape = (1, a.n_joints, a.spec.dim, frames)
+        if not hasattr(net, "encode"):
+            z = torch.zeros(frames, 1, 1, 1)
+            with pytest.raises(TypeError, match="has no `encode`"):
+                Blend(z, z, schedule="linear").run(net, process, sampler, shape, a.cond, masks=masks)
+            continue
         with torch.no_grad():
             (z_a, _), (z_b, _) = (net.encode(x.x[..., :frames], x.cond, masks) for x in (a, b))
-            out = Blend(z_a, z_b, schedule="linear").run(
-                net, process, sampler, (1, a.n_joints, a.spec.dim, frames), a.cond, masks=masks)
+            out = Blend(z_a, z_b, schedule="linear").run(net, process, sampler, shape, a.cond, masks=masks)
         what = f"{model} on {rig.name}, {synthetic.CLIPS[1].action} blended into {synthetic.CLIPS[2].action}"
         assert out.shape == (1, a.n_joints, a.spec.dim, frames), f"{what}: came out {tuple(out.shape)}"
         assert torch.isfinite(out).all(), f"{what}: not finite"
@@ -114,8 +120,7 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch):
     assert main(["train", *RUN, "--model", model, *MAX_PATH, "--trainer", "debug", "--validation", "null",
                  "--out", str(tmp_path / "runs"), "--quiet"]) == 0
     checkpoint = next((tmp_path / "runs").glob("*/checkpoints/last.ckpt"))
-    if hasattr(MODELS.get(model), "encode"):
-        _blend(model, checkpoint)
+    _blend(model, checkpoint)
     for rig in synthetic.RIGS:
         sample = ["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--skeleton", rig.name,
                   "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(tmp_path / "samples")]

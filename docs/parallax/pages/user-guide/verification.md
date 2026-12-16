@@ -68,10 +68,11 @@ reference is again a file the library did not produce.
   a horizontal shift therefore pass, each clip with its own: nothing records a heading or a place
   for a generated clip. Joints the rig record holds fixed (`RigRecord.fixed`) are left out of the
   comparison. Rotations are not compared, so a twist that moves no joint passes.
-- **A blend, for a model with an `encode`.** After training, two clips of each rig (`walk` and
+- **A blend.** After training, two clips of each rig (`walk` and
   `turn`) are cut to a common length and encoded with the trained checkpoint. `Blend` with a
   `linear` schedule then cross-fades them through the sampler, in 4 steps. The output must have the
-  clip's shape and be finite. Nothing is exported, and nothing judges the blend.
+  clip's shape and be finite. Nothing is exported, and nothing judges the blend. A model with no
+  `encode` (AnyTop) has no semantic latent to blend, and `Blend.run` must raise a `TypeError` on it.
 - **The model's own output.** The model trains for the 5 steps of `configs/trainer/debug.yaml`,
   samples 16 frames in 4 sampler steps on each rig, and the sample is exported the same way. The
   file must have the source rig's names, hierarchy, channels and offsets, 16 finite frames, and no
