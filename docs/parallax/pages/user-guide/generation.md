@@ -27,7 +27,8 @@ registering (`src/poseydon/sampling/controls/latent_mix.py`); an unknown name is
 `KeyError` that lists the registered ones. The schedule runs along the latent's frame
 axis, `frame_dim`, which `Blend` and `LatentMix` share. It defaults to 0 because
 MoDiffAE's semantic latent is `(T, B, 1, C)`, and a latent laid out otherwise passes its
-own axis.
+own axis. `Blend`, like `Retarget`, raises a `TypeError` on a model with no `encode`
+(AnyTop): nothing there reads the mixed latent, so sampling would return unblended motion.
 
 ## Latent operation is a subclass, not a config switch
 
