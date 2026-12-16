@@ -64,7 +64,14 @@ A clip lives in one of three spaces (`src/poseydon/export/rig.py`):
 | source | the user's rig as supplied | the user's |
 
 `RigRecord.expand` goes from the model view to prepared, and `RigRecord.restore` goes
-from prepared to source.
+from prepared to source. `RigRecord.prepare` goes the other way, from source to prepared,
+for a clip added after the corpus was built. Run alone, stage 1 would refit the rig on
+that clip, and the result would depend on which clips came with it: rig cleanup decides
+from every clip of the rig, and an `fbx_cache` source takes its rest pose from one of them.
+`prepare` instead reuses what the corpus recorded. It keeps the joints the cleanup kept,
+applies the rig's scale, and puts the rig's source rest offsets (`RigTransform.rest`, in
+`preproc.npz`) in place of the clip's own bind. Only the per-clip stages fit on the new
+clip. A `preproc.npz` written before this record existed must be prepared again.
 
 Joints leave at two different points, and the difference matters:
 
@@ -100,6 +107,9 @@ to BVH with no user BVH layout to follow writes each leaf as a joint with rotati
 (and position channels where it translates)
 and a zero-offset End Site below it (`leaf_rotations` in `src/poseydon/io/bvh.py`); our
 reader drops that End Site again.
+
+`test_round_trip` also prepares each raw clip again with `RigRecord.prepare`, on a bind 1.5
+times the rig's, and checks it against the corpus clip in the root's frame.
 
 `test_up_axis` makes one clip's kept joints translate before preparing it, since no synthetic
 clip does, and checks that the inverted clip, and the BVH written from it, put them back.

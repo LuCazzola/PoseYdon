@@ -56,7 +56,7 @@ from poseydon.build.sources import SOURCES
 from poseydon.config import CorpusConfig, load
 from poseydon.core.animation import RigidBodyAnimation
 from poseydon.core.registry import entry_of
-from poseydon.core.rotations import quat_between, quat_inverse, quat_mul, rotation_part, unmirrored
+from poseydon.core.rotations import QUAT_IDENTITY, quat_between, quat_inverse, quat_mul, rotation_part, unmirrored
 from poseydon.core.skeleton import SkeletonManifest, contact_defaults, resolve
 from poseydon.export.rig import RigRecord
 from poseydon.features import extract_features, reconstruct
@@ -325,6 +325,16 @@ def test_round_trip(clip: Path, tmp_path, request):
             f"preparation leg: `{stage.name}`",
         )
         unprepared = undone
+
+    # Later-clip leg: the source clip handed over on its own, on a bind of its own, prepared with what the corpus
+    # recorded lands on the corpus's skeleton and pose. Clip-scoped stages refit, so compared in the root's frame.
+    def in_root(anim):
+        rotations, translations = anim.rotations.copy(), anim.translations.copy()
+        rotations[:, 0], translations[:, 0] = QUAT_IDENTITY, 0.0
+        return replace(anim, rotations=rotations, translations=translations)
+
+    later = record.prepare(replace(source, offsets=1.5 * source.offsets))
+    _assert_same_world(in_root(later), in_root(prepared), POS_TOL, "later-clip leg")
 
     # Export leg: back onto the user's rig, through a real file. It must hold
     # what the preparation leg unprepared in memory, then match the source.
