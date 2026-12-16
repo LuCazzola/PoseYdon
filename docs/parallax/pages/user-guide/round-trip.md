@@ -108,7 +108,9 @@ GLB, which gives every node one. A BVH writes a leaf with no channels, so `posey
 to BVH with no user BVH layout to follow writes each leaf as a joint with rotation channels
 (and position channels where it translates)
 and a zero-offset End Site below it (`leaf_rotations` in `src/poseydon/io/bvh.py`); our
-reader drops that End Site again.
+reader drops that End Site again. The writer stores every number as the shortest text that
+reads back to the same float64 (`_number`): any fixed rounding is coarse for some rig, and six
+decimals put a rig two centimetres tall, whose root walks a metre away, 2e-5 of its size off.
 
 `test_round_trip` also prepares each raw clip again with `RigRecord.prepare`, on a bind 1.5
 times the rig's, and checks it against the corpus clip in the root's frame.

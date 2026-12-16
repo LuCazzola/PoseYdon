@@ -51,9 +51,9 @@ _DEFAULT_ROTATION_CHANNELS = tuple(f"{axis}rotation" for axis in DEFAULT_ROTATIO
 SYNTHETIC_END = "#synthetic"
 
 def _number(value: float) -> str:
-    """Six decimals, or nine significant digits where that says more: a rig a few hundredths of a
-    unit across (Objaverse assets under a 0.01 scale) would lose its motion to six decimals."""
-    return f"{value:.6f}" if abs(value) >= 1.0 else f"{value:.9g}"
+    """The shortest text that reads back to the same float64. Any fixed rounding is coarse for some
+    rig: one two centimetres tall whose root walks a metre away loses 2e-5 of its size to six decimals."""
+    return repr(float(value))
 
 
 # the name runs to the end of the line: Objaverse joints are named `Bip001 L Finger0Nub`
