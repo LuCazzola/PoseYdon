@@ -98,12 +98,14 @@ def sample(
     from poseydon.ops.base import OPERATIONS
     from poseydon.ops.retarget_run import _whole_clip, find_clip_of_rig
     from poseydon.sampling.base import SAMPLERS
+    from poseydon.core.registry import entry_of
     from poseydon.training.build import build_dataset, build_model, build_process
+    from poseydon.training.recipe import reconstruct_of
 
     torch.manual_seed(config.seed)
     # Before anything is built: the config knows nothing of the checkpoint, so a `features:` that disagrees
     # with the one it was trained under would otherwise sample silent garbage.
-    state, _recorded = _checkpoint_recipe(config, checkpoint, "sampling")
+    state, recorded = _checkpoint_recipe(config, checkpoint, "sampling")
 
     dataset = build_dataset(config)
     skeleton = config.skeleton or dataset.records[0].skeleton
@@ -134,13 +136,14 @@ def sample(
 
     normalizer = dataset._normalizer(skeleton, template.spec)
     reference = dataset._anim(record)
-    method = config.reconstruct.type
+    chosen = reconstruct_of(config.reconstruct, recorded)
+    method = entry_of(chosen)["type"]
     out_dir = Path(out)
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
     for i in range(n):
         features = normalizer.denormalize(generated[i].permute(2, 0, 1).cpu().numpy().astype("float64"))
-        positions, anim = reconstruct(config.reconstruct, features, template.spec, reference)
+        positions, anim = reconstruct(chosen, features, template.spec, reference)
 
         stem = out_dir / f"{skeleton}__sample_{i:03d}"
         np.save(f"{stem}.positions.npy", positions)

@@ -154,6 +154,7 @@ def build_validation(config: TrainConfig, run_dir: Path, dataset) -> object | No
     if block is None or not block.pairs:
         return None
     from poseydon.sampling.diffusion import DDPM
+    from poseydon.training.recipe import recipe_of
     from poseydon.training.validation import RetargetValidation
 
     # `is None`, not `or`: an empty list stays empty and is refused downstream.
@@ -183,6 +184,7 @@ def build_validation(config: TrainConfig, run_dir: Path, dataset) -> object | No
         # measure, and the baseline for every other scale. MEASURED on this project's 25k checkpoint (cond_drop
         # 0.1), 2.5 made 9 of 10 retarget metrics worse and 1.25 made 7: a sweep to WATCH, not a free win.
         guidance_scales=scales,
+        reconstruct=recipe_of(config)["reconstruct"],
     )
 
 

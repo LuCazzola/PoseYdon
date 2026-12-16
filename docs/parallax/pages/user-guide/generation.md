@@ -63,9 +63,9 @@ as an extra frame (`src/poseydon/conditioners/base.py`). The batch contract
 `poseydon retarget` and the training-time `RetargetValidation` callback both call the
 single function in `src/poseydon/ops/retarget_run.py`. Its docstring gives the reason:
 what a multi-day run reports on has to be the code path that ships, or nobody can
-reproduce the report afterwards. The two calls still differ in their arguments: the CLI passes
-the recipe's `reconstruct` and a `--guidance-scale`, while the callback passes no
-`reconstruct` and loops over `validation.guidance_scales`.
+reproduce the report afterwards. Both pass the recipe's `reconstruct` (the CLI's own
+`--reconstruct` wins when given); they differ in guidance: the CLI passes one
+`--guidance-scale`, the callback loops over `validation.guidance_scales`.
 
 A checkpoint carries the recipe it was trained with (`src/poseydon/training/recipe.py`).
 Sampling loads its config from `configs/sample.yaml`, and the recipe turns a

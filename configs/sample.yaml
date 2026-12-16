@@ -38,8 +38,9 @@ sampler:
 #                 bone lengths are not enforced. No BVH (it stores rotations).
 #   positions_ik  positions fitted back onto a rigid skeleton by IK; takes
 #                 iterations, learning_rate and smoothness.
-reconstruct:
-  type: fk
+# null takes the one the checkpoint's recipe records, as `retarget` and the
+# training-time validation do; `--reconstruct.type fk` overrides it.
+reconstruct: null
 
 skeleton: null        # null takes the first in the index
 n_frames: 40

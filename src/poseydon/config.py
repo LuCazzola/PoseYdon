@@ -190,7 +190,7 @@ class SampleConfig(RunConfig):
 
     operation: OPERATIONS.Config
     sampler: SAMPLERS.Config
-    reconstruct: RECONSTRUCTORS.Config = field(default_factory=RECONSTRUCTORS.config_class("fk"))
+    reconstruct: RECONSTRUCTORS.Config | None = None
     skeleton: str | None = None
     n_frames: int = 40
     n_samples: int = 2

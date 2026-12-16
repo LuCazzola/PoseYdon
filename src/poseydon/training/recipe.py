@@ -122,6 +122,14 @@ def recipe_from_checkpoint(
     return None
 
 
+def reconstruct_of(chosen: Any, recorded: Mapping | None) -> Any:
+    """The reconstruction `sample`, `retarget` and validation use: ``chosen`` (a config's
+    ``reconstruct:``) when it names one, else the one ``recorded`` in the recipe, else the default."""
+    if chosen is not None:
+        return chosen
+    return (recorded or {}).get("reconstruct") or DEFAULT_RECONSTRUCT
+
+
 #: Placeholder for a key one side has and the other does not, so a missing key
 #: reads as missing rather than as a literal `None` someone configured.
 ABSENT = "<absent>"

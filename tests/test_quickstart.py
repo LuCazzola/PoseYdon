@@ -35,6 +35,7 @@ from poseydon.ops import Blend
 from poseydon.ops.retarget_run import _whole_clip, find_clip, find_clip_of_rig
 from poseydon.sampling.base import SAMPLERS
 from poseydon.training.build import build_dataset, build_model, build_process
+from poseydon.training.recipe import read_recipe
 
 # A conditioner's own argument, matched by the model's, so one left at its default breaks the run.
 RUN = ["--data", synthetic.NAME, "--conditioners", "[{type: topology, max_path: 3}, tpose, norm_stats]"]
@@ -80,7 +81,7 @@ def _blend(model: str, checkpoint: Path) -> None:
 
 
 @pytest.mark.parametrize("model", sorted(MODELS.names()))
-def test_quickstart(model: str, tmp_path, request, monkeypatch):
+def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
     if request.config.getoption("--dataset") != synthetic.NAME:
         pytest.skip("the quickstart runs on the synthetic corpus")
     monkeypatch.setenv("WANDB_MODE", "disabled")
@@ -117,10 +118,26 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch):
             assert np.abs(rotation @ up - up).max() <= TOL, f"{what}: tilted off the source's up axis"
             assert abs(shift @ up) <= TOL * extent, f"{what}: {shift @ up:.2e} off the source's height"
 
-    assert main(["train", *RUN, "--model", model, *MAX_PATH, "--trainer", "debug", "--validation", "null",
+    encodes = hasattr(MODELS.get(model), "encode")
+    (giver, action), target = (synthetic.RIGS[0].name, synthetic.CLIPS[1].action), synthetic.RIGS[1].name
+    written = f"{giver}_{action}__to__{target}.npz"
+    pair = f"[{{content: {{rig: {giver}, action: {action}}}, target: {target}}}]"
+    validation = ["--validation.pairs", pair, "--validation.guidance_scales", "[1.0]"] if encodes else ["--validation", "null"]
+    assert main(["train", *RUN, "--model", model, *MAX_PATH, "--trainer", "debug", *validation,
                  "--out", str(tmp_path / "runs"), "--quiet"]) == 0
     checkpoint = next((tmp_path / "runs").glob("*/checkpoints/last.ckpt"))
     _blend(model, checkpoint)
+    recorded = read_recipe(checkpoint.parents[1])["reconstruct"]
+    if encodes:
+        # Validation, `retarget` and `sample` read the recipe's reconstruction; an explicit `--reconstruct` wins.
+        watched = np.load(checkpoint.parents[1] / "retargets" / "step-0" / "g1" / written)
+        assert str(watched["reconstruct"]) == recorded, f"{model}: validation reconstructs differently from its recipe"
+        for chosen in ([], ["--reconstruct.type", "fk"]):
+            out = tmp_path / "retarget" / "-".join(chosen)
+            assert main(["retarget", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint),
+                         "--content", f"{giver}/{action}", "--target", target, "--out", str(out), *chosen]) == 0
+            used = str(np.load(out / written)["reconstruct"])
+            assert used == (chosen[-1] if chosen else recorded), f"{model}: retarget {chosen} reconstructed with {used}"
     for rig in synthetic.RIGS:
         sample = ["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--skeleton", rig.name,
                   "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(tmp_path / "samples")]
@@ -129,7 +146,9 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch):
             with pytest.raises(KeyError, match=missing):
                 main(sample)
             pytest.xfail(reason)
+        capsys.readouterr()
         assert main(sample) == 0
+        assert f"reconstruct={recorded}" in capsys.readouterr().out, f"{model}: sample reconstructs differently from its recipe"
         back = _export(tmp_path / "samples" / f"{rig.name}__sample_000.anim.npz", rig.name, tmp_path / "generated.bvh")
         source = BVH.read(synthetic.RAW / "source" / rig.name / "rest.bvh")
         what = f"{model} on {rig.name}, generated"
