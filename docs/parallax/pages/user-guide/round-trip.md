@@ -164,3 +164,6 @@ The verifier does not read GLB yet, so a GLB rig's evidence is the round-trip te
 (`test_round_trip_mesh`). That test reads the written file back with `GLB.read`, the
 same reader that made the source cache it compares against, so a misread glTF convention
 would cancel out; importing both files in Blender is the independent check.
+On a GLB rig the same test also feeds the verifier's loss laws a clip held at the rig's rest pose,
+and they must leave it in place, including where an unevenly scaled node shears the rest frames
+below it (`synthetic_glb`'s Mirror).

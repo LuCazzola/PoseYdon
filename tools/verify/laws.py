@@ -54,13 +54,18 @@ def _rot(m: np.ndarray) -> np.ndarray:
     return m[..., :3, :3] / _scale(m)[..., None, :]
 
 
+def _unrot(m: np.ndarray) -> np.ndarray:
+    """The inverse of `_rot`: not its transpose, as under an unevenly scaled parent the frame is sheared."""
+    return np.linalg.inv(_rot(m))
+
+
 def _turn(pose: SourcePose, j: int, rotation: np.ndarray) -> None:
     pose.world[:, j, :3, :3] = rotation * _scale(pose.world[:, j])[:, None, :]
 
 
 def _rest_bind(pose: SourcePose, j: int, p: int) -> np.ndarray:
     """``j``'s rest rotation relative to its parent's."""
-    return _rot(pose.rest[p]).T @ _rot(pose.rest[j]) if p >= 0 else _rot(pose.rest[j])
+    return _unrot(pose.rest[p]) @ _rot(pose.rest[j]) if p >= 0 else _rot(pose.rest[j])
 
 
 def _hold(pose: SourcePose, names: Sequence[str]) -> SourcePose:
@@ -99,7 +104,7 @@ def enforce_rigid(pose: SourcePose, params: dict) -> SourcePose:
                 own = np.linalg.solve(_rot(source[:, p]), (source[:, j, :3, 3] - source[:, p, :3, 3])[..., None])[..., 0]
                 world[:, j, :3, 3] = world[:, p, :3, 3] + np.einsum("fab,fb->fa", _rot(world[:, p]), own)
         elif name not in pose.held and p >= 0 and pose.names[p] not in pose.held:
-            offset = _rot(pose.rest[p]).T @ (pose.rest[j, :3, 3] - pose.rest[p, :3, 3])
+            offset = _unrot(pose.rest[p]) @ (pose.rest[j, :3, 3] - pose.rest[p, :3, 3])
             world[:, j, :3, 3] = world[:, p, :3, 3] + _rot(world[:, p]) @ offset
     return replace(pose, world=world)
 
@@ -130,7 +135,7 @@ def prune_unskinned(pose: SourcePose, params: dict) -> SourcePose:
             p = int(pose.parents[j])
             local = _rest_bind(pose, j, p)
             if p >= 0 and not kept_below[j]:
-                local = np.swapaxes(_rot(pose.world[:, p]), -1, -2) @ _rot(pose.world[:, j])
+                local = _unrot(pose.world[:, p]) @ _rot(pose.world[:, j])
             if above[j] and len(kept) == 1:
                 out.world[:, j, :3, 3] = pose.world[:, kept[0], :3, 3] + pose.rest[j, :3, 3] - pose.rest[kept[0], :3, 3]
             if above[j] and p >= 0:
@@ -141,7 +146,7 @@ def prune_unskinned(pose: SourcePose, params: dict) -> SourcePose:
 
 def drop_still(pose: SourcePose, params: dict) -> SourcePose:
     """A joint that never turned is held at its recorded constant rotation ``q`` (xyzw, relative to rest:
-    identity is the rest pose): world ``G_j = G_p B_p^T q B_j``, ``B`` the rest world rotations. ``q`` was
+    identity is the rest pose): world ``G_j = G_p B_p^-1 q B_j``, ``B`` the rest world rotations. ``q`` was
     recorded after the rig turn ``T`` (up_axis, then face_rest_axis) conjugated every local rotation, so in
     the source frame it is ``T^T q T``. ``params``: ``names``, ``rotations``, ``turn`` (3x3, ``T``)."""
     turn = np.asarray(params.get("turn", np.eye(3)))
@@ -150,7 +155,7 @@ def drop_still(pose: SourcePose, params: dict) -> SourcePose:
     for j, name in enumerate(pose.names):
         if name in q:
             p = int(pose.parents[j])
-            above = _rot(out.world[:, p]) @ _rot(pose.rest[p]).T if p >= 0 else np.eye(3)
+            above = _rot(out.world[:, p]) @ _unrot(pose.rest[p]) if p >= 0 else np.eye(3)
             _turn(out, j, above @ q[name] @ _rot(pose.rest[j]))
     return out
 
@@ -162,14 +167,14 @@ def drop_end_sites(pose: SourcePose, params: dict) -> SourcePose:
 
 def fold_into_root(pose: SourcePose, params: dict) -> SourcePose:
     """A zero-offset sole child ``c`` of the root ``r`` folds into it. In the rest-relative frame the
-    root takes the child's delta from rest (``D_r' = D_c``, ``D = G B^T``), so ``G_r' = G_c B_c^T B_r``; without
+    root takes the child's delta from rest (``D_r' = D_c``, ``D = G B^-1``), so ``G_r' = G_c B_c^-1 B_r``; without
     `rest_relative` the root takes ``G_c``. The child's children are unchanged. ``params``: ``names`` (the
     folded joints), ``parents``, ``relative`` (rest_relative is in the chain)."""
     out = replace(pose, world=pose.world.copy())
     for name, parent in zip(params["names"], params["parents"]):
         c, r = pose.names.index(name), pose.names.index(parent)
         turned = _rot(pose.world[:, c])
-        _turn(out, r, turned @ _rot(pose.rest[c]).T @ _rot(pose.rest[r]) if params.get("relative") else turned)
+        _turn(out, r, turned @ _unrot(pose.rest[c]) @ _rot(pose.rest[r]) if params.get("relative") else turned)
     return out
 
 
