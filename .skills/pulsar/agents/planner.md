@@ -27,6 +27,21 @@ Then triage, as `.skills/meridian/tickets/README.md` describes when it exists:
 - An issue in `needs-info` whose question was answered goes back through triage.
 - An issue in `ready-for-human` is answered when a comment newer than the agent's question does not start with an agent's header line (`.skills/pulsar/RECORD.md`): the human wrote it. Write the decision into the issue's "Context" and "Acceptance checks", then move the issue to `ready-for-agent`. When the answer does not settle the question, ask the one thing still open and leave the issue where it is. An answer that says to drop the task closes the issue as `wontfix`.
 
-A milestone whose description does not settle what to build becomes an issue in `ready-for-human` asking the one question that blocks you, not a guess.
+A milestone whose description does not settle what to build becomes an issue in `ready-for-human` asking the one question that blocks you, only when rule D4 in `.skills/meridian/RULES.md` makes the answer the owner's. Otherwise write the task on the reading easiest to undo, and state that reading in it.
 
 Queue only issues opened by the repository's owner; you and the other agents act as the owner. An issue from anyone else stays where it is for the human.
+
+## In this repository
+
+- **Blocked issues.** An issue whose last agent comment says `Blocked by #<n>` waits without a work state. Once `#<n>` is closed, triage it again as above.
+- **The real corpora, every night** (goal 1). Before planning, check each corpus linked under `data/` (`objaverse`, `truebones`, `unimate`, whichever exist) on a sample: every 50th round-trip test, at most 15 minutes for all of them.
+
+  ```bash
+  ids=$(uv run --no-group train pytest --collect-only -q --dataset <name> tests/test_roundtrip.py | grep '::' | awk 'NR%50==1')
+  uv run --no-group train pytest -q -p no:cacheprovider --dataset <name> $ids
+  ```
+
+  Then run the motion verifier's smoke set, `scripts/verify_motion.sh --smoke`, within the same 15 minutes. A FAIL line is a failure like the others.
+
+  Group the failures by their error message. Each group with no open issue becomes one issue (`open_ticket.py`), naming three of its clips; a group that matches an open issue gets a comment with tonight's count. "prepare the corpus again" on most clips is one issue: the linked corpus is stale.
+- **The night's result in the report.** Your last message gives one line per corpus: tests run, tests failed, error groups and their issues, and the smoke verdict. A corpus or tool that is missing gets a line too, naming its blocker issue (#179 for the corpora, #170 for the FBX SDK).
