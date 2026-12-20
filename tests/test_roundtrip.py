@@ -52,9 +52,10 @@ from poseydon.api import export
 from poseydon.build.run import chain_for
 
 from poseydon.build.corpus import rest_action
+from poseydon.build.index import CorpusIndex
 from poseydon.build.prepare import RigEvidence, RigTransform
 from poseydon.build.sources import SOURCES
-from poseydon.config import CorpusConfig, load
+from poseydon.config import CorpusConfig, SampleConfig, load
 from poseydon.core.animation import RigidBodyAnimation
 from poseydon.core.registry import entry_of
 from poseydon.core.rotations import QUAT_IDENTITY, quat_between, quat_inverse, quat_mul, rotation_part, unmirrored
@@ -71,6 +72,7 @@ from poseydon.features.reduce import (
 )
 from poseydon.ingest.align import rotate_rig
 from poseydon.io.bvh import BVH
+from poseydon.training.build import build_dataset
 from tools.verify import laws
 from tools.verify.case import loss_record
 
@@ -443,7 +445,8 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
     source): the other is still written, and the broken one is named in the warnings.
     The chain ends on a stage of the user's own and the ``clips:`` group on a filter of the
     user's own (`USER_MODULE`), both registered from a module outside the library that the
-    run knows only through ``--custom_imports``."""
+    run knows only through ``--custom_imports``. The three paths are set apart, and stage 2 and
+    training run on the result: each reads and writes where its path says."""
     dataset = request.config.getoption("--dataset")
     (tmp_path / "user_stages.py").write_text(USER_MODULE)
     data = _config(dataset).data
@@ -454,28 +457,48 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
     gone = sorted(a for a in SOURCES.build(data.source).actions(data, loaded) if a != rest_action(loaded))[0]
     filters = [{"type": "drop_action", "action": gone}, *map(entry_of, data.clips)]
     text = (rigs / rig / "manifest.yaml").read_text()
+    manifests, index = tmp_path / "manifests", tmp_path / "meta" / "index.jsonl"
     for name, manifest in ((rig, text), ("Ghost", text.replace(f"skeleton: {rig}", "skeleton: Ghost"))):
-        (tmp_path / "rigs" / name).mkdir(parents=True)
-        (tmp_path / "rigs" / name / "manifest.yaml").write_text(manifest)
+        (manifests / name).mkdir(parents=True)
+        (manifests / name / "manifest.yaml").write_text(manifest)
     if (rigs.parent / "cache").is_dir():   # rest assets are found under `paths.root`
         (tmp_path / "cache").symlink_to((rigs.parent / "cache").resolve())
     # Overrides go before `--rigs`: its nargs='*' takes an `--x=y` holding a space as a rig name (#28).
+    paths = [f"--data.paths.root={tmp_path}", f"--data.paths.rigs={manifests}", f"--data.paths.index={index}"]
+    env = {**os.environ, "PYTHONPATH": str(tmp_path)}
     run = subprocess.run(
-        [sys.executable, "scripts/process_dataset_truebones.py", "--data", dataset, f"--data.paths.root={tmp_path}",
-         f"--data.paths.rigs={tmp_path}/rigs", f"--data.paths.index={tmp_path}/index.jsonl",
+        [sys.executable, "scripts/process_dataset_truebones.py", "--data", dataset, *paths,
          "--custom_imports", "user_stages", f"--data.prepare={json.dumps(chain)}",
          f"--data.clips={json.dumps(filters)}", "--rigs", "Ghost", rig],
-        capture_output=True, text=True, check=False, env={**os.environ, "PYTHONPATH": str(tmp_path)},
+        capture_output=True, text=True, check=False, env=env,
     )
     assert run.returncode == 0, run.stderr[-2000:]
     clips = sorted((tmp_path / "clips" / rig).glob("*.bvh"))
     assert clips, run.stdout[-2000:]
     assert "- Ghost: " in run.stdout, run.stdout[-2000:]
-    assert RigTransform.load(tmp_path / "rigs" / rig / "preproc.npz").chain[-1] == chain[-1]
+    assert RigTransform.load(manifests / rig / "preproc.npz").chain[-1] == chain[-1]
+    assert not (tmp_path / "rigs").exists(), "stage 1 wrote rig files under paths.root, not paths.rigs"
     for path in clips:
         assert (BVH.read(path).translations[:, 0, 1] > LIFT / 2).all(), f"{path.name}: the user's stage did not run"
     assert f"{gone}.bvh" not in {p.name for p in clips}, f"{gone}: the user's filter did not run"
     assert json.loads((tmp_path / "dropped.json").read_text())[f"{rig}-{gone}"] == "drop_action: the user's filter"
+    built = subprocess.run(
+        [sys.executable, "scripts/build_features.py", "--data", dataset, *paths, "--custom_imports", "user_stages",
+         f"--data.prepare={json.dumps(chain)}", f"--data.clips={json.dumps(filters)}", "--rigs", rig],
+        capture_output=True, text=True, check=False, env=env,
+    )
+    assert built.returncode == 0, built.stderr[-2000:]
+    assert index.is_file(), "stage 2 wrote no index at paths.index"
+    assert not (tmp_path / "index.jsonl").exists(), "stage 2 wrote the index under paths.root, not paths.index"
+    assert not (tmp_path / "rigs").exists(), "stage 2 wrote rig files under paths.root, not paths.rigs"
+    for name in ("skeleton.npz", "stats.npz"):
+        assert (manifests / rig / name).is_file(), f"stage 2 wrote no {name} under paths.rigs"
+    trained = build_dataset(load(SampleConfig, "sample", [
+        "--data", dataset, f"--data.paths.root={tmp_path}", f"--data.paths.rigs={manifests}",
+        f"--data.paths.index={index}", "--data.filter.blacklist.files=[]", "--conditioners", "[]"]))
+    written = {r.clip_id for r in CorpusIndex.load(index).records}
+    assert written and {r.clip_id for r in trained.records} == written, "training read another index than stage 2 wrote"
+    trained[0]   # stats.npz is read from paths.rigs here; the manifest and skeleton.npz were read when it was built
 
 
 def test_up_axis(request, tmp_path):

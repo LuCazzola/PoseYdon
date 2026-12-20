@@ -4,7 +4,7 @@
 For every rig with a manifest under the dataset's ``paths.rigs``, stage 1 reads every raw clip its ``source:``
 lists, runs it through the dataset's ``prepare:`` chain (`poseydon.build.prepare.chain_from`) and writes the result
 to ``paths.root/clips/<Rig>/<action>.bvh``. The fitted transform, and the chain itself, go to
-``rigs/<Rig>/preproc.npz`` so the corpus can be turned back into what it came from.
+``paths.rigs/<Rig>/preproc.npz`` so the corpus can be turned back into what it came from.
 """
 
 from __future__ import annotations
@@ -84,6 +84,7 @@ def prepare_rig(
     ops = CLIP_OPS.build_all(data.clips)
     windowed = any(isinstance(op, MaxLength) and op.mode == "windows" for op in ops)
     out_root = Path(data.paths.root)
+    rig_dir = Path(data.paths.rigs) / manifest.name
     source = SOURCES.build(data.source)
     try:
         rest = source.rest(data, manifest)
@@ -128,8 +129,8 @@ def prepare_rig(
             if reason := op.rig(prepared_rest, manifest.name):
                 dropped[manifest.name] = report.dropped[manifest.name] = reason
                 shutil.rmtree(out_root / "clips" / manifest.name, ignore_errors=True)   # an earlier run's
-                (out_root / "rigs" / manifest.name / "preproc.npz").unlink(missing_ok=True)
-                report.write(out_root / "rigs" / manifest.name / "report.json")
+                (rig_dir / "preproc.npz").unlink(missing_ok=True)
+                report.write(rig_dir / "report.json")
                 return 0, [f"{manifest.name}: skipped, {reason}"], 0
 
     # A plain BVH loses a leaf joint's rotation, so the files keep it (`BVH.from_animation`, `leaf_rotations`):
@@ -202,10 +203,10 @@ def prepare_rig(
         if path.suffix in (".bvh", ".npz", ".yaml") and path.stem not in clip_params:
             path.unlink()
 
-    report.write(out_root / "rigs" / manifest.name / "report.json")
+    report.write(rig_dir / "report.json")
     source_rest = {"names": np.array(rest.names), "parents": np.asarray(rest.parents), "offsets": rest.offsets}
     RigTransform(rig_params=rig_params, clip_params=clip_params, chain=chain.entries, rest=source_rest).save(
-        out_root / "rigs" / manifest.name / "preproc.npz"
+        rig_dir / "preproc.npz"
     )
     warnings.extend(_sanity_check(manifest, clips_dir, rig_params.get("bone_relative"), chain, cropped))
     return n_written, warnings, n_frames

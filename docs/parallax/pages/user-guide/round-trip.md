@@ -8,7 +8,7 @@ come back on the user's rig. Everything in preparation is shaped by that last st
 ## Every preparation stage is invertible, and its fit is stored
 
 Each stage in `src/poseydon/build/prepare.py` declares an `invert` beside its `apply`.
-The parameters it fitted go to `rigs/<Rig>/preproc.npz` together with the chain itself,
+The parameters it fitted go to `<paths.rigs>/<Rig>/preproc.npz` together with the chain itself,
 so a corpus is inverted by the chain it was built with rather than by today's config.
 The module docstring gives the reason: some fits cannot be recomputed. The facing
 rotation comes from a clip's own frame 0, and once the file already faces +Z it is gone.

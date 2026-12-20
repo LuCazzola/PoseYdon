@@ -47,14 +47,20 @@ class BuildConfig:
     corpus: PerRigDirectory
     names: Humanize
     normalize: tuple[BlockPolicy, ...]
-    #: Where artefacts are written. Defaults to `root`; tests point it at a
-    #: tmp_path so a test never mutates the corpus another test reads.
+    #: Where clips are written, and with an explicit `out` every other stage-2 file too. Defaults to `root`; tests point it
+    #: at a tmp_path so a test never mutates the corpus another test reads.
     out: Path | None = None
+    #: Each rig's directory: its manifest and stage 1's `preproc.npz` are read here. Defaults to `root/rigs`.
+    rigs: Path | None = None
+    #: Where the index is written. Defaults to `out/index.jsonl`.
+    index: Path | None = None
     #: The dataset's `reduce:` rules, in order; recorded in `skeleton.npz`.
     reduce: tuple[ReduceRule, ...] = DEFAULT_RULES
     #: The dataset's `labels.contact`, the thresholds `foot_contact` reads.
     contact: Mapping | None = None
     relabel: bool = False
+    #: Where `skeleton.npz` and `stats.npz` go: `rigs`, or `out/rigs` with an explicit `out`.
+    rig_out: Path = field(init=False, repr=False)
 
     @classmethod
     def from_config(cls, config, out: Path | None = None, relabel: bool = False) -> BuildConfig:
@@ -67,22 +73,28 @@ class BuildConfig:
             names=JOINT_NAMES.build(data.labels.joint_names),
             normalize=tuple(features.normalize),
             out=out,
+            rigs=Path(data.paths.rigs),
+            index=Path(data.paths.index) if out is None else None,
             reduce=rules_from(data.reduce),
             contact=data.labels.contact and dataclasses.asdict(data.labels.contact),
             relabel=relabel,
         )
 
     def __post_init__(self) -> None:
-        if self.out is None:
-            object.__setattr__(self, "out", self.root)
-        object.__setattr__(self, "root", Path(self.root))
-        object.__setattr__(self, "out", Path(self.out))
+        explicit = self.out is not None
+        root = Path(self.root)
+        out = Path(self.out) if explicit else root
+        rigs = Path(self.rigs) if self.rigs is not None else root / "rigs"
+        index = Path(self.index) if self.index is not None else out / "index.jsonl"
+        rig_out = out / "rigs" if explicit else rigs
+        for name, value in (("root", root), ("out", out), ("rigs", rigs), ("index", index), ("rig_out", rig_out)):
+            object.__setattr__(self, name, value)
 
     def manifest(self, rig: str) -> SkeletonManifest:
-        return SkeletonManifest.load(self.root / "rigs" / rig / "manifest.yaml", contact_defaults(self.contact))
+        return SkeletonManifest.load(self.rigs / rig / "manifest.yaml", contact_defaults(self.contact))
 
     def transform(self, rig: str) -> RigTransform:
-        return RigTransform.load(self.root / "rigs" / rig / "preproc.npz")
+        return RigTransform.load(self.rigs / rig / "preproc.npz")
 
 
 @dataclass
@@ -191,7 +203,7 @@ def build_skeleton(config: BuildConfig, rig: str) -> None:
                 array = array.astype("<U")
             payload[f"prepare/{stage}/{key}"] = array
 
-    out = config.out / "rigs" / rig
+    out = config.rig_out / rig
     out.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out / "skeleton.npz", **payload)
 
@@ -199,7 +211,7 @@ def build_skeleton(config: BuildConfig, rig: str) -> None:
 def build_stats(config: BuildConfig, rig: str) -> None:
     """The one schema-dependent artefact."""
     manifest = config.manifest(rig)
-    with np.load(config.out / "rigs" / rig / "skeleton.npz", allow_pickle=True) as data:
+    with np.load(config.rig_out / rig / "skeleton.npz", allow_pickle=True) as data:
         still = load_still(data)
         rules = load_rules(data)
     arrays, spec = [], None
@@ -217,7 +229,7 @@ def build_stats(config: BuildConfig, rig: str) -> None:
     if spec is None:
         raise ValueError(f"{rig}: no prepared clips, so no statistics to fit")
 
-    out = config.out / "rigs" / rig
+    out = config.rig_out / rig
     out.mkdir(parents=True, exist_ok=True)
     Normalizer.fit(arrays, spec, list(config.normalize)).save(out / "stats.npz")
 
@@ -300,7 +312,7 @@ def build_index(config: BuildConfig, warnings: list[str] | None = None) -> Corpu
                     original_fbx=str(original_fbx) if original_fbx is not None else None,
                 )
             )
-    index.save(config.out / "index.jsonl")
+    index.save(config.index)
     return index
 
 
