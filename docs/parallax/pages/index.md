@@ -4,9 +4,8 @@ Research infrastructure for neural motion (the `poseydon` package): generation,
 in-betweening, blending and cross-topology retargeting on characters of any shape,
 taking a vendor's rig in and giving motion back on that same rig. It is written for
 the people who build, train and supervise it, and for the agents working on it.
-In-betweening and blending exist only as library operations: `Inbetween` and `Blend` take
-tensors in `__init__` (`src/poseydon/ops/inbetween.py`, `src/poseydon/ops/blend.py`), so no
-config or CLI verb reaches them, and no test covers them.
+In-betweening and blending are built from a config like the other operations
+(`--operation {type: inbetween, ...}` or `{type: blend, ...}`; see [Generation](user-guide/generation.md)).
 
 The repo has two sides. The **library** (`src/poseydon/`) owns every contract but the file
 layouts of the FBX cache and the rest assets, which tooling writes

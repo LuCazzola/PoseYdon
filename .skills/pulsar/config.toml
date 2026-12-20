@@ -1,0 +1,74 @@
+# pulsar configuration for this repository
+
+[checks]
+# Used only when the repository has no .skills/meridian/meridian.toml, which otherwise defines the checks.
+# Commands that must pass before a pull request is opened and before it is merged.
+# test = "pytest -q"
+
+[environment]
+# Shell command run in the fresh working copy before each session.
+# Links Blender, the FBX SDK wheel and the corpora present in the owner's checkout (read-only in the
+# sandbox) into the fresh clone, then syncs like CI. A corpus missing there is skipped. The fbx group
+# stays out until test_verify skips a missing corpus (issue 170): with the SDK, the suite is red here.
+setup = 'M="$HOME/Desktop/PoseYdon"; ln -sfn "$M/third_party" third_party && echo third_party >> .git/info/exclude && for p in data/_raw/UniML3D data/_raw/objaverse data/_raw/truebones data/_raw/unimate data/truebones_bone data/unimate data/objaverse; do if [ -e "$M/$p" ]; then ln -sfn "$M/$p" "$p" && echo "$p" >> .git/info/exclude; fi; done && uv sync --locked --no-group train'
+# Roles that need the setup. A `plan` session only reads, so it skips it by default.
+# setup_roles = ["code", "review"]
+
+[sandbox]
+# Bash commands run in Claude Code's sandbox: writes stay in the working copy,
+# network is limited to allowed_domains.
+bash_sandbox = true
+allowed_domains = ["github.com", "api.github.com", "pypi.org", "files.pythonhosted.org", "download.pytorch.org", "download-r2.pytorch.org"]
+# Optional filesystem limits, in Claude Code's sandbox path syntax. Typical for a public
+# repository: hide the home folder and open only the package cache.
+deny_read = ["~"]
+allow_read = ["~/.cache/uv", "~/.local/share/uv", "~/.local/bin", "~/.gitconfig", "~/.config/git", "~/Desktop/PoseYdon/third_party", "~/Desktop/PoseYdon/data"]
+allow_write = ["~/.cache/uv"]
+# Filled in by /pulsar:init. `pulsar sync` refuses to schedule while this is empty.
+verified = "2026-12-20"
+
+[protect]
+# Files only the human changes, on top of pulsar's own. Agents cannot edit them or push a
+# branch that changes them. A name with no "/" is that file at any depth; a single name
+# ending in "/" is that folder at any depth; anything else is a path from the top.
+# Good candidates: steering files, CI workflows, test and lint configuration.
+# The steering files, the agent instructions, CI, the verifier's limits, the files that decide what
+# the checks run, and uv.lock (a new dependency is the owner's decision).
+paths = [
+    "GOALS.md",
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    "AGENTS.md",
+    ".mcp.json",
+    ".claude/",
+    ".github/",
+    "configs/verify/limits.yaml",
+    "configs/verify/allowances.yaml",
+    "conftest.py",
+    "pytest.ini",
+    ".pytest.ini",
+    "pytest.toml",
+    ".pytest.toml",
+    "tox.ini",
+    "setup.cfg",
+    "ruff.toml",
+    ".ruff.toml",
+    ".gitignore",
+    "docs/parallax/tools/",
+    "docs/parallax/parallax.toml",
+    "docs/parallax/mkdocs.yml",
+    ".skills/meridian/meridian.toml",
+    ".githooks/",
+    "uv.lock",
+]
+
+[report]
+# The page "<repo>:Pulsar" shows the project on a phone: report, milestones, open work,
+# constellations, last runs. After each constellation pass the runner writes the state
+# the page reads to a Claude Sheet in your account: put its link here. /pulsar:init
+# creates the sheet and the page. Each write is one short session. Empty means no page.
+sheet = "https://claude.ai/artifact/9BAVtzHsvKRLMnNDRcL9Yj"
+
+[schedule]
+# Schedules in agent files are systemd calendar expressions in this time zone.
+timezone = "Europe/Rome"

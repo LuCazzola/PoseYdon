@@ -9,6 +9,12 @@ shape, from the vendor's rig back onto that same rig.
 Read `GOALS.md` before choosing work: it is the owner's steering file, the goals in order with
 their "done when". Only the owner edits it.
 
+## Talking to the owner
+
+Write to the owner in ASD-STE100 (Simplified Technical English), as `.skills/pulsar/WRITING.md`
+describes: the conclusion first, one fact per sentence, 20 words at most, lists for three or more
+items. Say what the owner must know or decide; leave out the steps you took. Never drop a fact.
+
 <!-- parallax:start -->
 ## Docs
 
@@ -43,3 +49,7 @@ the ticket scripts (standard library and the host's `gh` login).
 - Docs site: `python3 docs/parallax/tools/serve.py` (http://127.0.0.1:8000)
 - Docs check: `python3 docs/parallax/tools/check_docs.py` and `python3 docs/parallax/tools/serve.py --build` (strict)
 - The site deploys from `main` through `.github/workflows/docs.yml`.
+
+## pulsar
+
+This repository is advanced by scheduled agents. `@.skills/pulsar/RULES.md` is binding in every session. A session started as a pulsar agent follows `.skills/pulsar/PROTOCOL.md`.

@@ -1,0 +1,5 @@
+description = "Keep the repository healthy: stale branches, unverified tickets, the ideas table."
+agents = ["gardener", "reviewer"]
+# Off for now; restore to schedule it: schedule = "Sun *-*-* 05:00:00"
+# After nightly-dev (01:00), which can run for hours. Two constellations can run together, but an agent
+# runs in one at a time: a reviewer still at work for nightly-dev is skipped here as `busy`.

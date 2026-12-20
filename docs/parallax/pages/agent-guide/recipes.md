@@ -71,7 +71,7 @@ stages and reduce rules.
 3. Manifests go to `<paths.rigs>`, then follow the rig recipe for every rig. The test
    suite takes `--dataset <name>` and reads `data/<name>/index.jsonl`, so keep
    `paths.root` at `data/<name>`. Stage 2 ignores `paths.rigs` and `paths.index`: it reads
-   manifests from `<paths.root>/rigs` and writes `index.jsonl` under its `--out` (default
+   manifests from `<paths.root>/rigs` and writes `index.jsonl` under `BuildConfig.out` (`--out-root` of `scripts/build_features.py`, default
    `paths.root`; `src/poseydon/build/pipeline.py`), while training reads `paths.index` and
    `paths.rigs` (`src/poseydon/training/build.py`). Keep those two at `<paths.root>/rigs` and
    `<paths.root>/index.jsonl`.
@@ -82,7 +82,7 @@ stages and reduce rules.
 2. Add or extend its API page:
    `docs/parallax/pages/api/poseydon/<pkg>/index.md`, with a `::: poseydon.<pkg>`
    line plus one `:::` line per module, listed under the `API` section at the end of the nav in `docs/parallax/mkdocs.yml`.
-   `docs/parallax/mkdocs.yml` is owner-only (`.github/owner-only.txt`), so the pull request waits
-   for the owner's approval ([Guard](testing.md#guard)).
+   `docs/parallax/mkdocs.yml` is in pulsar's `[protect]` list, so a scheduled agent cannot add the line:
+   it moves the issue to `ready-for-human`.
 3. Add a row to the [Map](map.md). `docs/parallax/tools/check_docs.py` fails on a missing
    stub.
