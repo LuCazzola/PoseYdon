@@ -33,7 +33,7 @@ Two corpora are made in code, so without the FBX SDK the suite needs no licensed
 | `--dataset` | Made by | Raw source | Recipe |
 |---|---|---|---|
 | `synthetic` (the default) | `tests/synthetic.py` | BVH text, two rigs with no mesh | Truebones' (`configs/data/synthetic.yaml`) |
-| `synthetic_glb` | `tests/synthetic_glb.py` | skinned GLB files, written byte by byte | Objaverse's `prepare`, `clips` and `reduce`, inherited; its own paths, `source:` block, blacklist and loader (`configs/data/synthetic_glb.yaml`) |
+| `synthetic_glb` | `tests/synthetic_glb.py` | skinned GLB files, written byte by byte | Objaverse's `prepare` and `clips`, inherited; Truebones' `reduce`; its own paths, `source:` block, blacklist and loader (`configs/data/synthetic_glb.yaml`) |
 
 Each is written and taken through every stage afresh at the start of a run that names it
 (`tests/conftest.py`, into `data/<name>/` and `data/_raw/<name>/`, ignored by git), a single test file

@@ -23,9 +23,9 @@ written by the tests themselves, neither through `poseydon.io`:
 - `synthetic` (`tests/synthetic.py`): two rigs as BVH text, through Truebones' preparation and
   reduction lists. One is Z-up with a zero-length child of the root; the other has a locator above
   the body and a joint that never moves.
-- `synthetic_glb` (`tests/synthetic_glb.py`): skinned GLB rigs, through the `prepare`, `clips` and
-  `reduce` lists of `configs/data/objaverse.yaml`, inherited untouched. Its own are the paths, the
-  whole `source:` block (Objaverse's settings with its own clip index and cache), an empty blacklist and a smaller loader (`configs/data/synthetic_glb.yaml`). This is the corpus on which the mesh round trip
+- `synthetic_glb` (`tests/synthetic_glb.py`): skinned GLB rigs, through the `prepare` and
+  `clips` lists of `configs/data/objaverse.yaml`, inherited untouched, and Truebones' `reduce` list.
+  Its own are the paths, the `reduce:` list, the whole `source:` block (Objaverse's settings with its own clip index and cache), an empty blacklist and a smaller loader (`configs/data/synthetic_glb.yaml`). This is the corpus on which the mesh round trip
   (`test_round_trip_mesh`) runs without the FBX SDK.
 
 `synthetic_glb` is one rig and one walk plus variations, each a property of real assets with a
@@ -43,6 +43,7 @@ to it:
 | a rig left with 3 joints | absent from the index, recorded among the corpus's dropped clips as `3 joints outside [8, 150]` (the `joint_range` filter; the record does not name it) |
 | a root, a mid-chain joint and a zero-length leaf no vertex follows, each with a bind turn | removed by `prune_unskinned` as `root`, `passthrough` and `leaf` |
 | a clip in which that root turns and travels, carrying the trajectory, and that mid-chain joint holds a turn off its bind | kept whole, and the same three joints removed as the same kinds |
+| a skinned zero-length leaf that turns, as Bear's `NPC_*Arm2_ForearmTwist2` does | kept by the reduction, which removes no joint of any rig; every joint a vertex follows reaches the model view |
 
 The rigs also carry an armature scaled to centimetres, nodes stored out of hierarchy order, a skin on
 two meshes, a mirrored and unevenly scaled armature given as a matrix, a channel that drives no node,

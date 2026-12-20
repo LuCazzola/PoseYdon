@@ -1,10 +1,10 @@
 """A second synthetic corpus: skinned GLB rigs built here byte by byte, without
-`poseydon.io`, and taken through Objaverse's recipe (`configs/data/synthetic_glb.yaml`).
+`poseydon.io`, and taken through Objaverse's recipe with Truebones' reduction (`configs/data/synthetic_glb.yaml`).
 
 It is one small rig and one walk, plus variations. Each variation gives the rig
 (`RIGS`) or the clip (`TAKES`) one property real assets have: `seen` names it and
 `expect` says what the pipeline must make of it (kept, cut, or dropped by which
-filter). `REMOVED` is the same for the joints no vertex follows.
+filter). `REMOVED` is the same for the joints no vertex follows, `REDUCED` for the joints the reduction removes.
 """
 
 from __future__ import annotations
@@ -96,10 +96,14 @@ TAKES = (
 )
 #: The joints no vertex follows, and how `prune_unskinned` must remove each.
 REMOVED = {"Nub": "leaf", "Ctrl": "root", "Neck": "passthrough"}
+#: What the reduction (Truebones' `reduce:` list) must remove from each kept rig, and how: nothing. Critter's
+#: `HeadTwist` is a zero-length leaf, as an End Site is, but it turns its skin, so `drop_end_sites` keeps it.
+REDUCED: dict[str, str] = {}
 
 
 def _critter(name: str, seen: str, size: float, facing: dict | None, *, armature: tuple[float, float, float] | None = None,
-             limbs: bool = True, expect: str = "kept", takes: dict[str, int | str] | None = None) -> Rig:
+             limbs: bool = True, expect: str = "kept", takes: dict[str, int | str] | None = None,
+             twist: bool = False) -> Rig:
     def limb(side: str, z: float) -> list[Joint]:
         return [
             Joint(f"{side}Thigh", "Pelvis", (0, -5 * size, 9 * z * size)),
@@ -117,13 +121,15 @@ def _critter(name: str, seen: str, size: float, facing: dict | None, *, armature
         Joint("Head", "Neck", (0, 8 * size, 0)),
         Joint("Nub", "Head", (0, 0, 0), bind=(10, 20, 30), skinned=False),
         *(limb("L", -1.0) + limb("R", 1.0) if limbs else ()),
+        *([Joint("HeadTwist", "Head", (0, 0, 0))] if twist else []),
     ]
     return Rig(name, seen, expect, tuple(joints), facing, armature, takes=takes)
 
 
 PAIR = {"pair": {"right": "RThigh", "left": "LThigh"}}
 RIGS = (
-    _critter("Critter", "an armature in centimetres, nodes stored out of order, a skin on two meshes", 1.0, PAIR),
+    _critter("Critter", "an armature in centimetres, nodes stored out of order, a skin on two meshes, "
+             "a zero-length leaf under the head that turns its skin", 1.0, PAIR, twist=True),
     _critter("Stub", "a manifest with no facing pair", 0.4, None),
     _critter("Mirror", "an armature given as a matrix that mirrors and stretches, an unevenly scaled joint, "
              "a channel that drives no node, an extra yaw in the manifest", 0.7, {**PAIR, "extra_yaw_deg": 35.0},
