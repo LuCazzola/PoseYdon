@@ -28,7 +28,7 @@ def main() -> None:
         "--rigs",
         nargs="*",
         default=None,
-        help="Rig names to build (default: every rig under the dataset's `paths.root`)",
+        help="Rig names to build (default: every rig with clips under the dataset's `paths.root`)",
     )
     parser.add_argument(
         "--stats-only", action="store_true", help="only run the stats pass (no clips/skeleton/index)"
@@ -40,7 +40,8 @@ def main() -> None:
         "--out-root",
         type=Path,
         default=None,
-        help="where artefacts are written (default: the dataset's `paths.root`)",
+        help="where artefacts are written, the index and each rig's skeleton and stats files included "
+        "(default: `paths.root` for clips, `paths.rigs` for rig files, `paths.index` for the index)",
     )
     args, overrides = parser.parse_known_args()
 
@@ -48,7 +49,7 @@ def main() -> None:
     config = BuildConfig.from_config(composed, out=args.out_root, relabel=args.relabel)
 
     rig_names = args.rigs if args.rigs is not None else config.corpus.rigs(config.root)
-    print(f"building {len(rig_names)} rig(s) -> {config.out}")
+    print(f"building {len(rig_names)} rig(s): clips -> {config.out}, rig files -> {config.rig_out}, index -> {config.index}")
     for rig in rig_names:
         print(f"  {rig}")
 
