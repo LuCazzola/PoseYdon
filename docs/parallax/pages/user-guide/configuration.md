@@ -28,7 +28,7 @@ rather than checked, so a `str` field takes anything, `null` passes for any fiel
 unannotated constructor argument takes any value. Bare names in `features.blocks`
 and `losses:` fail only when the object is built.
 `poseydon list [kind]` prints every registry and the names in it (`registries()` in
-`src/poseydon/cli.py`); a kind it does not have exits 2 and names the kinds it has.
+`src/poseydon/cli.py`), and `--custom_imports <module>` (repeatable) imports a module first; a kind it does not have exits 2 and names the kinds it has.
 
 A config's `custom_imports` (top level and `data`) are imported before it is decoded, so
 a user can register a class of their own and name it the same way, without editing the
@@ -38,10 +38,12 @@ a prepare stage and a clip filter (`clips:`, the `CLIP_OPS` registry) registered
 outside the library, named only through `--custom_imports`, and checks the clips it wrote
 went through the stage, and that the clip the filter drops is not written but listed, with
 the filter's reason, in `<paths.root>/dropped.json`. The `quickstart-user-model`
-case of `test_wheel_outside_the_checkout` (`tests/test_quickstart.py`) does the same for a model:
-registered from a module beside the run, trained and sampled from its checkpoint by the installed
-wheel. `sample` needs the same `--custom_imports` as `train`: the checkpoint's recipe does not
-record them.
+case of `test_wheel_outside_the_checkout` (`tests/test_quickstart.py`) does the same from the installed
+wheel for a model, a prepare stage and a clip op, all registered by one module beside the run: `prepare`
+runs the stage and the clip op, `train` and `sample` the model. `sample` needs the same `--custom_imports`
+as `train`: the checkpoint's recipe does not record them. `poseydon export` and `poseydon list` take
+`--custom_imports` too: `export` rebuilds the clip's prepare chain, and `list` then prints the module's
+components beside the library's.
 
 Configs are draccus dataclasses (`src/poseydon/config.py`: `TrainConfig`, `SampleConfig`,
 `CorpusConfig`) filled from `configs/train.yaml`, `configs/sample.yaml` and

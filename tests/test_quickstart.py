@@ -8,6 +8,7 @@ rebuilt, exported with no clip of their own to borrow a facing from.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -20,12 +21,15 @@ import synthetic
 import torch
 
 from poseydon.api import _load_weights
+from poseydon.build.clips import CLIP_OPS
 from poseydon.build.corpus import cache_dir
 from poseydon.build.index import CorpusIndex
+from poseydon.build.prepare import PREPARE as PREPARE_STAGES
 from poseydon.build.prepare import similarity
 from poseydon.cli import main
-from poseydon.config import SampleConfig, load
+from poseydon.config import SampleConfig, load, load_data
 from poseydon.core.batch import Masks
+from poseydon.core.registry import entry_of
 from poseydon.data.collate import collate
 from poseydon.export.rig import RigRecord
 from poseydon.features import reconstruct
@@ -194,11 +198,19 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
 WHEEL_RIG = synthetic.RIGS[0].name
 PREPARE = ["prepare", "--data", synthetic.NAME]
 ANYTOP = ["--model", "anytop"]
+DATA = load_data(synthetic.NAME)
+USER_PREPARE = [*PREPARE, "--custom_imports", "mine",
+                f"--data.prepare={json.dumps([*map(entry_of, DATA.prepare), {'type': 'mine_stage'}])}",
+                f"--data.clips={json.dumps([*map(entry_of, DATA.clips), {'type': 'mine_filter'}])}"]
 # A model of the user's own, in `mine.py` beside the run: the wheel knows it only through `--custom_imports`.
 # It notes the command that ran it, so the test sees it both trained and sampled.
 MINE = ["--custom_imports", "mine", "--model.type", "mine"]
 USER_MODEL = """
 import sys
+import dataclasses
+from typing import ClassVar
+from poseydon.build.clips import CLIP_OPS, ClipOp
+from poseydon.build.prepare import PrepareStage
 from poseydon.models import MODELS, AnyTop
 
 @MODELS.register("mine")
@@ -207,6 +219,32 @@ class Mine(AnyTop):
         with open("mine.calls", "a") as calls:
             calls.write(sys.argv[1] + "\\n")
         return super().forward(*args, **kwargs)
+
+def note(what):
+    with open(what + ".calls", "a") as calls:
+        calls.write(sys.argv[1] + "\\n")
+
+@dataclasses.dataclass(frozen=True)
+class MineStage(PrepareStage):
+    name: ClassVar[str] = "mine_stage"
+
+    def fit(self, anim, resolved):
+        return {"seen": 1.0}
+
+    def apply(self, anim, params):
+        note("mine_stage")
+        return anim
+
+    def invert(self, anim, params):
+        return anim
+
+@CLIP_OPS.register("mine_filter")
+class MineFilter(ClipOp):
+    name = "mine_filter"
+
+    def windows(self, anim, clip_id):
+        note("mine_filter")
+        return [(0, anim.n_frames, 1)]
 """
 
 
@@ -219,18 +257,20 @@ def _sample(model: list[str]) -> list[str]:
             "--n_samples", "1"]
 
 
-def _quickstart(model: list[str]) -> list[list[str]]:
+def _quickstart(model: list[str], prepare: list[str] = PREPARE, imports: list[str] | None = None) -> list[list[str]]:
     return [
-        PREPARE,
+        prepare,
         ["train", *_train(model), "--out", "runs", "--quiet"],
         ["sample", *_sample(model), "--checkpoint", "runs/*/checkpoints/last.ckpt", "--out", "samples"],
         ["export", f"samples/{WHEEL_RIG}__sample_000.anim.npz", "--corpus", str(synthetic.ROOT), "--rig", WHEEL_RIG,
-         "--out", "generated.bvh", "--representation", "source"],
+         "--out", "generated.bvh", "--representation", "source", *(imports or [])],
     ]
 
 
 TRAIN, SAMPLE, QUICKSTART = _train(ANYTOP), _sample(ANYTOP), _quickstart(ANYTOP)
-USER_QUICKSTART = [f"open('mine.py', 'w').write({USER_MODEL!r})", *_quickstart(MINE)]
+USER_LIST = ["list", "--custom_imports", "mine"]
+USER_QUICKSTART = [f"open('mine.py', 'w').write({USER_MODEL!r})", *_quickstart(MINE, USER_PREPARE, ["--custom_imports", "mine"]),
+                   USER_LIST]
 # The same four steps as Python, the way the user guide's quickstart writes them.
 PYTHON_QUICKSTART = f"""
 from poseydon.api import export, prepare, sample, train
@@ -253,12 +293,13 @@ export(clip, corpus={str(synthetic.ROOT)!r}, rig={WHEEL_RIG!r}, out="generated.b
 def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: str | None, tmp_path, monkeypatch):
     """The wheel's own files, run from an empty folder with the checkout out of reach.
     Its dependencies are this environment's, so the wheel's declared ones are not checked.
+    The user case registers a model, a prepare stage and a clip op of the user's own, and `poseydon list` names them.
     `missing` is a file a command still looks for in the working folder: an expected failure.
     `prepare` builds the synthetic corpus from its raw files alone, written there first.
     An argument holding `*` is a path globbed in that folder when its command runs; a string step is Python."""
     python, empty = tmp_path / "venv" / "bin" / "python", tmp_path / "empty"
     empty.mkdir()
-    prepares = PREPARE in commands or PYTHON_QUICKSTART in commands
+    prepares = any(isinstance(c, list) and c[:1] == ["prepare"] for c in commands) or PYTHON_QUICKSTART in commands
     if prepares:
         with monkeypatch.context() as here:
             here.chdir(empty)
@@ -272,6 +313,7 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
     where = subprocess.run([python, "-c", "import poseydon; print(poseydon.__file__)"], cwd=empty, env=env,
                            capture_output=True, text=True, check=True).stdout
     assert str(tmp_path) in where, f"poseydon was imported from {where.strip()}, not from the wheel"
+    listed = ""
     for command in commands:
         if isinstance(command, str):
             argv, what = [python, "-c", command], "the quickstart's Python from the wheel"
@@ -283,9 +325,19 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
             assert run.returncode != 0 and missing in run.stderr, f"{what} no longer fails on {missing}: {run.stderr[-500:]}"
             pytest.xfail(f"{what} reads {missing} from the working folder, and the wheel carries none")
         assert run.returncode == 0, f"{what}: {run.stderr[-500:]}"
+        if command == USER_LIST:
+            listed = run.stdout
     if commands == USER_QUICKSTART:
         ran = set((empty / "mine.calls").read_text().split()) if (empty / "mine.calls").is_file() else set()
         assert ran == {"train", "sample"}, f"the user's own model ran under {sorted(ran)}, not under train and sample"
+        for what, kind, registry in (("mine_stage", "prepare", PREPARE_STAGES), ("mine_filter", "clips", CLIP_OPS)):
+            noted = set((empty / f"{what}.calls").read_text().split()) if (empty / f"{what}.calls").is_file() else set()
+            assert "prepare" in noted, f"the user's {kind} `{what}` did not run under prepare"
+            block = ("\n" + listed).split(f"\n{kind}:\n", 1)[-1].split(":\n", 1)[0]
+            names = [f"  {name}\n" for name in [*registry.names(), what]]
+            assert all(n in block for n in names), f"`poseydon list --custom_imports mine` does not print {what} beside the library's {kind}"
+        models = ("\n" + listed).split("\nmodels:\n", 1)[-1].split(":\n", 1)[0]
+        assert "  mine\n" in models, "`poseydon list --custom_imports mine` does not print the user's model"
     if commands in (QUICKSTART, [PYTHON_QUICKSTART], USER_QUICKSTART):
         back = BVH.read(empty / "generated.bvh")
         source = BVH.read(empty / synthetic.RAW / "source" / WHEEL_RIG / "rest.bvh")
