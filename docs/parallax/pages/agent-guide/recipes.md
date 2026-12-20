@@ -70,14 +70,15 @@ stages and reduce rules.
    which trim or drop clips in stage 1 (default none), are optional.
 3. Manifests go to `<paths.rigs>`, then follow the rig recipe for every rig. The test
    suite takes `--dataset <name>` and reads `data/<name>/index.jsonl`, so keep
-   `paths.root` at `data/<name>`. Both stages write each rig's files (`preproc.npz`, `report.json`,
-   `skeleton.npz`, `stats.npz`) to `<paths.rigs>/<Rig>/` and the index to `paths.index`, which
-   training reads; clips go under `paths.root` (`src/poseydon/build/run.py`,
-   `src/poseydon/build/pipeline.py`). `--out-root` of `scripts/build_features.py` puts every
-   stage-2 file under one folder instead. `poseydon export --corpus` and the motion verifier still
-   read `<paths.root>/rigs`, so keep `paths.rigs` there for a corpus you export from or verify. The
-   test suite reads `data/<name>/index.jsonl` and `data/<name>/rigs/`, so a dataset it tests keeps
-   both paths at those defaults.
+   `paths.root` at `data/<name>`. Stage 1 writes `preproc.npz` and
+   `<paths.rigs>/<Rig>/report.json` (`src/poseydon/build/run.py`). Stage 2 writes `skeleton.npz`
+   and `stats.npz` to the same `<paths.rigs>/<Rig>/` folder and the index to `paths.index`, which
+   training reads (`src/poseydon/build/pipeline.py`). Clips go under `paths.root`. `--out-root` of
+   `scripts/build_features.py` puts every stage-2 file under one folder instead.
+   `poseydon export --corpus` and the motion verifier still read `<paths.root>/rigs`, so keep
+   `paths.rigs` there for a corpus you export from or verify. The test suite reads
+   `data/<name>/index.jsonl` and `data/<name>/rigs/`, so a dataset it tests keeps both paths at
+   those defaults.
 
 ## A library package or module
 
