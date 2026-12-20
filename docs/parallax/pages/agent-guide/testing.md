@@ -82,7 +82,7 @@ A known gap is reported as an expected failure, and the test requires the gap's 
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
 `generate` (`CANNOT_GENERATE`).
 
-`tests/test_rules.py` holds the written repo rules a scan can check (`.skills/meridian/RULES.md` names each one's test). Today it holds fourteen:
+`tests/test_rules.py` holds the written repo rules a scan can check (`.skills/meridian/RULES.md` names each one's test). Today it holds fifteen:
 no tracked file under `src`, `configs`, `scripts`, `tools`, the docs pages or `README.md` sends the reader to a
 specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
 The site is public, so no tracked file under the docs pages or `README.md` holds a home path
@@ -147,6 +147,11 @@ matrix-element difference, or frames for `n_frames`) in its own comment or the c
 Every module-level `Registry(...)` under `src/poseydon/` is in `registries()` (`src/poseydon/cli.py`),
 so `poseydon list` prints it with its names; `poseydon list` with a kind it does not have exits 2.
 Every package `__init__.py` under `src/poseydon/` declares `__all__`, its public names, and each name it lists is an attribute of the package or a submodule found by `importlib.util.find_spec` (so `poseydon.io.fbx` counts without the FBX SDK).
+The rule table and the rule tests agree: every row of `.skills/meridian/RULES.md` begins its
+"Enforced by" column with `Lint`, `Test`, `Hook`, `Review question` or `Judgement:` and a reason, a
+`Test` row cites a test, every backticked `test_*` name the "Enforced by" column cites is defined in some
+`tests/test_*.py`, and every test in `tests/test_rules.py` is cited by a row. A new rule test
+therefore lands with the row that cites it.
 The [map](map.md) names every package under `src/poseydon/`, every tracked file under `scripts/`
 (`__init__.py` aside) and every tracked `tests/test_*.py`, by its path in backticks (a test file
 may go by its bare name); `tools/probe_*.py` is covered by the glob the map already writes.

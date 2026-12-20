@@ -6,7 +6,8 @@ third-party module the library imports is a declared dependency of the wheel, an
 what the Generation page says each knows nothing about; every tracked rig manifest names its joints, never indexes them; every `noqa` names its rule and its reason; no
 comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; the docs map names every
 package, script and test file; `poseydon list` shows every registry the library defines; every package declares `__all__`
-and each name it lists imports; and the docs check passes."""
+and each name it lists imports; every row of the rule table names its check, each test it cites exists and each test here
+is cited; and the docs check passes."""
 
 import ast
 import importlib
@@ -422,3 +423,50 @@ def test_every_package_declares_its_public_names():
             if not hasattr(module, name) and importlib.util.find_spec(f"{module_name}.{name}") is None:
                 found.append(f"{path}: lists {name!r}, which does not import")
     assert not found, "a package's public names (__all__) are missing or do not import:\n" + "\n".join(found)
+
+
+CHECK_KINDS = ("Lint", "Test", "Hook", "Review question", "Judgement:")
+
+
+def test_every_rule_names_its_check():
+    """Every row of `.skills/meridian/RULES.md` names its check in its "Enforced by" column, every `test_*`
+    a row cites is defined in a `tests/test_*.py`, and every test here is cited by a row (L6)."""
+    root = Path(__file__).resolve().parents[1]
+    text = (root / ".skills/meridian/RULES.md").read_text(encoding="utf-8")
+    rows = []
+    for line in text.splitlines():
+        match = re.match(r"^\| ([A-Z]\d+) \|", line)
+        if match:
+            rows.append((match.group(1), line.strip().strip("|").split("|")[-1].strip()))
+    assert len(rows) >= 30, f"the scan found only {len(rows)} rule rows in RULES.md"
+    citing = {}
+    for rule_id, cell in rows:
+        for name in re.findall(r"`(test_\w+)`", cell):
+            citing.setdefault(name, []).append(rule_id)
+    defined, in_rules = set(), set()
+    for path in sorted((root / "tests").glob("test_*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        names = {
+            node.name for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_")
+        }
+        defined |= names
+        if path.name == "test_rules.py":
+            in_rules = names
+    names_check, no_reason, no_test, undefined = [], [], [], []
+    for rule_id, cell in rows:
+        if not cell.startswith(CHECK_KINDS):
+            names_check.append(
+                f"{rule_id}: the Enforced by column names no check (Lint, Test, Hook, Review question or Judgement:)"
+            )
+        if cell.startswith("Judgement:") and not cell[len("Judgement:"):].strip():
+            no_reason.append(f"{rule_id}: Judgement gives no reason")
+        cited = re.findall(r"`(test_\w+)`", cell)
+        if cell.startswith("Test") and not cited:
+            no_test.append(f"{rule_id}: says Test but cites no test")
+        for name in cited:
+            if name not in defined:
+                undefined.append(f"{rule_id}: cites `{name}`, which no tests/test_*.py defines")
+    uncited = [f"tests/test_rules.py: `{name}` is cited by no row of RULES.md" for name in sorted(in_rules) if name not in citing]
+    found = names_check + no_reason + no_test + undefined + uncited
+    assert not found, "the rule table (.skills/meridian/RULES.md) and the rule tests disagree:\n" + "\n".join(found)
