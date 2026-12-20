@@ -32,3 +32,28 @@ written by `tools/build_rest_fbx.py` and read by `src/poseydon/build/sources.py`
 The repo is meant to be foundational: new rigs, datasets, representations, models and
 processes keep arriving. So what a character or dataset needs lives in data and configs,
 not in code. That is also the owner's stated reason (rule P7 in `.skills/meridian/RULES.md`).
+
+## The quickstart: commands or a few lines of Python
+
+The owner asks that the quickstart (prepare, train, sample, export) be reachable as one
+command each or as a few lines of Python (`GOALS.md`, goal 2). Both are the same code:
+`poseydon prepare`, `train`, `sample` and `export` (`src/poseydon/cli.py`) load a config and
+call the function of the same name in `src/poseydon/api.py`, which takes that config.
+
+```python
+from poseydon.api import export, prepare, sample, train
+from poseydon.config import CorpusConfig, SampleConfig, TrainConfig, load
+
+overrides = ["--data", "<dataset>"]   # any `--key value` a command takes
+prepare(load(CorpusConfig, "build", overrides))
+run = train(load(TrainConfig, "train", overrides))
+clips = sample(load(SampleConfig, "sample", [*overrides, "--skeleton", "<Rig>"]),
+               checkpoint=run / "checkpoints" / "last.ckpt")
+export(clips[0], corpus="<the dataset's paths.root>", rig="<Rig>", out="clip.bvh",
+       representation="source")
+```
+
+`prepare` returns what each stage wrote, warned and failed on; `train` returns its run's
+directory; `sample` returns one file per sample, the `.anim.npz` that `export` reads. Where
+`train`, `sample` or `export` would print an error and exit non-zero, its function raises. `test_wheel_outside_the_checkout` runs these steps from the installed
+wheel both ways ([Verification](verification.md)).

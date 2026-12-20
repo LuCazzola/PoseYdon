@@ -43,10 +43,9 @@ class MotionTask(nn.Module):
         self.model = model
         self.process = process
         self.losses = list(losses)
-        #: Report each loss split by the noise level it was measured at.
-        #: On by default: it is a handful of reductions per step against a
-        #: model forward and backward, and without it a diffusion loss curve is
-        #: close to unreadable.
+        #: Report each loss split by the noise level it was measured at. On by default: a
+        #: handful of reductions per step against a model forward and backward, and without
+        #: it a diffusion loss curve is close to unreadable.
         self.noise_quartiles = noise_quartiles
 
     def setup_checks(self, batch: MotionBatch) -> None:
@@ -73,10 +72,8 @@ class MotionTask(nn.Module):
         z_t = self.process.corrupt(z0, t, noise)
 
         cond = batch.cond
-        # The crop offset lives on the batch and reached neither model: nothing
-        # wrote it into `cond`, so MoDiffAE always took its zeros default and
-        # AnyTop its None. Every window was encoded as if it began at frame 0.
-        # Injected here rather than as a conditioner because it is a property of
+        # The crop offset lives on the batch; left out of `cond`, every window was encoded as if it
+        # began at frame 0. Injected here rather than as a conditioner because it is a property of
         # the WINDOW, which `Conditioner.extract` does not see.
         payloads = {**cond.payloads, "crop_start": batch.window.start}
         if CLEAN_MOTION in self.model.requires:
@@ -135,10 +132,9 @@ class MotionTask(nn.Module):
                 # Unreduced, for per-rig averages; `(B,)`, so not loggable as is.
                 out[f"{name}/{PER_SAMPLE}"] = values.detach()
 
-            # And per feature block, where the term can separate them. A single
-            # number over the whole vector cannot say whether the model is
-            # struggling with positions or with rotations, and those are the
-            # cases that call for different fixes.
+            # And per feature block, where the term can separate them: one number over the whole
+            # vector cannot say whether the model struggles with positions or with rotations, and
+            # those call for different fixes.
             blocks = term.per_sample_blocks(x0_hat, batch.x, batch, aux)
             # Batch mean only: split again by noise quartile it was twenty
             # more curves, and the per-loss quartiles already say which noise

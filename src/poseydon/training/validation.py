@@ -98,6 +98,7 @@ class RetargetValidation(L.Callback):
         run_at_start: bool = True,
         seed: int = 0,
         guidance_scales: Sequence[float] = (1.0,),
+        reconstruct: Any = None,
     ) -> None:
         if every_n_steps <= 0:
             raise ValueError(f"every_n_steps must be positive, got {every_n_steps}")
@@ -109,24 +110,15 @@ class RetargetValidation(L.Callback):
         self.every_n_steps = every_n_steps
         self.run_at_start = run_at_start
         self.seed = seed
-        # EVERY scale in this list is sampled, as its own retarget, and a run
-        # that trains `model.cond_drop` wants several: guidance is a dial whose
-        # useful setting is a property of the checkpoint, not of the method, so
-        # the only way to know is to watch the sweep move as training runs.
-        # `(1.0,)` alone is what a run without a trained null latent gets:
-        # scale 1 is the identity, so it is one unwrapped conditional retarget
-        # per pair -- exactly the single observation this made before.
-        #
-        # Every scale shares one z_T -- see `_one`. Without that the sweep
-        # compares a guidance scale against a different noise draw, which is
-        # the one comparison it must not make.
+        self.reconstruct = reconstruct
+        # EVERY scale is sampled as its own retarget: a useful guidance scale is a property of the checkpoint,
+        # so a run training `model.cond_drop` watches the sweep move. `(1.0,)` (the identity) is one unwrapped
+        # conditional retarget per pair. All scales share one z_T (see `_one`), else the sweep compares noise.
         if not guidance_scales:
             raise ValueError("guidance_scales is empty: nothing would be sampled")
         self.guidance_scales = [float(g) for g in guidance_scales]
-        # Content clips already rendered and pushed. The source animation does
-        # not change with the step or the scale, so it is uploaded on the FIRST
-        # firing and never again -- it is there to say what the retarget was
-        # asked to reproduce, and a copy per firing is the same clip 24 times.
+        # Content clips already rendered and pushed. The source does not change with step or scale, so it is
+        # uploaded on the FIRST firing only, to say what the retarget was asked to reproduce.
         self._source_pushed: set[str] = set()
 
     # -- Lightning hooks ---------------------------------------------------
@@ -193,10 +185,8 @@ class RetargetValidation(L.Callback):
         """This pair at every guidance scale, from the same starting noise."""
         scalars: dict[str, float] = {}
         for scale in self.guidance_scales:
-            # Re-seeded per scale, so every scale denoises the SAME z_T and the
-            # differences between them are the guidance and nothing else. The
-            # alternative -- letting the generator run on -- gives each scale a
-            # fresh draw, and then a sweep reports noise as if it were signal.
+            # Re-seeded per scale so every scale denoises the SAME z_T and their differences are the
+            # guidance alone; a generator left to run on gives each scale a fresh draw, noise read as signal.
             generator.manual_seed(self.seed + step)
             # A directory per scale, so the nine files of a three-pair sweep do
             # not overwrite each other: `run_retarget` names a file from the rig
@@ -213,6 +203,7 @@ class RetargetValidation(L.Callback):
                 out_dir=out,
                 device=device,
                 generator=generator,
+                reconstruct=self.reconstruct,
                 guidance_scale=scale,
             )
             metrics = retarget_metrics(
@@ -325,10 +316,8 @@ class RetargetValidation(L.Callback):
         """
         if not scalars:
             return
-        # Per (scale, metric) across PAIRS, logged as `retarget/<metric>/<scale>`.
-        # Grouping on the metric name alone would average g0.0 together with
-        # g2.5 and report the sweep's midpoint as the run's score -- a number
-        # that moves when a scale is added.
+        # Per (scale, metric) across PAIRS, logged as `retarget/<metric>/<scale>`: grouping on the metric
+        # alone would average g0.0 with g2.5 and report the sweep's midpoint, which moves when a scale is added.
         by_metric: dict[tuple[str, str], list[float]] = {}
         for key, value in scalars.items():
             _, _, scale, metric = key.split("/")

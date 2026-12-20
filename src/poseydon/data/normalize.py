@@ -24,42 +24,32 @@ from poseydon.core.spec import FeatureSpec
 # (`data_loaders/truebones/data/dataset.py:159`, `std += 1e-6 # for stability`).
 STD_EPSILON = 1e-6
 
-#: Below this, a channel is treated as CONSTANT and left unscaled (std 1.0)
-#: rather than divided by something near zero.
-#:
-#: `STD_EPSILON` alone is not a guard, it is an amplifier. A channel that never
-#: varies gets `std = 0 + 1e-6`, so dividing by it multiplies by a million.
-#:
-#: Centring hides that for a constant channel -- the value becomes 0 before the
-#: divide -- and every real block is centred now. It was found the hard way,
-#: when `rot6d` still shipped `center: false`: a joint that never rotates
-#: carried a raw ~1.0 straight into `1.0 / 1e-6 = 1e6`, across 12 of 73 rigs
-#: and 144 channels sitting exactly at the epsilon, reaching ~16% of batches
-#: under balanced sampling and putting `simple` at ~1e10.
-#:
-#: The floor stays, and is not redundant: centring only removes the MEAN, so a
-#: channel with a tiny but non-zero spread still divides by something near
-#: zero and amplifies float noise. `rot6d` is centred now (see
-#: `configs/features/default.yaml`), so that specific 1e6 cannot recur -- this
-#: guards the general case, whatever a future policy centres or does not.
-#:
-#: 1e-4 is not a guess. Across all 73 rigs and every block, 168 channels fall
-#: below 1e-4 and 168 below 1e-3 -- the SAME channels, because nothing at all
-#: lies in that decade -- while the 1st percentile of real variation is 4.9e-3.
-#: The threshold sits in an empty gap, so its exact value changes nothing.
-#:
-#: This is a deliberate divergence from the reference, which applies the bare
-#: `+ 1e-6` and has no such guard. The arithmetic there is faithfully copied;
-#: what differs is that this corpus contains zero-variance `rot6d` channels.
-#: A channel with no variance carries no information, and scaling float noise
-#: by a million does not create any -- it only drowns the channels that do.
+#: Below this, a channel is CONSTANT and left unscaled (std 1.0) rather than divided by something near zero, which
+#: `STD_EPSILON` alone would amplify a millionfold. A deliberate divergence from the reference; why it stays and why
+#: 1e-4 is in `_unscale_constants`.
 STD_CONSTANT_THRESHOLD = 1e-4
 
 
 def _unscale_constants(std: np.ndarray) -> np.ndarray:
     """Leave constant channels alone instead of dividing by ~zero.
 
-    See :data:`STD_CONSTANT_THRESHOLD` for why this exists and why 1e-4.
+    `STD_EPSILON` alone is an amplifier, not a guard: a channel that never
+    varies gets `std = 0 + 1e-6`. Centring hides that (the value is 0 before
+    the divide), but when `rot6d` still shipped `center: false` a joint that
+    never rotates carried a raw ~1.0 into `1.0 / 1e-6 = 1e6`, across 12 of 73
+    rigs and 144 channels at the epsilon, reaching ~16% of batches under
+    balanced sampling and putting `simple` at ~1e10. `rot6d` is centred now
+    (`configs/features/default.yaml`), but centring only removes the MEAN, so
+    the floor still guards a tiny non-zero spread, whatever a future policy
+    centres.
+
+    1e-4 is not a guess: across all 73 rigs and every block the same 168
+    channels fall below 1e-4 and below 1e-3, while the 1st percentile of real
+    variation is 4.9e-3, so the threshold sits in an empty gap and its exact
+    value changes nothing. The reference applies the bare `+ 1e-6` with no such
+    guard; this corpus differs in carrying zero-variance `rot6d` channels, and
+    scaling their float noise by a million only drowns the channels that carry
+    information.
     """
     return np.where(std < STD_CONSTANT_THRESHOLD, 1.0, std)
 

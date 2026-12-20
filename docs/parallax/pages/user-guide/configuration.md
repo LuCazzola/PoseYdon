@@ -6,27 +6,42 @@ Code: `src/poseydon/config.py`, `src/poseydon/core/registry.py`, `src/poseydon/c
 
 Each config slot that builds an object names a registered class by `type:`. The rest of
 the entry becomes its arguments, as in mmengine's `build_from_cfg`
-(`src/poseydon/core/registry.py`). `features.blocks` and `conditioners:` list bare names,
-and `losses:` maps each name to its weight. A conditioner is built with no arguments
-(`CONDITIONERS.get(name)()` in `src/poseydon/data/dataset.py` and `collate.py`), so
-`topology`'s `max_path` and `joint_names`'s `cache` (`DEFAULT_JOINT_NAME_CACHE`, Truebones' T5 cache,
-for every dataset) keep their defaults. `reconstruct:` in `configs/sample.yaml` is not a
-registry slot either: a `Reconstruct` dataclass names its reconstructor by `name:`, and
-`iterations` and `smoothness` repeat `SolvedPositions`' defaults. Each slot has
+(`src/poseydon/core/registry.py`). An entry that sets no argument may be the bare name,
+read as `{type: <name>}`. `features.blocks` lists bare names only,
+and `losses:` maps each name to its weight. `conditioners:` is a `type:` slot:
+`[{type: topology, max_path: 3}, tpose]` builds `topology` with its own hop cap, which
+must equal the model's `max_path`, and `{type: joint_names, cache: <file>}` points at another
+embedding table. Batching needs no configured instance: `Conditioner.collate` is a classmethod
+(`src/poseydon/data/collate.py`). The default for `cache` is
+`JOINT_NAME_CACHE` in the corpus's own `cache_dir`, so `<paths.root>/cache/joint_names_t5.npz`. It is read
+on the first clip and built per corpus by `tools/build_joint_name_cache.py --corpus <paths.root>`, which cleans
+each name with the rig-specific rules of `configs/text/t5_joint_names.yaml` (`--rules`): the reference's prefixes
+to strip and tails to trim. `reconstruct:` in `configs/sample.yaml` is a `type:`
+slot of `RECONSTRUCTORS`: `{type: positions_ik, learning_rate: 0.2}` sets the solver's own
+arguments, and an argument a reconstructor does not take (`iterations` on `fk`) fails when the
+config loads. It defaults to `null`, which takes the reconstruction the checkpoint's recipe
+records. Each slot has
 its own registry, so short names only need to be unique within that slot. The registry
 generates each class's config dataclass from its constructor signature. In a `type:`
 slot, an unknown key or an unknown type fails when the config loads; values are coerced
 rather than checked, so a `str` field takes anything, `null` passes for any field, and an
-unannotated constructor argument takes any value. Bare names in `features.blocks`,
-`conditioners:` and `losses:` fail only when the object is built.
+unannotated constructor argument takes any value. Bare names in `features.blocks`
+and `losses:` fail only when the object is built.
 `poseydon list [kind]` prints every registry and the names in it (`registries()` in
-`src/poseydon/cli.py`).
-`schedules:` prints empty: the latent-mix schedules sit in a plain dict, not in `SCHEDULES`.
+`src/poseydon/cli.py`); a kind it does not have exits 2 and names the kinds it has.
 
 A config's `custom_imports` (top level and `data`) are imported before it is decoded, so
 a user can register a class of their own and name it the same way, without editing the
 library. One module given on the command line (`--custom_imports my.module`) is read as a
-list of one.
+list of one. `test_stage1_survives_a_broken_rig` (`tests/test_roundtrip.py`) runs stage 1 with
+a prepare stage and a clip filter (`clips:`, the `CLIP_OPS` registry) registered by a module
+outside the library, named only through `--custom_imports`, and checks the clips it wrote
+went through the stage, and that the clip the filter drops is not written but listed, with
+the filter's reason, in `<paths.root>/dropped.json`. The `quickstart-user-model`
+case of `test_wheel_outside_the_checkout` (`tests/test_quickstart.py`) does the same for a model:
+registered from a module beside the run, trained and sampled from its checkpoint by the installed
+wheel. `sample` needs the same `--custom_imports` as `train`: the checkpoint's recipe does not
+record them.
 
 Configs are draccus dataclasses (`src/poseydon/config.py`: `TrainConfig`, `SampleConfig`,
 `CorpusConfig`) filled from `configs/train.yaml`, `configs/sample.yaml` and
@@ -38,7 +53,12 @@ file with that `type:`, so `--model.type anytop` is `--model anytop`
 (`configs/model/anytop.yaml`). A type no file has, such as a custom component, starts
 from its constructor defaults, and two files of one type is an error naming both;
 then dotted values set single keys (`--data.loader.batch_size 32`).
-`poseydon train --print-config` shows the result. A dataset is one file under
+`poseydon train --print-config` shows the result. The folder is the working folder's
+`configs/`; where there is none, an installed wheel reads its own copy (`pyproject.toml`
+packs `configs/` into it as `poseydon/configs`), and `--config-dir` names another. `tests/test_config.py` decodes every
+file of every group (all but `configs/verify/`, which has its own loader) in each command
+that includes the group, so a renamed field fails in the gate even for a dataset whose
+files only the owner's machine holds. A dataset is one file under
 `configs/data/`, and it reads top to bottom as the life of one clip: `paths`, `source`,
 `prepare` (stage 1), `clips`, `reduce` and `labels` (stage 2), `corpus` (where stage 2 finds the
 prepared clips), `filter`, `loader`. The order is not quite the run's: stage 1 applies the `clips`

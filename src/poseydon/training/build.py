@@ -2,9 +2,9 @@
 
 Every component is a registry name: a config entry names its class by
 ``type:`` (`poseydon.core.registry.Registry.build`), and list slots whose
-entries take no arguments -- features, conditioners, losses -- by the bare
-name. `poseydon.config.load` imports a config's ``custom_imports`` before
-decoding it, so a user's own registered class can be named the same way.
+entries take no arguments -- features, losses -- by the bare name.
+`poseydon.config.load` imports a config's ``custom_imports`` before decoding
+it, so a user's own registered class can be named the same way.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from pathlib import Path
 
 from poseydon.augment.base import AUGMENTATIONS
 from poseydon.build.index import CorpusIndex, clip_id
+from poseydon.conditioners.base import CONDITIONERS
 from poseydon.config import RunConfig, TrainConfig
 from poseydon.data.dataset import MotionDataset
 from poseydon.data.window import WINDOWS
@@ -62,12 +63,9 @@ def blacklist_files(paths, index: CorpusIndex) -> tuple[list[str], list[str]]:
 
 def build_dataset(config: RunConfig, split: str | None = None) -> MotionDataset:
     index = CorpusIndex.load(Path(config.data.paths.index))
-    # Clips this run must never see. Applied here rather than inside
-    # `MotionDataset` because this is the one place a config becomes a dataset,
-    # and both `train` and `sample` come through it.
-    # Gated on the CONTENTS, not on the block: the default block is present and
-    # empty, and `without` on two empty sets is a full copy of the index for
-    # nothing.
+    # Clips this run must never see, applied here rather than in `MotionDataset`: the one place a config
+    # becomes a dataset, for both `train` and `sample`. Gated on the CONTENTS, not the block: the default
+    # block is present and empty, and `without` on two empty sets copies the whole index for nothing.
     block = config.data.filter.blacklist
     skeletons, clips = list(block.skeletons), list(block.clips)
     listed = blacklist_files(block.files, index)
@@ -80,7 +78,7 @@ def build_dataset(config: RunConfig, split: str | None = None) -> MotionDataset:
         manifest_dir=config.data.paths.rigs,
         features=list(config.features.blocks),
         window=WINDOWS.build(config.data.loader.window),
-        conditioners=list(config.conditioners),
+        conditioners=CONDITIONERS.build_all(config.conditioners),
         augmentations=AUGMENTATIONS.build_all(config.augmentations),
         split=split,
         seed=config.seed,
@@ -156,16 +154,15 @@ def build_validation(config: TrainConfig, run_dir: Path, dataset) -> object | No
     if block is None or not block.pairs:
         return None
     from poseydon.sampling.diffusion import DDPM
+    from poseydon.training.recipe import recipe_of
     from poseydon.training.validation import RetargetValidation
 
     # `is None`, not `or`: an empty list stays empty and is refused downstream.
     configured = block.guidance_scales
     scales = [1.0] if configured is None else [float(g) for g in configured]
-    # Any scale but 1 samples the unconditional branch, which needs the null
-    # latent only `cond_drop > 0` trains. Asked of a model without one, every
-    # such scale raised and took its whole pair down with it, the 1.0 baseline
-    # included, so the default config observed nothing. Keep what this model
-    # can answer, and say what was dropped.
+    # Any scale but 1 samples the unconditional branch, which needs the null latent only `cond_drop > 0`
+    # trains; without one each such scale raised and took its whole pair, 1.0 baseline included, down.
+    # Keep what this model can answer, and say what was dropped.
     if float(getattr(config.model, "cond_drop", 0.0)) == 0.0 and any(g != 1.0 for g in scales):
         warnings.warn(
             f"validation.guidance_scales {scales}: model.cond_drop is 0, so the "
@@ -183,19 +180,11 @@ def build_validation(config: TrainConfig, run_dir: Path, dataset) -> object | No
         every_n_steps=block.every_n_steps,
         run_at_start=block.run_at_start,
         seed=config.seed,
-        # `[1.0]` unless asked for. Scale 1 is the IDENTITY -- the model
-        # sampled as trained -- so this is one unwrapped conditional retarget
-        # per pair, which is all a run with no trained null latent can measure
-        # and the baseline every other scale is read against.
-        #
-        # MEASURED on this project's own 25k checkpoint (cond_drop 0.1): a
-        # scale of 2.5 made 9 of 10 retarget metrics WORSE and 1.25 made 7 of
-        # 10 worse, so guidance is not a free win to be switched on. It is a
-        # sweep to be WATCHED -- those numbers come from a checkpoint whose null
-        # latent had seen gradient from ~10% of samples, and the question is
-        # whether the ordering survives training, which one scalar per firing
-        # cannot answer and several can.
+        # Scale 1 is the IDENTITY (the model sampled as trained): all a run with no trained null latent can
+        # measure, and the baseline for every other scale. MEASURED on this project's 25k checkpoint (cond_drop
+        # 0.1), 2.5 made 9 of 10 retarget metrics worse and 1.25 made 7: a sweep to WATCH, not a free win.
         guidance_scales=scales,
+        reconstruct=recipe_of(config)["reconstruct"],
     )
 
 
@@ -219,12 +208,8 @@ def build_callbacks(run_dir: Path, logger: object = None, validation=None) -> li
             save_top_k=-1,
         )
     ]
-    # LearningRateMonitor has nowhere to write without a logger, and Lightning
-    # does not shrug: it raises MisconfigurationException at `on_train_start`.
-    # Adding it unconditionally therefore turned "no WANDB_API_KEY" from
-    # "train unlogged" into "do not train at all" -- the opposite of what the
-    # missing key is supposed to cost. It fails at startup rather than mid-run,
-    # but a run that refuses to start is still a run lost.
+    # Without a logger LearningRateMonitor raises MisconfigurationException at `on_train_start`,
+    # so adding it unconditionally turned "no WANDB_API_KEY" from "train unlogged" into "do not train".
     if logger:
         callbacks.append(LearningRateMonitor(logging_interval="step"))
     if validation is not None:

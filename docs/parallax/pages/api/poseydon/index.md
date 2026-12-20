@@ -7,6 +7,8 @@ package, with the command line and the config schemas.
 
 ::: poseydon
 
+::: poseydon.api
+
 ::: poseydon.cli
 
 ::: poseydon.config

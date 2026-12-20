@@ -14,10 +14,10 @@ What it fixes, and why:
 * **The content clip's own length.** Not a configured `n_frames`, and not the
   training window: the latent is per-frame, so the decode is exactly as long as
   what was encoded.
-* **The recipe's reconstruction**, defaulting to
-  `training.recipe.DEFAULT_RECONSTRUCT` -- read through the module rather than
-  bound at import, so `sample`, `retarget` and the callback cannot end up
-  disagreeing about what a generated tensor means.
+* **The recipe's reconstruction**: callers resolve it with
+  `training.recipe.reconstruct_of` (their own `reconstruct:` first, then the
+  recipe's), so `sample`, `retarget` and the callback cannot end up disagreeing
+  about what a generated tensor means. None falls back to the same default.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -32,6 +33,7 @@ import torch
 from poseydon.build.index import ClipRecord
 from poseydon.core.animation import RigidBodyAnimation
 from poseydon.core.batch import Masks
+from poseydon.core.registry import entry_of
 from poseydon.data.collate import collate
 from poseydon.data.dataset import ClipView, Item, MotionDataset
 from poseydon.features import (
@@ -145,6 +147,7 @@ def _whole_clip(dataset: MotionDataset, record: ClipRecord) -> Item:
         rest_frame=dataset._rest_frame_of(record.skeleton),
         clip=record.clip_id,
         rig=record.skeleton,
+        root=dataset.root,
     )
     return Item(
         features=normalizer.normalize(raw),
@@ -192,7 +195,7 @@ def decode_positions(
     rig: str,
     device: torch.device | str = "cpu",
     generator: torch.Generator | None = None,
-    reconstruct: str | None = None,
+    reconstruct: Any = None,
     guidance_scale: float = 1.0,
 ) -> np.ndarray:
     """``(F, J, 3)`` solved positions of `content_batch` decoded onto `rig`.
@@ -200,7 +203,7 @@ def decode_positions(
     What `run_retarget` does up to the solve, with nothing written: for
     metrics that decode more than once per pair.
     """
-    reconstructor = RECONSTRUCTORS.get(reconstruct or recipe.DEFAULT_RECONSTRUCT)()
+    reconstructor = RECONSTRUCTORS.build(recipe.reconstruct_of(reconstruct, None))
     record = find_clip_of_rig(dataset, rig)
     target_batch = collate([_whole_clip(dataset, record)])
     out, _ = _decode(
@@ -222,7 +225,7 @@ def run_retarget(
     out_dir: str | Path,
     device: torch.device | str = "cpu",
     generator: torch.Generator | None = None,
-    reconstruct: str | None = None,
+    reconstruct: Any = None,
     guidance_scale: float = 1.0,
 ) -> RetargetResult:
     """Decode one clip's semantics onto another rig, and write the evidence.
@@ -231,13 +234,12 @@ def run_retarget(
     expected to be on `device` already -- the caller owns it, and during
     training it is the model being trained.
     """
-    method = reconstruct or recipe.DEFAULT_RECONSTRUCT
-    reconstructor = RECONSTRUCTORS.get(method)()
+    entry = recipe.reconstruct_of(reconstruct, None)
+    method = entry_of(entry)["type"]
+    reconstructor = RECONSTRUCTORS.build(entry)
     if not reconstructor.produces_rotations:
-        # Checked BEFORE the sampler runs: a hundred denoising steps followed by
-        # "this method cannot write a BVH" is a hundred steps spent to learn
-        # something knowable up front, and two of the three files written is
-        # worse than none.
+        # Checked BEFORE the sampler runs: a hundred steps to learn something knowable up front,
+        # leaving two of the three files written, is worse than failing now.
         raise ValueError(
             f"`{method}` produces no rotations, so a retarget cannot be written as "
             "BVH. The recipe records `positions_ik` for exactly this reason."
@@ -297,8 +299,8 @@ def run_retarget(
         target_rig=np.array(target_rig),
     )
 
-    # The animation exactly as generated: the BVH rounds to 6 decimals and
-    # has no channels for a joint the reduction left as a leaf.
+    # The animation exactly as generated: the BVH has no channels for a joint
+    # the reduction left as a leaf.
     anim_path = stem.parent / f"{stem.name}.anim.npz"
     anim.save(anim_path)
     bvh = stem.with_suffix(".bvh")

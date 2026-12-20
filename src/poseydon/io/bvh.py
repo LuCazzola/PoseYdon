@@ -51,9 +51,9 @@ _DEFAULT_ROTATION_CHANNELS = tuple(f"{axis}rotation" for axis in DEFAULT_ROTATIO
 SYNTHETIC_END = "#synthetic"
 
 def _number(value: float) -> str:
-    """Six decimals, or nine significant digits where that says more: a rig a few hundredths of a
-    unit across (Objaverse assets under a 0.01 scale) would lose its motion to six decimals."""
-    return f"{value:.6f}" if abs(value) >= 1.0 else f"{value:.9g}"
+    """The shortest text that reads back to the same float64. Any fixed rounding is coarse for some
+    rig: one two centimetres tall whose root walks a metre away loses 2e-5 of its size to six decimals."""
+    return repr(float(value))
 
 
 # the name runs to the end of the line: Objaverse joints are named `Bip001 L Finger0Nub`
@@ -311,7 +311,8 @@ class BVH:
         user supplied.
 
         ``leaf_rotations`` keeps the rotation of a leaf joint: it is written as a
-        JOINT with rotation channels (where ``channels`` gives it none) and a
+        JOINT with rotation channels (where ``channels`` gives it none; position
+        channels too where it translates) and a
         zero-offset End Site marked `SYNTHETIC_END`, which `read` drops again.
         """
         if leaf_rotations:
@@ -320,8 +321,10 @@ class BVH:
             if channels is None:
                 channels = cls.from_animation(animation).channels
             channels = [tuple(spec) for spec in channels]
+            moves = ~np.all(np.isclose(animation.translations, animation.offsets[np.newaxis], atol=1e-9), axis=(0, 2))
             for j in leaves:
-                channels[j] = channels[j] or _DEFAULT_ROTATION_CHANNELS
+                channels[j] = channels[j] or ((*_POSITION_CHANNELS, *_DEFAULT_ROTATION_CHANNELS) if moves[j]
+                                              else _DEFAULT_ROTATION_CHANNELS)
             extra = len(leaves)
             animation = Animation(
                 rotations=np.concatenate([animation.rotations, np.broadcast_to(QUAT_IDENTITY, (animation.n_frames, extra, 4))], axis=1),
@@ -385,10 +388,8 @@ class BVH:
 
         lines.append("MOTION")
         lines.append(f"Frames: {self.rotations.shape[0]}")
-        # 10 decimals, not the conventional 6: BVH stores the frame TIME, so a
-        # round rate becomes a repeating decimal (30 fps -> 0.0333...) and 6
-        # decimals reads back as 30.0003 -- enough to fail an fps check against
-        # a manifest. 10 keeps the round trip within 3e-8 fps.
+        # 10 decimals, not the conventional 6: BVH stores the frame TIME, so 30 fps (0.0333...) at 6
+        # reads back as 30.0003 and fails an fps check against a manifest; 10 keeps it within 3e-8.
         lines.append(f"Frame Time: {1.0 / self.fps:.10f}")
 
         # The order `_write_joint` visits them in, not index order: the two
@@ -470,13 +471,9 @@ def _write_joint(lines, bvh, children, joint, depth, order) -> None:
     is_end_site = not children[joint]
 
     if is_end_site:
-        # Named only where a plain `End Site` would read back as a different
-        # name: `read` derives `<parent>_End` for an unnamed one, so that name
-        # round-trips without the nonstandard comment, which most files --
-        # every Truebones one -- never use.
-        # ponytail: a source that spelled out `#name: <parent>_End` comes back
-        # unnamed (same name, plainer notation); record the style per file if
-        # a corpus ever does that.
+        # Named only where `read` would not derive the name (`<parent>_End`): most files, every
+        # Truebones one, never use the nonstandard comment. ponytail: a source spelling out
+        # `#name: <parent>_End` comes back unnamed; record the style per file if a corpus does that.
         derived = f"{bvh.names[bvh.parents[joint]]}_End"
         named = "" if bvh.names[joint] == derived else f" #name: {bvh.names[joint]}"
         if bvh.names[joint].endswith(SYNTHETIC_END):

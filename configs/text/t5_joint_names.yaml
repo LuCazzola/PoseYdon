@@ -1,0 +1,4 @@
+# The reference T5Conditioner's rig-specific name clean-up, verbatim and in its order, so a joint-name
+# cache built with it (tools/build_joint_name_cache.py) matches the one the reference's checkpoints saw.
+strip_prefixes: [BN_Bip01, Bip01, BN, NPC, jt, Sabrecat, Elk]   # each one that matches is stripped in turn
+trim_tail: {Sabrecat: 6}   # a name starting with the key loses that many characters from its end
