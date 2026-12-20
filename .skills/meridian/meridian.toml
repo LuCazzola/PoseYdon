@@ -11,7 +11,7 @@ fast = [     # seconds; run before every push
 full = [     # the test suite as CI runs it (tests.yml, docs.yml); run before a pull request
     "uv run --no-group train pytest -q -rxXs",
     "uv run --no-group train pytest -q -rxXs tests/test_roundtrip.py tests/test_cases.py --dataset synthetic_glb",
-    "python3 docs/parallax/tools/serve.py --build",
+    "UV_TOOL_DIR=\"$PWD/tmp/uv-tools\" python3 docs/parallax/tools/serve.py --build",  # its own uv tool folder: the sandbox writes no shared one
 ]
 
 [tickets]
