@@ -14,12 +14,14 @@ import re
 import subprocess
 import sys
 import tomllib
+from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
 import numpy as np
 import pytest
 import synthetic
 import torch
+from lightning.pytorch.loggers import WandbLogger
 
 from poseydon.api import _load_weights
 from poseydon.build.clips import CLIP_OPS
@@ -28,7 +30,7 @@ from poseydon.build.index import CorpusIndex
 from poseydon.build.prepare import PREPARE as PREPARE_STAGES
 from poseydon.build.prepare import similarity
 from poseydon.cli import main
-from poseydon.config import SampleConfig, load, load_data
+from poseydon.config import SampleConfig, TrainConfig, load, load_data
 from poseydon.core.batch import Masks
 from poseydon.core.registry import entry_of
 from poseydon.data.collate import collate
@@ -39,7 +41,7 @@ from poseydon.models import MODELS
 from poseydon.ops import Blend
 from poseydon.ops.retarget_run import _whole_clip, find_clip, find_clip_of_rig
 from poseydon.sampling.base import SAMPLERS
-from poseydon.training.build import build_dataset, build_model, build_process
+from poseydon.training.build import build_dataset, build_logger, build_model, build_process
 from poseydon.training.recipe import read_recipe
 
 # A conditioner's own argument, matched by the model's, so one left at its default breaks the run.
@@ -50,6 +52,8 @@ KEEP = 4
 HELD = 4e-2
 TOL = 1e-5
 MAIN = "import sys; from poseydon.cli import main; sys.exit(main(sys.argv[1:]))"
+# The line `train` prints when a wandb key is set and `wandb` is missing.
+UNLOGGED = "training unlogged: a wandb key is set, but wandb is not installed (pip install wandb)"
 CANNOT_GENERATE = {
     "modiffae": ("clean_motion", "an autoencoder: it denoises around a clip's latent, and `generate` supplies none"),
 }
@@ -134,9 +138,29 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
     written = f"{giver}_{action}__to__{target}.npz"
     pair = f"[{{content: {{rig: {giver}, action: {action}}}, target: {target}}}]"
     validation = ["--validation.pairs", pair, "--validation.guidance_scales", "[1.0]"] if encodes else ["--validation", "null"]
-    assert main(["train", *RUN, "--model", model, *MAX_PATH, "--trainer", "debug", *validation,
-                 "--out", str(tmp_path / "runs"), "--quiet"]) == 0
+    with monkeypatch.context() as hidden:
+        hidden.setenv("WANDB_API_KEY", "x")
+        hidden.setitem(sys.modules, "wandb", None)
+        capsys.readouterr()
+        assert main(["train", *RUN, "--model", model, *MAX_PATH, "--trainer", "debug", *validation,
+                     "--out", str(tmp_path / "runs"), "--quiet"]) == 0
+        err = capsys.readouterr().err
+        assert UNLOGGED in err, f"{model}: train with a wandb key and no wandb did not say it runs unlogged: {err[-500:]}"
     checkpoint = next((tmp_path / "runs").glob("*/checkpoints/last.ckpt"))
+    try:
+        distribution("wandb")
+        installed = True
+    except PackageNotFoundError:
+        installed = False
+    monkeypatch.setenv("WANDB_API_KEY", "x")
+    capsys.readouterr()
+    logger = build_logger(load(TrainConfig, "train", [*RUN, "--model", model, *MAX_PATH]), tmp_path / "wandb")
+    if installed:
+        assert isinstance(logger, WandbLogger), f"{model}: a key with wandb installed gave {type(logger).__name__}, not a WandbLogger"
+    else:
+        assert logger is None, f"{model}: a key with wandb not installed gave {type(logger).__name__}, not None"
+        err = capsys.readouterr().err
+        assert UNLOGGED in err, f"{model}: a key with wandb not installed did not say it runs unlogged: {err[-500:]}"
     _blend(model, checkpoint)
     recorded = read_recipe(checkpoint.parents[1])["reconstruct"]
     if encodes:
@@ -324,9 +348,9 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
                       "--index-strategy", "unsafe-best-match"]):
             done = subprocess.run(step, capture_output=True, text=True, check=False)
             assert done.returncode == 0, f"`{' '.join(step[:3])}` for the wheel's declared dependencies: {done.stderr[-500:]}"
-        # No wandb key reaches the run (`HOME` hides `~/.netrc`): `wandb` is not a declared dependency.
+        # A wandb key reaches the run, and `wandb` is not a declared dependency, so `train` must run unlogged.
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "WANDB_API_KEY")}
-        env |= {"WANDB_MODE": "disabled", "HOME": str(tmp_path)}
+        env |= {"WANDB_MODE": "disabled", "WANDB_API_KEY": "x", "HOME": str(tmp_path)}
     else:
         subprocess.run(["uv", "pip", "install", "--python", str(python), "--no-deps", str(wheel)], check=True,
                        capture_output=True)
@@ -346,6 +370,8 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
             assert run.returncode != 0 and missing in run.stderr, f"{what} no longer fails on {missing}: {run.stderr[-500:]}"
             pytest.xfail(f"{what} reads {missing} from the working folder, and the wheel carries none")
         assert run.returncode == 0, f"{what}: {run.stderr[-500:]}"
+        if declared and isinstance(command, list) and command[0] == "train":
+            assert UNLOGGED in run.stderr, f"{what}: a wandb key with no wandb did not say it trains unlogged: {run.stderr[-500:]}"
         if command == USER_LIST:
             listed = run.stdout
     if commands == USER_QUICKSTART:
