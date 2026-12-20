@@ -95,13 +95,18 @@ reference is again a file the library did not produce.
 `modiffae` generates, and on any error before that call.
 
 Training runs with `WANDB_MODE=disabled`, so a machine with a wandb key logs no run.
+The test's `train` call runs with a wandb key set and `wandb` hidden from import, and must finish and
+say on stderr that it trains unlogged; after it, with the key still set, `build_logger` must return a
+`WandbLogger` when the `wandb` package is installed, and None with the same line when it is not
+(CI syncs without the `train` group, so it checks the second).
 
 `test_wheel_outside_the_checkout` needs no corpus and runs under any `--dataset`. It builds the
 wheel, installs it without its dependencies into a fresh environment and runs it from an empty
 folder; the dependencies are the test environment's own (`PYTHONPATH`), so the ones the wheel
 declares are not checked. With `POSEYDON_WHEEL_DECLARED_DEPS=1`, one more case,
 `quickstart-declared-deps`, installs the wheel with its declared dependencies alone, at the versions
-of `uv.lock`, and runs the whole quickstart with no `PYTHONPATH` and no wandb key. It downloads torch
+of `uv.lock`, and runs the whole quickstart with no `PYTHONPATH`, with a
+wandb key set and no `wandb`, so `train` must say it trains unlogged. It downloads torch
 and the CUDA wheels, so `gate` leaves it out; it is meant for the nightly run on the owner's machine.
 `poseydon list models` and `poseydon train --print-config` must exit 0:
 the empty folder has no `configs/`, so the second reads the copy the wheel carries. So must

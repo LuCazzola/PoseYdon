@@ -10,7 +10,9 @@ it, so a user's own registered class can be named the same way.
 from __future__ import annotations
 
 import dataclasses
+import importlib.util
 import os
+import sys
 import warnings
 from pathlib import Path
 
@@ -116,12 +118,18 @@ def build_logger(config: RunConfig, run_dir: Path):
     """wandb, or nothing at all.
 
     Without a wandb key (`wandb login`, or `WANDB_API_KEY`) this returns None and
-    training proceeds unlogged -- a missing key must never cost a run. The entity
+    training proceeds unlogged -- a missing key must never cost a run. A key with no
+    `wandb` installed (it is not a declared dependency of the wheel) also returns None,
+    and says so in one line on stderr. The entity
     is the account's default, or `WANDB_ENTITY`: `entity: poseydon` fails against
     the live API ("the provided API key cannot access this resource");
     `poseydon` is the PROJECT.
     """
     if not _wandb_key():
+        return None
+    if importlib.util.find_spec("wandb") is None:
+        print("training unlogged: a wandb key is set, but wandb is not installed (pip install wandb)",
+              file=sys.stderr)
         return None
     from lightning.pytorch.loggers import WandbLogger
 
