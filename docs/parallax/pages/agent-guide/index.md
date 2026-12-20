@@ -58,7 +58,7 @@ front to back, and must be able to see where the system differs from what they e
    own case ("Two examples: the floor, the facing"). A dataset, a file or a function only illustrates.
    It never carries the explanation.
 10. **Each statement can be found wrong.** It names the value or the condition, and what follows from
-    it: "a joint that turns less than 0.5° in all clips is hidden".
+    it: "a joint with no joint below it, which turns less than 0.5° in all clips, is hidden".
 
 ### The pictures
 
