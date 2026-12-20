@@ -1,0 +1,3 @@
+description = "Write the morning report for the human."
+agents = ["reporter"]
+# Off for now; restore to schedule it: schedule = "*-*-* 07:00:00"
