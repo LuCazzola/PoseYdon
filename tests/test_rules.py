@@ -5,11 +5,13 @@ names it, one dataset's folder or one rig, in a string, and the docs tools impor
 third-party module the library imports is a declared dependency of the wheel, an opt-in group's only where guarded; process, models, sampling and ops import none of
 what the Generation page says each knows nothing about; every tracked rig manifest names its joints, never indexes them; every `noqa` names its rule and its reason; no
 comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; the docs map names every
-package, script and test file; `poseydon list` shows every registry the library defines; and the docs check passes."""
+package, script and test file; `poseydon list` shows every registry the library defines; every package declares `__all__`
+and each name it lists imports; and the docs check passes."""
 
 import ast
 import importlib
 import importlib.metadata
+import importlib.util
 import re
 import subprocess
 import sys
@@ -394,3 +396,27 @@ def test_list_prints_every_registry(capsys):
         assert all(f"  {name}\n" in block for name in registry.names()), f"`{kind}:` does not print its names"
     assert main(["list", "no_such_kind"]) == 2, "`poseydon list` accepts a kind it does not have"
     assert "sources" in capsys.readouterr().err, "an unknown kind's error does not name the known ones"
+
+
+def test_every_package_declares_its_public_names():
+    """Every package under `src/poseydon/` declares its public names in `__all__`, and each name it lists
+    is an attribute of the package or one of its submodules."""
+    root = Path(__file__).resolve().parents[1]
+    listing = subprocess.run(
+        ["git", "ls-files", "-z", "--", "src/poseydon/**/__init__.py", "src/poseydon/__init__.py"],
+        cwd=root, capture_output=True, check=True, text=True,
+    ).stdout
+    paths = [p for p in listing.split("\0") if p]
+    assert len(paths) >= 19, "the scan found too few packages to check"
+    found = []
+    for path in paths:
+        module_name = ".".join(Path(path).relative_to("src").parent.parts)
+        module = importlib.import_module(module_name)
+        names = getattr(module, "__all__", None)
+        if not isinstance(names, (list, tuple)) or not all(isinstance(n, str) for n in names):
+            found.append(f"{path}: declares no __all__ list of names")
+            continue
+        for name in names:
+            if not hasattr(module, name) and importlib.util.find_spec(f"{module_name}.{name}") is None:
+                found.append(f"{path}: lists {name!r}, which does not import")
+    assert not found, "a package's public names (__all__) are missing or do not import:\n" + "\n".join(found)

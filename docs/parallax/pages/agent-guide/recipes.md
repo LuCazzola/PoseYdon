@@ -78,7 +78,7 @@ stages and reduce rules.
 
 ## A library package or module
 
-1. Add the code under `src/poseydon/`.
+1. Add the code under `src/poseydon/`. A new package's `__init__.py` declares `__all__`: the names, or the submodules, that callers use.
 2. Add or extend its API page:
    `docs/parallax/pages/api/poseydon/<pkg>/index.md`, with a `::: poseydon.<pkg>`
    line plus one `:::` line per module, listed under the `API` section at the end of the nav in `docs/parallax/mkdocs.yml`.
