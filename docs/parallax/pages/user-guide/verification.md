@@ -104,6 +104,12 @@ reference is again a file the library did not produce.
 an expected failure after the generation's. It fails once `modiffae` in-betweens or generates, and on any error
 before that call.
 
+`test_generated_glb` (`tests/test_quickstart.py`) runs once per model. It builds `synthetic_glb`, trains a few steps
+on it, generates 16 frames on Critter (a model in `CANNOT_GENERATE` retargets Critter's `Carried` onto Mite instead),
+and exports with `poseydon export --format glb` onto the rig's rest asset. The file read back must have the source
+GLB's node names, parents and the frames asked. It runs in the default `--dataset synthetic` run and builds the GLB
+corpus itself.
+
 Training runs with `WANDB_MODE=disabled`, so a machine with a wandb key logs no run.
 The test's `train` call runs with a wandb key set and `wandb` hidden from import, and must finish and
 say on stderr that it trains unlogged; after it, with the key still set, `build_logger` must return a

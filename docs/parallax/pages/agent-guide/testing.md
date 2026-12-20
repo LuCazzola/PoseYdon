@@ -52,7 +52,7 @@ part of the library, break that part and watch a synthetic run go red; where rea
 machine, the same break must go red there too. Neither corpus reads an FBX file, grounds on a mesh
 (`ground: mesh`) or builds a Truebones rest asset: those run only on the real corpora.
 
-`tests/test_quickstart.py` holds two tests ([what they assert](../user-guide/verification.md)):
+`tests/test_quickstart.py` holds three tests ([what they assert](../user-guide/verification.md)):
 
 - `test_quickstart`, once per registered model, on `synthetic` only. The corpus has no joint-name cache,
   so `joint_names` must fail on the first clip and name the cache path in the corpus's own `cache_dir`.
@@ -74,6 +74,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   registers from a module in that folder (`--custom_imports`), with `poseydon list` printing them beside the library's names.
   With `POSEYDON_WHEEL_DECLARED_DEPS=1` it also runs the quickstart with the wheel's declared
   dependencies installed alone (off in `gate`; meant for the nightly run).
+- `test_generated_glb`, once per registered model, in the default `synthetic` run. It builds `synthetic_glb` itself,
+  trains a few steps, exports one clip with `--format glb`, and checks the node names, parents and frame count read back.
 
 `tests/test_sampling.py` needs no corpus: every registered process and sampler runs against the exact
 denoiser of Gaussian data ([Generation](../user-guide/generation.md)), so a broken schedule, `to_z0` or
