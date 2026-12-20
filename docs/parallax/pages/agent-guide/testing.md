@@ -59,7 +59,7 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   Then real clips are normalized, denormalized, rebuilt and
   exported with `poseydon export` as a generated clip would be, and must match the raw source, its stretched
   joints held at their offset (a generated clip has no record of a clip's own joint translation), after one
-  rigid fit about the up axis. Then the model trains a few steps. A model with an `encode` blends
+  rigid fit about the up axis. Without the FBX SDK, an FBX export must exit 2 with one line naming both install routes. Then the model trains a few steps. A model with an `encode` blends
   two clips of each rig with `Blend`, and the output must have the clip's shape and be finite; on a
   model with none, `Blend` must raise. The same model then blends through `poseydon sample`, with
   `operation: {type: blend, ...}` naming a clip of each rig and sampling on the second, and both samples
@@ -146,7 +146,7 @@ Every numeric key in `configs/verify/verify.yaml` names its unit (fraction of ri
 matrix-element difference, or frames for `n_frames`) in its own comment or the comment block right above it.
 Every module-level `Registry(...)` under `src/poseydon/` is in `registries()` (`src/poseydon/cli.py`),
 so `poseydon list` prints it with its names; `poseydon list` with a kind it does not have exits 2.
-Every package `__init__.py` under `src/poseydon/` declares `__all__`, its public names, and each name it lists is an attribute of the package or a submodule found by `importlib.util.find_spec` (so `poseydon.io.fbx` counts without the FBX SDK).
+Every package `__init__.py` under `src/poseydon/` declares `__all__`, its public names, and each name it lists is an attribute of the package or a submodule found by `importlib.util.find_spec` (`poseydon.io` lists `fbx` only when the FBX SDK is installed, so the star import holds without it); a star import of each package succeeds.
 The rule table and the rule tests agree: every row of `.skills/meridian/RULES.md` begins its
 "Enforced by" column with `Lint`, `Test`, `Hook`, `Review question` or `Judgement:` and a reason, a
 `Test` row cites a test, every backticked `test_*` name the "Enforced by" column cites is defined in some

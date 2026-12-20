@@ -403,7 +403,8 @@ def test_list_prints_every_registry(capsys):
 
 def test_every_package_declares_its_public_names():
     """Every package under `src/poseydon/` declares its public names in `__all__`, and each name it lists
-    is an attribute of the package or one of its submodules."""
+    is an attribute of the package or one of its submodules, and a star import of it succeeds in this
+    environment (an opt-in group's module is listed only when present)."""
     root = Path(__file__).resolve().parents[1]
     listing = subprocess.run(
         ["git", "ls-files", "-z", "--", "src/poseydon/**/__init__.py", "src/poseydon/__init__.py"],
@@ -422,6 +423,10 @@ def test_every_package_declares_its_public_names():
         for name in names:
             if not hasattr(module, name) and importlib.util.find_spec(f"{module_name}.{name}") is None:
                 found.append(f"{path}: lists {name!r}, which does not import")
+        try:
+            exec(f"from {module_name} import *", {})
+        except ImportError as error:
+            found.append(f"{path}: `from {module_name} import *` fails: {error}")
     assert not found, "a package's public names (__all__) are missing or do not import:\n" + "\n".join(found)
 
 

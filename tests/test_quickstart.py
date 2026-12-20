@@ -8,9 +8,11 @@ rebuilt, exported with no clip of their own to borrow a facing from.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -25,7 +27,7 @@ from lightning.pytorch.loggers import WandbLogger
 
 from poseydon.api import _load_weights
 from poseydon.build.clips import CLIP_OPS
-from poseydon.build.corpus import cache_dir
+from poseydon.build.corpus import cache_dir, rig_cache
 from poseydon.build.index import CorpusIndex
 from poseydon.build.prepare import PREPARE as PREPARE_STAGES
 from poseydon.build.prepare import similarity
@@ -132,6 +134,21 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
             assert abs(scale - 1.0) <= TOL, f"{what}: came back at {scale:.6f} times the source's size"
             assert np.abs(rotation @ up - up).max() <= TOL, f"{what}: tilted off the source's up axis"
             assert abs(shift @ up) <= TOL * extent, f"{what}: {shift @ up:.2e} off the source's height"
+
+    # Without the FBX SDK, an FBX export ends in one line that names both ways to install it.
+    if importlib.util.find_spec("fbx") is None:
+        corpus = tmp_path / "fbx_corpus"
+        shutil.copytree(synthetic.ROOT, corpus)
+        rest = rig_cache(corpus, rig.name) / "rest.fbx"
+        rest.parent.mkdir(parents=True, exist_ok=True)
+        rest.write_bytes(b"")
+        capsys.readouterr()
+        code = main(["export", str(tmp_path / "real.anim.npz"), "--corpus", str(corpus), "--rig", rig.name,
+                     "--out", str(tmp_path / "real.fbx"), "--format", "fbx", "--representation", "source"])
+        err = capsys.readouterr().err
+        assert code == 2 and len(err.strip().splitlines()) == 1, f"FBX export without the SDK: exit {code}, {err[-500:]}"
+        for route in ("Autodesk FBX SDK", "pip install", "uv sync --group fbx"):
+            assert route in err, f"FBX export without the SDK does not say {route!r}: {err}"
 
     encodes = hasattr(MODELS.get(model), "encode")
     (giver, action), target = (synthetic.RIGS[0].name, synthetic.CLIPS[1].action), synthetic.RIGS[1].name

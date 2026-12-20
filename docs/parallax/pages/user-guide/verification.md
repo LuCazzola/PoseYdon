@@ -72,7 +72,10 @@ reference is again a file the library did not produce.
   within `TOL` of 1, the up axis left in place and no shift along it. A turn about the up axis and
   a horizontal shift therefore pass, each clip with its own: nothing records a heading or a place
   for a generated clip. Joints the rig record holds fixed (`RigRecord.fixed`) are left out of the
-  comparison. Rotations are not compared, so a twist that moves no joint passes.
+  comparison. Rotations are not compared, so a twist that moves no joint passes. Without the FBX SDK,
+  the test also exports a clip as FBX onto a copy of the corpus whose rig has a `rest.fbx` rest asset,
+  and requires exit code 2 and one line naming the Autodesk FBX SDK, `pip install` and
+  `uv sync --group fbx`.
 - **A blend.** After training, two clips of each rig (`walk` and
   `turn`) are cut to a common length and encoded with the trained checkpoint. `Blend` with a
   `linear` schedule then cross-fades them through the sampler, in 4 steps. The output must have the

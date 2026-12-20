@@ -13,7 +13,8 @@ so writing it back is by node name (`FBX.from_animation`); `FBX.pose` holds the
 file in any pose, on its own bind and mesh.
 
 The SDK is proprietary and x86-64 only: it is imported here and nowhere else,
-and installed only by `uv sync --group fbx` (`scripts/fetch_third_party.sh` fetches it).
+and installed by `uv sync --group fbx` in a checkout (`scripts/fetch_third_party.sh` fetches it),
+or by `pip install` of the SDK wheel outside one.
 
 Supported transform model: per node, ``T @ R @ S`` with XYZ rotation order and
 no pre/post rotation, offsets or pivots -- which is every node of every
@@ -39,8 +40,9 @@ try:
     import fbx
 except ImportError as error:  # pragma: no cover - depends on the `fbx` group
     raise ImportError(
-        "poseydon.io.fbx needs the Autodesk FBX SDK: fetch its wheel, accepting "
-        "Autodesk's license, then uv sync --group fbx"
+        "poseydon.io.fbx needs the Autodesk FBX SDK for Python (2020.3, CPython 3.11): "
+        "accept Autodesk's license and pip install its wheel, or in a checkout run "
+        "fetch_third_party.sh --accept-fbx-license then uv sync --group fbx"
     ) from error
 
 
