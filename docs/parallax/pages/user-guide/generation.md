@@ -12,7 +12,7 @@ PoseYdon splits them into separate concepts, each with its own registry.
 | Model (`src/poseydon/models`) | the denoiser, and its own latent if it has one | how a trajectory is solved |
 | Sampler (`src/poseydon/sampling`) | solving the reverse trajectory | what is being edited |
 | Control (`src/poseydon/sampling/controls`) | changing state or conditioning at each step | the user-facing task |
-| Operation (`src/poseydon/ops`) | the verb: assembling inputs, picking controls, running a sampler | the network |
+| Operation (`src/poseydon/ops`) | the verb: assembling inputs, picking controls, running a sampler | the network's internals, though it touches the model: `Operation.wrap_model` wraps it in a `GuidedDenoiser` when `guidance_scale` is not 1, and `Retarget.run` and `BlendClips.run` call `model.encode`, a `TypeError` on a model without one (`src/poseydon/ops/retarget.py`, `src/poseydon/ops/blend.py`) |
 
 The last column is checked as imports: no layer imports a module that stands for what it knows nothing about
 (`test_layers_know_nothing_of_what_they_ignore` in `tests/test_rules.py`; the map is in
@@ -64,8 +64,8 @@ per run and keeps its own command, `poseydon retarget`.
 ## Latent operation is a subclass, not a config switch
 
 A model that works on features inherits pass-through `prepare` and `restore` from
-`Denoiser`. A latent model subclasses `LatentDenoiser` and overrides them with its own
-encoder and decoder (`src/poseydon/models/base.py`). No shipped model does: both AnyTop
+`Denoiser`. A latent model subclasses `LatentDenoiser`, whose `prepare` and `restore` call its
+abstract `encode` and `decode`; the subclass implements those two (`src/poseydon/models/base.py`). No shipped model does: both AnyTop
 and MoDiffAE are plain `Denoiser`s. MoDiffAE diffuses in feature space, and its semantic
 encoder reaches the decoder as conditioning (`src/poseydon/models/modiffae.py`). The config never mentions
 autoencoding, and a single `MotionTask` (`src/poseydon/training/task.py`) trains every
@@ -77,13 +77,19 @@ Whatever the network predicts (x0, epsilon, v or a velocity field), `Process.to_
 hands losses a clean sample, so structural losses work under any process. Each loss term
 declares the feature blocks it needs and the space (raw or normalized) it needs them in.
 `LossTerm.validate` checks the block names against the active `FeatureSpec` on the first
-training step; the space is not checked there, so a raw-space need without the
+training step (`training_step` in `src/poseydon/training/lightning.py`). When the dataset has a
+validation split, Lightning's sanity validation (`num_sanity_val_steps=2`, `src/poseydon/api.py`)
+computes the losses on two validation batches before that step, so on such a dataset the losses run
+before the check does. The space is not checked there, so a raw-space need without the
 `norm_stats` conditioner fails later, when the loss first reads the block
 (`src/poseydon/losses/base.py`).
 
 ## Conditioning is declared
 
-A conditioner owns its whole data path: reading, collating and moving to device. Only
+A conditioner owns its data path: `extract` reads a clip's payload and `collate` batches
+them, with an optional default `encoder`. Moving to device is not the conditioner's: `Cond.to`
+(`src/poseydon/core/batch.py`) moves every payload, nested ones included. The module docstring
+still says a conditioner moves to device. Only
 the conditioners listed under `conditioners:` are loaded. How a condition is injected is
 left to the model, because injection is genuinely model-specific: AnyTop adds the T-pose
 as an extra frame (`src/poseydon/conditioners/base.py`). The batch contract

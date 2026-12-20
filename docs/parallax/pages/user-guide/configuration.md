@@ -60,7 +60,10 @@ file of every group (all but `configs/verify/`, which has its own loader) in eac
 that includes the group, so a renamed field fails in the gate even for a dataset whose
 files only the owner's machine holds. A dataset is one file under
 `configs/data/`, and it reads top to bottom as the life of one clip: `paths`, `source`,
-`prepare` (stage 1), `reduce` and `labels` (stage 2), `filter`, `loader`. A variant
+`prepare` (stage 1), `clips`, `reduce` and `labels` (stage 2), `corpus` (where stage 2 finds the
+prepared clips), `filter`, `loader`. The order is not quite the run's: stage 1 applies the `clips`
+ops that work on the source clip (head trim, fps halving) before `prepare`, and the rest on the
+prepared clip after it (`scripts/process_dataset_truebones.py`). A variant
 starts from `<<: !include truebones.yaml`, a shallow merge, and overrides below it.
 
 ## Per-character facts live in manifests, named by joint
@@ -68,7 +71,9 @@ starts from `<<: !include truebones.yaml`, a shallow merge, and overrides below 
 Facts the reference kept as Python literals (facing joints, foot joints, taxonomy) are
 per-rig YAML here: `data/<dataset>/rigs/<Rig>/manifest.yaml`, read by
 `SkeletonManifest`. Joints are named, never indexed, so a re-exported rig fails loudly.
-Contact thresholds are not per rig: they come from the dataset's `labels.contact`.
+Contact thresholds (`max_height`, `max_speed`) come from the dataset's `labels.contact` as a
+default: a manifest may set its own `contact:`, which wins (`SkeletonManifest.load` fills only the
+keys a manifest leaves out, `src/poseydon/core/skeleton.py`).
 A manifest also declares the rest-pose clip, the up axis, an optional `promote_root`, and
 which vendor file is authoritative for skeleton, motion and surface (`authority:`,
 `artifacts:`).

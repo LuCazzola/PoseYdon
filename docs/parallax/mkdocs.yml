@@ -89,7 +89,7 @@ nav:
   - Tickets:
       - tickets/index.md
   - API:
-      - poseydon: api/poseydon/index.md
+      - api/poseydon/index.md
       - poseydon.augment: api/poseydon/augment/index.md
       - poseydon.build: api/poseydon/build/index.md
       - poseydon.conditioners: api/poseydon/conditioners/index.md
