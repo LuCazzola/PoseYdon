@@ -61,7 +61,7 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 src = ["src", "."]
-extend-exclude = ["third_party", "data", "runs", "docs/parallax/tools"]
+extend-exclude = ["third_party", "data", "runs", "docs/parallax/tools", ".skills"]  # the last two are plugin-maintained
 
 # Rules that flag likely bugs, not style: the code is dense on purpose
 # (`a; b`, `if x: y`, short maths names), and `uv run ruff check` must stay green.

@@ -1,7 +1,7 @@
-"""Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
-under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
-docs hold no home path, email address or private IP; and `poseydon list` shows every registry the
-library defines."""
+"""Written repo rules (`.skills/meridian/RULES.md`) that a scan can hold: the library never imports
+the tooling (P1); design specs and plans are gitignored working notes under `tmp/`, so no tracked
+file may send a reader to one (P2); the public docs hold no home path, email address or private IP
+(P3); and `poseydon list` shows every registry the library defines."""
 
 import ast
 import importlib
@@ -15,6 +15,17 @@ CITATION = re.compile(
     re.IGNORECASE,
 )
 SCANNED = ("src", "configs", "scripts", "tools", "docs/parallax/pages", "README.md")
+
+
+def test_library_never_imports_the_tooling():
+    tooling = {"tools", "scripts", "tests", "configs", "data"}
+    found = []
+    for path in sorted(Path("src/poseydon").rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                [node.module or ""] if isinstance(node, ast.ImportFrom) and not node.level else []
+            found += [f"{path}:{node.lineno}: {n}" for n in names if n.split(".")[0] in tooling]
+    assert found == [], "the library imports the tooling:\n" + "\n".join(found)
 
 
 def test_no_file_cites_a_working_note():
@@ -39,7 +50,7 @@ PRIVATE = re.compile(
 
 
 def test_public_docs_hold_nothing_private():
-    """The site is public (CLAUDE.md): no home path, email address or private IPv4 in its pages."""
+    """The site is public (RULES.md, P3): no home path, email address or private IPv4 in its pages."""
     files = subprocess.run(
         ["git", "ls-files", "-z", "--", "docs/parallax/pages", "README.md"], capture_output=True, check=True, text=True
     )
