@@ -182,6 +182,8 @@ with neither law nor lossless declaration makes `C2b-untraced` `NOT RUN`: the fi
 computed from pipeline records (idea `s8ia`), so the evidence is `independent` only up to those inputs. `4_roundtrip` is restored
 with the clip's own record, so where the rig's `preproc.npz` holds `enforce_rigid`'s per-clip `dropped`, the `enforce_rigid` law
 keeps every joint rig cleanup did not remove at its own offset in the source from its nearest such ancestor, not at the rest offset.
+The `prune_unskinned` law ends the removed roots where the skeleton ends (`source_names` from the record), so a node above
+the skeleton (a GLB's scene nodes) is no parent of theirs.
 C3's placed files hold the prepared clip, whose bones are rigid, and keep the rest offset.
 
 The laws model the FBX writer, which gives each node the asset's world scale, so a joint's frame is its rotation. A GLB

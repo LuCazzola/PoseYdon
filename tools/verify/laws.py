@@ -18,10 +18,13 @@ from scipy.spatial.transform import Rotation
 @dataclass
 class SourcePose:
     """Joints in the user's rig: ``world`` is ``(F, J, 4, 4)``, ``rest`` ``(J, 4, 4)`` the dataset's rest pose
-    (bone offsets, bind rotations). ``asset`` is the pose of the FBX the file is written onto (its node scale,
+    (bone offsets, bind rotations). ``asset`` is the pose of the file the clip is written onto (its node scale,
     and the transform of the ``held`` joints); it defaults to ``rest``, which it equals where the dataset's
-    rest pose is that asset. ``local_scale``: the file keeps each node's local scale, as a GLB does, not the
-    asset's world scale, as an FBX does; a joint's frame is then its whole linear part, shear included."""
+    rest pose is that asset. ``held`` given at construction names nodes no stage drives (outside the skeleton):
+    they are held at ``asset``'s transform before the laws and again after them, under the parents the laws
+    left; `promote_root` and `prune_unskinned` add the joints they hold. ``local_scale``: the file keeps each
+    node's local scale, as a GLB does, not the asset's world scale, as an FBX does; a joint's frame is then its
+    whole linear part, shear included."""
 
     names: tuple[str, ...]
     parents: np.ndarray
@@ -133,20 +136,23 @@ def prune_unskinned(pose: SourcePose, params: dict) -> SourcePose:
     its bind, its rest rotation relative to its parent. A removed root (``kind`` ``root``) is held at the
     asset's transform instead. A removed joint with only removed joints above it has no driven parent to
     hang on: it rides the kept root, at its rest offset from that root, and turns on the removed roots'
-    rest rotation, not the asset's. ``params``: ``removed``, ``kind``."""
+    rest rotation, not the asset's. ``params``: ``removed``, ``kind``, ``source_names`` (optional: the skeleton;
+    a node outside it is not a parent, so the removed roots end where the skeleton ends)."""
     kind = dict(zip(params["removed"], params["kind"]))
+    skeleton = {str(n) for n in params["source_names"]} if "source_names" in params else set(pose.names)
     out = _hold(pose, [n for n, k in kind.items() if k == "root"])
     def all_removed_above(j: int) -> bool:
         p = int(pose.parents[j])
-        return p < 0 or (pose.names[p] in kind and all_removed_above(p))
+        return p < 0 or pose.names[p] not in skeleton or (pose.names[p] in kind and all_removed_above(p))
 
     above = [all_removed_above(j) for j in range(len(pose.names))]
     kept_below = [False] * len(pose.names)
     for j, name in enumerate(pose.names):
-        a = int(pose.parents[j]) if name not in kind else -1
+        a = int(pose.parents[j]) if name not in kind and name in skeleton else -1
         while a >= 0:
             kept_below[a], a = True, int(pose.parents[a])
-    kept = [j for j, name in enumerate(pose.names) if name not in kind and above[j] and int(pose.parents[j]) >= 0]
+    kept = [j for j, name in enumerate(pose.names) if name not in kind and name in skeleton and above[j]
+            and int(pose.parents[j]) >= 0 and pose.names[int(pose.parents[j])] in skeleton]
     riding = {j: _frame(pose, pose.rest[j]) for j, name in enumerate(pose.names) if kind.get(name) == "root"}
     for j, name in enumerate(pose.names):
         if kind.get(name, "root") != "root":
@@ -208,12 +214,16 @@ def expected_steps(pose: SourcePose, stages: Sequence[str], params: dict) -> lis
     neither a law nor a lossless declaration. ``enforce_rigid`` goes last of the laws (it rebuilds positions
     from the final rotations); the last step, ``node_scale``, gives every joint not held the asset's node
     scale, as the writer does: its world scale, or under ``local_scale`` its local scale, each joint keeping
-    its position and the direction of its frame relative to its parent's."""
+    its position and the direction of its frame relative to its parent's; given ``held`` nodes sit at the
+    asset's transform throughout."""
     for stage in stages:
         if stage not in LAWS and stage not in LOSSLESS:
             return MissingLaw(stage)
     if "bone_relative" in stages and {"drop_still", "fold_into_root"} & set(stages):
         return MissingLaw("bone_relative with drop_still or fold_into_root (their constants are bone-relative)")
+    outside = pose.held
+    if outside:   # nodes no stage drives: at the asset, under their parents as the laws find them...
+        pose = _hold(replace(pose, held=()), outside)
     steps, source = [], pose.world
     removed = params.get("prune_unskinned", {}).get("removed", ())
     for stage in [s for s in stages if s != "enforce_rigid"] + [s for s in stages if s == "enforce_rigid"]:
@@ -223,6 +233,8 @@ def expected_steps(pose: SourcePose, stages: Sequence[str], params: dict) -> lis
                 given = {**given, "source": source, "removed": removed}
             pose = LAWS[stage](pose, given)
             steps.append((stage, pose))
+    if outside:   # ...and as the laws left them (a node below a removed leaf)
+        pose = _hold(replace(pose, held=tuple(n for n in pose.held if n not in outside)), outside)
     world, at = pose.world.copy(), pose.placed
     depth = [len(_chain(pose.parents, j)) for j in range(len(pose.names))]
     for j in sorted(range(len(pose.names)), key=depth.__getitem__):   # a local scale sits on its parent's
