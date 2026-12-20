@@ -32,8 +32,8 @@ verified = "2026-12-20"
 # branch that changes them. A name with no "/" is that file at any depth; a single name
 # ending in "/" is that folder at any depth; anything else is a path from the top.
 # Good candidates: steering files, CI workflows, test and lint configuration.
-# The owner-only list of .github/owner-only.txt (which the `guard` check also holds), plus
-# the files that decide what the checks run.
+# The steering files, the agent instructions, CI, the verifier's limits, the files that decide what
+# the checks run, and uv.lock (a new dependency is the owner's decision).
 paths = [
     "GOALS.md",
     "CLAUDE.md",
@@ -59,6 +59,7 @@ paths = [
     "docs/parallax/mkdocs.yml",
     ".skills/meridian/meridian.toml",
     ".githooks/",
+    "uv.lock",
 ]
 
 [report]

@@ -19,9 +19,8 @@ These rules bind every agent session: they are what an unattended agent may not 
 
 | # | Rule | Enforced by |
 |---|---|---|
-| 11 | A change the `guard` check holds for the owner (a path in `.github/owner-only.txt`, the synthetic corpora, the dependencies, the pytest settings, a loosened gate) goes alone in its own pull request, and no agent merges it before the owner approves it. | The `guard` workflow and its `owner-approval` environment; branch protection requires `guard` |
-| 12 | A new dependency is the owner's decision: the issue moves to `ready-for-human`, saying what and why. | `guard` holds every change to the dependency sections of `pyproject.toml` |
-| 13 | Licensed vendor data never leaves the machine: no file under the linked `data/` folders or `third_party/` is committed, uploaded, or pasted into an issue, comment or pull request. Rig, clip and joint names and measured numbers may be reported; file contents may not. | Sandbox: the links are read-only and the network reaches only `allowed_domains`; `.gitignore`; the reviewer reads every diff |
+| 11 | A new dependency is the owner's decision: the issue moves to `ready-for-human`, saying what and why. | `uv.lock` is in `[protect]`, so no agent can change it |
+| 12 | Licensed vendor data never leaves the machine: no file under the linked `data/` folders or `third_party/` is committed, uploaded, or pasted into an issue, comment or pull request. Rig, clip and joint names and measured numbers may be reported; file contents may not. | Sandbox: the links are read-only and the network reaches only `allowed_domains`; `.gitignore`; the reviewer reads every diff |
 
 ## For the human
 
