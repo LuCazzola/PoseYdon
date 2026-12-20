@@ -23,7 +23,7 @@ allowed_domains = ["github.com", "api.github.com", "pypi.org", "files.pythonhost
 # repository: hide the home folder and open only the package cache.
 deny_read = ["~"]
 allow_read = ["~/.cache/uv", "~/.local/share/uv", "~/.local/bin", "~/.gitconfig", "~/.config/git", "~/Desktop/PoseYdon/third_party", "~/Desktop/PoseYdon/data"]
-allow_write = ["~/.cache/uv", "~/.local/share/uv/tools"]  # the docs build installs mkdocs as a uv tool
+allow_write = ["~/.cache/uv"]
 # Filled in by /pulsar:init. `pulsar sync` refuses to schedule while this is empty.
 verified = "2026-12-20"
 
