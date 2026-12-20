@@ -91,8 +91,9 @@ def _b3(file: Path, case: Case, cfg: dict) -> Check:
     from poseydon.export import RigRecord  # noqa: PLC0415 - the pipeline loads only when this check runs
     from tools.verify.checks import c5_sanity, rig_limits  # noqa: PLC0415 - the pipeline loads only when this check runs
 
-    root = Path(load_data(case.data_name).paths.root)
-    record = RigRecord.load(root, case.rig)
+    data = load_data(case.data_name)
+    root = Path(data.paths.root)
+    record = RigRecord.load(root, case.rig, rigs_dir=Path(data.paths.rigs))
     bvh = BVH.read(file)
     anim = bvh.to_animation()
     held = (*record.fixed, *(n for n, spec in zip(bvh.names, bvh.channels) if not any("rotation" in c for c in spec)))  # a BVH has no rotation for these

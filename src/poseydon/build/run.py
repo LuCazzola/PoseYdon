@@ -26,6 +26,7 @@ from poseydon.build.prepare import (
     BoneRelative,
     EnforceRigid,
     PrepareChain,
+    PutOnGround,
     RigEvidence,
     RigTransform,
     chain_from,
@@ -55,13 +56,17 @@ class PrepareResult:
     warnings: list[str] = field(default_factory=list)
 
 
-def chain_for(prepare, source_channels: tuple[tuple[str, ...], ...] | None) -> PrepareChain:
+def chain_for(prepare, source_channels: tuple[tuple[str, ...], ...] | None,
+              root: str | Path | None = None) -> PrepareChain:
     """The dataset's chain, with THIS rig's real channel layout given to
     `EnforceRigid`, whose `fit` records it verbatim rather than inferring a
-    layout from the (often single-frame, under-declaring) rest pose."""
+    layout from the (often single-frame, under-declaring) rest pose. It gives
+    the corpus root to `PutOnGround`, which finds the rest mesh under it."""
     chain = chain_from(prepare)
     stages = tuple(
-        dataclasses.replace(stage, source_channels=source_channels) if isinstance(stage, EnforceRigid) else stage
+        dataclasses.replace(stage, source_channels=source_channels) if isinstance(stage, EnforceRigid)
+        else dataclasses.replace(stage, mesh_root=root) if isinstance(stage, PutOnGround) and root is not None
+        else stage
         for stage in chain.stages
     )
     return PrepareChain(stages, chain.entries)
@@ -93,7 +98,7 @@ def prepare_rig(
     except ValueError as error:
         return 0, [f"{manifest.name}: {error}"], 0
 
-    chain = chain_for(data.prepare, rest_channels)
+    chain = chain_for(data.prepare, rest_channels, out_root)
     # A stage that decides from the whole rig (`prune_unskinned`) reads every clip
     # and the skin; those clips are then written from the same load.
     loaded: dict[str, object] = {}

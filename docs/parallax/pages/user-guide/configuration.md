@@ -37,8 +37,11 @@ list of one. `test_stage1_survives_a_broken_rig` (`tests/test_roundtrip.py`) run
 a prepare stage and a clip filter (`clips:`, the `CLIP_OPS` registry) registered by a module
 outside the library, named only through `--custom_imports`, and checks the clips it wrote
 went through the stage, and that the clip the filter drops is not written but listed, with
-the filter's reason, in `<paths.root>/dropped.json`. The `quickstart-user-model`
-case of `test_wheel_outside_the_checkout` (`tests/test_quickstart.py`) does the same from the installed
+the filter's reason, in `<paths.root>/dropped.json`. The same test builds with `paths.rigs`
+away from `<paths.root>/rigs`, then exports one of those clips with `--rigs-dir` pointing at that
+folder and checks it equals the export from the default build. It also checks that the `ground`
+stage that `chain_for` builds with a corpus root finds the rest mesh under that root, not beside
+the manifest. The `quickstart-user-model` case of `test_wheel_outside_the_checkout` (`tests/test_quickstart.py`) does the same from the installed
 wheel for a model, a prepare stage and a clip op, all registered by one module beside the run: `prepare`
 runs the stage and the clip op, `train` and `sample` the model. `sample` needs the same `--custom_imports`
 as `train`: the checkpoint's recipe does not record them. `poseydon export` and `poseydon list` take

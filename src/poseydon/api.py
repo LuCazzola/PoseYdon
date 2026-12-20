@@ -184,12 +184,14 @@ def export(
     facing_from: str | None = None,
     layout: str = "rot6d_joint",
     bare_skeleton: bool = False,
+    rigs_dir: str | Path | None = None,
 ) -> Path:
     """Write a ``.anim.npz`` or BVH onto ``rig`` of the prepared ``corpus`` as ``format`` (bvh, fbx or glb) at ``out``.
 
     ``representation="source"`` restores the rig's own space and channels; ``"prepared"`` keeps the corpus's.
     An FBX or GLB carries the rig's mesh, so ``format`` must be its rest asset's. ``bare_skeleton`` writes the
-    animation as a BVH with no rig at all. Raises `ValueError` for a combination that cannot be written.
+    animation as a BVH with no rig at all. ``rigs_dir`` is the corpus's rig folder (a data config's
+    ``paths.rigs``), ``<corpus>/rigs`` when not given. Raises `ValueError` for a combination that cannot be written.
     """
     from poseydon.core.animation import Animation
     from poseydon.export import RigRecord
@@ -203,7 +205,7 @@ def export(
             raise ValueError("a bare skeleton is written as BVH only: an FBX or GLB always carries the rig's mesh")
         BVH.from_animation(anim).write(out)
         return Path(out)
-    record = RigRecord.load(corpus, rig, layout=layout)
+    record = RigRecord.load(corpus, rig, layout=layout, rigs_dir=rigs_dir)
     if path.suffix.lower() == ".bvh" and tuple(anim.names) == record._model_names:
         print(
             "warning: a model-view BVH has no rotation for its leaves (Dog's ears, "

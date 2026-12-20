@@ -77,9 +77,9 @@ def build(data_name: str, rig: str, clip: str | None, out: Path, all_frames: boo
     shutil.rmtree(run, ignore_errors=True)
     shutil.move(stage / rig, run)
     stage.rmdir()
-    record = RigRecord.load(Path(data.paths.root), rig)
+    record = RigRecord.load(Path(data.paths.root), rig, rigs_dir=Path(data.paths.rigs))
     if floor:
-        manifest = SkeletonManifest.load(Path(data.paths.root) / "rigs" / rig / "manifest.yaml")
+        manifest = SkeletonManifest.load(record.rigs_dir / rig / "manifest.yaml")
         anim = SOURCES.build(data.source).clip(data, manifest, action).anim
         for stale in (*(run / f"{s}.fbx" for s in STAGES), *run.glob("*.bvh")):
             stale.unlink()
@@ -170,7 +170,7 @@ def judge(run: Path, accept_changed: bool = False, sheets: bool = True) -> Repor
 
 def _corpus(case: Case) -> str:
     """Says which prepared files a built run read: stage 1 and 2 are not re-run, so a change to them is unseen until rebuilt."""
-    rigs = Path(load_data(case.data_name).paths.root) / "rigs" / case.rig
+    rigs = Path(load_data(case.data_name).paths.rigs) / case.rig
     dated = ", ".join(f"{p.name} of {date.fromtimestamp(p.stat().st_mtime)}" for p in (rigs / "preproc.npz", rigs / "skeleton.npz") if p.is_file())
     return f"stage 1 and 2 read from disk, not re-run ({dated})"
 
@@ -201,7 +201,7 @@ def _c5(case: Case, cfg: dict, run: dict, generated: str | None = None) -> list[
     data = load_data(case.data_name)
     root = Path(data.paths.root)
     prepared = RigidBodyAnimation.load(generated or root / "clips" / case.rig / f"{case.action}.npz").as_rigid_body(joint_translation="drop")
-    return out + [c5_stability(path, RigRecord.load(root, case.rig), prepared, data, cfg)]
+    return out + [c5_stability(path, RigRecord.load(root, case.rig, rigs_dir=Path(data.paths.rigs)), prepared, data, cfg)]
 
 
 def _vendor_clip(file: Path, data, rig: str) -> Path | None:

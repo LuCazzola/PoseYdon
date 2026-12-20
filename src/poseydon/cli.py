@@ -165,7 +165,7 @@ def _export(args: argparse.Namespace) -> int:
     try:
         out = export(args.input, args.corpus, args.rig, args.out, representation=args.representation,
                      format=args.format, facing_from=args.facing_from, layout=args.layout,
-                     bare_skeleton=args.bare_skeleton)
+                     bare_skeleton=args.bare_skeleton, rigs_dir=args.rigs_dir)
     except (LookupError, ValueError, RuntimeError, OSError, ImportError) as error:
         print(str(error), file=sys.stderr)
         return 2
@@ -311,6 +311,8 @@ def main(argv: list[str] | None = None) -> int:
     export = sub.add_parser("export", help="export prepared or original motion")
     export.add_argument("input")
     export.add_argument("--corpus", required=True, help="the prepared corpus the rig is in (a data config's paths.root)")
+    export.add_argument("--rigs-dir", default=None,
+                        help="the folder of the rig records (a data config's paths.rigs); default <corpus>/rigs")
     export.add_argument("--rig", required=True)
     export.add_argument("--out", required=True)
     export.add_argument("--representation", choices=("prepared", "source"), default="prepared")
