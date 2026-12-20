@@ -11,7 +11,7 @@ import numpy as np
 
 from poseydon.augment.base import Augmentation, AugmentPipeline
 from poseydon.build.index import ClipRecord, CorpusIndex
-from poseydon.conditioners.base import CONDITIONERS, Conditioner
+from poseydon.conditioners.base import Conditioner
 from poseydon.core.animation import RigidBodyAnimation
 from poseydon.core.skeleton import ResolvedSkeleton, SkeletonManifest, contact_defaults, resolve
 from poseydon.core.spec import FeatureSpec
@@ -39,6 +39,7 @@ class ClipView:
     rest_frame: np.ndarray  # (J, D) normalized rest pose describing this rig
     clip: str  # record.clip_id, for a conditioner that needs to name the clip
     rig: str   # record.skeleton, likewise
+    root: Path  # the corpus, for a conditioner that reads its caches
 
 
 @dataclass(frozen=True)
@@ -72,7 +73,7 @@ class MotionDataset:
         manifest_dir: str | Path,
         features: Sequence[str] = DEFAULT_FEATURES,
         window: Window | None = None,
-        conditioners: Sequence[str] = (),
+        conditioners: Sequence[Conditioner] = (),
         augmentations: Sequence[Augmentation] = (),
         split: str | None = None,
         seed: int = 0,
@@ -82,9 +83,7 @@ class MotionDataset:
         self.manifest_dir = Path(manifest_dir)
         self.features = tuple(features)
         self.window = window or RandomCrop()
-        self.conditioners: list[Conditioner] = [
-            CONDITIONERS.get(name)() for name in conditioners
-        ]
+        self.conditioners: list[Conditioner] = list(conditioners)
         self.augment_pipeline = AugmentPipeline(augmentations)
         # The dataset's `labels.contact`: manifests carry no thresholds of their own.
         self.contact = contact
@@ -236,7 +235,7 @@ class MotionDataset:
             if normalizer.spec != spec:
                 raise ValueError(
                     f"{skeleton}: stats.npz was fitted for {normalizer.spec} but this "
-                    f"run declares {spec}. Re-run `scripts/build_features.py --stats-only`."
+                    f"run declares {spec}. Refit the statistics under this run's `features:`."
                 )
             self._normalizers[skeleton] = normalizer
         return self._normalizers[skeleton]
@@ -300,6 +299,7 @@ class MotionDataset:
             rest_frame=rest_frame,
             clip=record.clip_id,
             rig=record.skeleton,
+            root=self.root,
         )
         return Item(
             features=window,

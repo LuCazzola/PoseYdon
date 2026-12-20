@@ -1,6 +1,6 @@
 """Where a dataset's raw clips come from: the stage-1 ``source:`` of a data config.
 
-A `Source` hands stage 1 (`scripts/process_dataset_truebones.py`) one rig's rest
+A `Source` hands stage 1 (`poseydon.build.run.prepare_rig`) one rig's rest
 pose and its clips as `poseydon.core.animation.Animation`, in the file's native
 axes and units; the dataset's ``prepare:`` chain (``up_axis`` first) does the
 rest. Two are registered:
@@ -331,7 +331,7 @@ class FbxCache(Source):
     def _load(self, species: str, action: str, *, world: bool = True) -> dict:
         path = self.cache / species / f"{action}.npz"
         if not path.is_file():
-            raise ValueError(f"{path}: not cached (scripts/build_fbx_cache.py)")
+            raise ValueError(f"{path}: not cached (build this corpus's FBX cache first)")
         with np.load(path) as z:
             skip = {"world", "frames"} if not world else set()
             d = {k: z[k] for k in z.files if k not in skip}
@@ -364,7 +364,7 @@ class FbxCache(Source):
         if self.rest_asset:
             path = rig_cache(data.paths.root, manifest.name) / REST_CACHE
             if not path.is_file():
-                raise ValueError(f"{path}: no rest asset (tools/build_rest_fbx.py)")
+                raise ValueError(f"{path}: no rest asset (build the rig's rest asset first)")
             with np.load(path) as z:
                 d = {k: z[k] for k in z.files}
             names = [str(x) for x in d["names"]]

@@ -25,6 +25,7 @@ from poseydon.build.prepare import PrepareChain, RigTransform, merge_params, sim
 from poseydon.build.sources import REST_FBX, REST_GLB
 from poseydon.core.animation import Animation, RigidBodyAnimation
 from poseydon.core.rotations import QUAT_IDENTITY
+from poseydon.core.skeleton import SkeletonManifest, resolve
 from poseydon.features.reduce import build_reduction, invert_reduction, load_rules, load_still
 
 @dataclass
@@ -44,6 +45,8 @@ class RigRecord:
     clip_params: dict = field(default_factory=dict)
     #: The reduce rules `skeleton.npz` records, the dataset's when stage 2 ran.
     reduction_rules: tuple = ()
+    #: The source rig's rest skeleton (`RigTransform.rest`).
+    rest: dict = field(default_factory=dict)
 
     @classmethod
     def load(cls, corpus: str | Path, rig: str, layout: str = "rot6d_joint") -> RigRecord:
@@ -62,14 +65,15 @@ class RigRecord:
             rules = load_rules(data)
             reduction = build_reduction(rest, rules, layout=layout, still=load_still(data))
         prep = corpus / "rigs" / rig / "preproc.npz"
-        params, clip_params, chain = {}, {}, PrepareChain(())
+        params, clip_params, chain, source_rest = {}, {}, PrepareChain(()), {}
         if prep.is_file():
             transform = RigTransform.load(prep)
             params, clip_params, chain = transform.rig_params, transform.clip_params, transform.prepare_chain()
+            source_rest = transform.rest
         # Inversion reads the persisted parameters, so the chain needs neither
         # this rig's channel layout nor its promotion target -- only the stages
         # and their order, which preproc.npz records as built.
-        return cls(corpus, rig, chain, params, reduction, clip_params, reduction_rules=rules)
+        return cls(corpus, rig, chain, params, reduction, clip_params, reduction_rules=rules, rest=source_rest)
 
     @property
     def _model_names(self) -> tuple[str, ...]:
@@ -89,13 +93,35 @@ class RigRecord:
             raise KeyError(f"unknown clip `{clip}` for rig `{self.rig}`")
         return merge_params(self.params, self.clip_params[clip])
 
-    def restore(self, anim: Animation, facing_from: str | None = None) -> Animation:
+    def prepare(self, anim: Animation) -> Animation:
+        """A clip of the source rig -> the prepared clip, every joint, canonical: `restore`'s way back in.
+
+        A clip added after the corpus was built is prepared with what the corpus recorded, not refitted: the
+        joints rig cleanup kept, the rig's scale and the rig's rest skeleton, whose offsets replace the clip's own
+        bind. So it lands on the corpus's skeleton however few clips come with it; only the clip-scoped stages
+        (facing, centring, grounding) fit on it. It must name every joint of the source rig, in any order.
+        """
+        if not self.rest:
+            raise ValueError(f"`{self.rig}`'s preproc.npz records no rest skeleton: prepare the corpus again")
+        names = [str(n) for n in self.rest["names"]]
+        missing = [n for n in names if n not in anim.names]
+        if missing:
+            raise ValueError(f"{self.rig}: the clip lacks {len(missing)} of the rig's joints ({', '.join(missing[:4])})")
+        order = [anim.names.index(n) for n in names]
+        anim = Animation(anim.rotations[:, order], anim.translations[:, order], self.rest["offsets"].copy(),
+                         self.rest["parents"].astype(np.int32), tuple(names), anim.fps)
+        manifest = SkeletonManifest.load(self.corpus / "rigs" / self.rig / "manifest.yaml")
+        prepared, _ = self.chain.apply(anim, resolve(manifest, anim.names), self.params_for())
+        return prepared
+
+    def restore(self, anim: Animation, facing_from: str | None = None, rigid: bool = False) -> Animation:
         """The model view or a prepared clip -> the source rig, in source space.
 
         ``facing_from=<action>`` restores with that clip's own parameters: its
         recorded yaw and, on a clip of its length, the motion of the joints
-        `prune_unskinned` removed. Without it, the rig-level facing (the rest
-        pose's) and those joints at their bind.
+        `prune_unskinned` removed and the joint translation `enforce_rigid`
+        dropped (unless ``rigid``). Without it, the rig-level facing (the rest
+        pose's), those joints at their bind and rigid bones.
         """
         if tuple(anim.names) == self._model_names:
             current = self.expand(anim)
@@ -104,13 +130,15 @@ class RigRecord:
         else:
             raise ValueError(f"{self.rig}: animation is neither the model view nor the prepared rig")
         params = self.params_for(facing_from)
+        if rigid and "enforce_rigid" in params:
+            params["enforce_rigid"] = {k: v for k, v in params["enforce_rigid"].items() if k != "dropped"}
         running = list(reversed(self.chain.stages))
         if facing_from is None and "face_axis" not in params:
             raise KeyError(
                 f"`{self.rig}`'s preproc.npz records no rig-level facing, so a "
                 "generated clip has no frame to be restored into; pass "
-                "`facing_from` to borrow a recorded clip's yaw, or rebuild the "
-                "rig with scripts/process_dataset_truebones.py"
+                "`facing_from` to borrow a recorded clip's yaw, or prepare the "
+                "corpus again"
             )
         # A missing inverse parameter must not fall back to `{}`: a silent no-op for `enforce_rigid`, an opaque
         # KeyError inside the stage for the rest. Name what is absent; the usual cause is a corpus prepared by an older
@@ -120,8 +148,8 @@ class RigRecord:
             raise KeyError(
                 f"`{self.rig}` has no recorded parameters for preparation "
                 f"stage(s) {', '.join(missing)}; this corpus was prepared by a "
-                "different chain than the one being inverted with, so rebuild "
-                "it with scripts/process_dataset_truebones.py"
+                "different chain than the one being inverted with, so prepare "
+                "it again"
             )
         for stage in running:
             current = stage.invert(current, params[stage.name])
@@ -131,11 +159,10 @@ class RigRecord:
     def source_channels(self) -> tuple[tuple[str, ...], ...] | None:
         """The source BVH's CHANNELS layout, for writing a restored clip.
 
-        `EnforceRigid.invert` is the identity on the animation precisely
-        because the declaration is the writer's job: a joint the source gave
-        position channels gets them back, carrying its rest offset, so the file
-        is structurally the rig the user supplied and the bones still do not
-        stretch.
+        The declaration is the writer's job, not `EnforceRigid.invert`'s: a joint
+        the source gave position channels gets them back, carrying the clip's own
+        translation where the clip recorded one and the rest offset otherwise, so
+        the file is structurally the rig the user supplied.
 
         ``None`` (the writers' default layout) where the source has no layout
         (`fbx_cache`): `EnforceRigid` then infers one, flagged `inferred`, on the
@@ -179,7 +206,7 @@ class RigRecord:
         if found:
             return found[0]
         raise ArtifactUnavailableError(
-            "corpus", self.rig, "source", "fbx", f"{folder / REST_FBX} (or {REST_GLB}) is missing (run tools/build_rest_fbx.py)"
+            "corpus", self.rig, "source", "fbx", f"{folder / REST_FBX} (or {REST_GLB}) is missing (build the rig's rest asset)"
         )
 
     def placement(self, anim: Animation, facing_from: str | None = None) -> tuple[Animation, np.ndarray]:
@@ -194,7 +221,7 @@ class RigRecord:
         from the stages.
         """
         prepared = self.expand(anim) if tuple(anim.names) == self._model_names else anim
-        restored = self.restore(prepared, facing_from=facing_from)
+        restored = self.restore(prepared, facing_from=facing_from, rigid=True)
         names = [n for n in prepared.names if n in restored.names]
         source = restored.global_positions()[:, [restored.names.index(n) for n in names]]
         target = prepared.global_positions()[:, [prepared.names.index(n) for n in names]]

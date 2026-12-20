@@ -25,6 +25,7 @@ from poseydon.data.normalize import BlockPolicy, Normalizer
 from poseydon.features import extract_features
 from poseydon.features.reduce import (
     DEFAULT_RULES,
+    DropEndSites,
     DropStill,
     ReduceRule,
     apply_reduction,
@@ -92,7 +93,7 @@ class BuildResult:
     #: A non-empty `warnings` list must never, by itself, fail the build.
     warnings: list[str] = field(default_factory=list)
     #: Rigs (or the index pass) that raised and produced NO artefact for that step. Unlike `warnings`,
-    #: `scripts/build_features.py` exits non-zero exactly when this is non-empty, so a rig that merely
+    #: `poseydon prepare` exits non-zero exactly when this is non-empty (or no clip was written), so a rig that merely
     #: warns (Camel, Goat) must never land here.
     failures: list[str] = field(default_factory=list)
 
@@ -162,6 +163,7 @@ def build_skeleton(config: BuildConfig, rig: str) -> None:
         ],
         next((rule.degrees for rule in config.reduce if isinstance(rule, DropStill)), None),
         protected=[*manifest.foot_joints, *(n for pair in manifest.facing for n in (pair.right, pair.left))],
+        tolerance=next((rule.tolerance for rule in config.reduce if isinstance(rule, DropEndSites)), 1e-8),
     )
     reduction = build_reduction(rest, config.reduce, layout=reduction_layout(config.schema), still=still)
     rig_params = config.transform(rig).rig_params

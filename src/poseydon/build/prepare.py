@@ -19,7 +19,7 @@ import json
 import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -745,9 +745,11 @@ class EnforceRigid(PrepareStage):
     on raw Truebones -- which is why the stage is explicit rather than something
     the parser does silently.
 
-    ``invert`` is the identity on the animation, because a rigid animation
-    already carries its offsets in every translation slot. What has to be put
-    back is the FILE's channel declaration, and that is the writer's job:
+    What a clip drops is recorded per clip (`record`, ``dropped``: each joint's
+    translation minus its offset), and ``invert`` adds it back to that clip, so
+    a supplied clip restores with its own joint translation. Generated motion,
+    or a clip of another length, has no such record and stays rigid. The FILE's
+    channel declaration is the writer's job:
     ``BVH.from_animation(anim, channels=params["source_channels"])``.
 
     ``fit`` infers a channel layout from the observed motion, but that
@@ -769,8 +771,21 @@ class EnforceRigid(PrepareStage):
     #: After `promote_root`, so the translation channel kept is the PROMOTED root's, not the locator's.
     after: ClassVar[tuple[str, ...]] = ("up_axis", "promote_root")
     scope: ClassVar[str] = RIG
+    clip_keys: ClassVar[tuple[str, ...]] = ("dropped",)
+
+    def record(self, anim: Animation, params: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+        """``dropped`` (frames, joints, 3): the translation `apply` takes off each
+        non-root joint, beyond its offset (the root's row is zero), joints in
+        the order of the fitted ``names``."""
+        dropped = anim.translations - anim.offsets[np.newaxis]
+        dropped[:, 0] = 0.0
+        return {"dropped": dropped}
 
     def fit(self, anim: Animation, resolved: Any) -> dict[str, np.ndarray]:
+        # A prepared clip read back from its BVH lists joints depth-first, not in this order.
+        return {**self._channels(anim), "names": np.array(anim.names)}
+
+    def _channels(self, anim: Animation) -> dict[str, np.ndarray]:
         if self.source_channels is not None:
             stored = np.empty(len(self.source_channels), dtype=object)
             stored[:] = list(self.source_channels)
@@ -808,7 +823,14 @@ class EnforceRigid(PrepareStage):
         return anim.as_rigid_body(joint_translation=self.joint_translation)
 
     def invert(self, anim: Animation, params: dict[str, np.ndarray]) -> Animation:
-        return anim
+        dropped, names = params.get("dropped"), [str(n) for n in params.get("names", ())]
+        if dropped is None or len(dropped) != anim.n_frames or sorted(names) != sorted(anim.names):
+            return anim   # generated motion, or another clip's record
+        return Animation(
+            rotations=anim.rotations, translations=anim.translations + dropped[:, [names.index(n) for n in anim.names]],
+            offsets=anim.offsets,
+            parents=anim.parents, names=anim.names, fps=anim.fps,
+        )
 
 
 @dataclass(frozen=True)
@@ -1012,7 +1034,7 @@ def _mesh_floor(anim: Animation, manifest: Any) -> tuple[float | None, str]:
     """The cached rest mesh's lowest height under ``anim``'s first frame, or why not."""
     path = rig_cache(corpus_root(manifest), Path(manifest.source).parent.name) / REST_MESH
     if not path.is_file():
-        return None, f"{path} is missing (run tools/build_rest_fbx.py)"
+        return None, f"{path} is missing (the rig's rest asset is not built)"
     with np.load(path) as cache:
         if str(cache["rest_pose"]) != manifest.rest_pose:
             return None, f"{path} was made for {cache['rest_pose']}, not {manifest.rest_pose}"
@@ -1131,7 +1153,7 @@ class RigTransform:
     facing +Z no longer knows which way it started.
 
     Stored as a flat npz with ``/``-joined keys -- ``rig/scale/factor``,
-    ``clip/walk/face_axis/rotation``. Most fields are plain numeric or
+    ``clip/walk/face_axis/rotation``, ``rest/offsets``. Most fields are plain numeric or
     fixed-width string arrays and read back with a bare ``np.load``, but a few
     (``enforce_rigid``'s per-joint channel tuples, which are ragged) are
     genuinely object arrays, so `load` opens the file with
@@ -1143,6 +1165,9 @@ class RigTransform:
     clip_params: dict[str, dict[str, dict]]
     #: The ``prepare:`` entries the corpus was built with (`PrepareChain.entries`).
     chain: tuple[dict, ...] = ()
+    #: The rig's rest skeleton as the source gave it (``names``, ``parents``, ``offsets``): the bind a clip added
+    #: later is prepared on (`RigRecord.prepare`).
+    rest: dict[str, np.ndarray] = field(default_factory=dict)
 
     def prepare_chain(self) -> PrepareChain:
         """The chain this corpus was prepared with, to invert it by. A stage of
@@ -1179,6 +1204,8 @@ class RigTransform:
             for stage, params in stages.items():
                 for key, value in params.items():
                     arrays[f"clip/{clip}/{stage}/{key}"] = np.asarray(value, dtype="<U" if key == "names" else None)
+        for key, value in self.rest.items():
+            arrays[f"rest/{key}"] = np.asarray(value, dtype="<U" if key == "names" else None)
         arrays["__clips__"] = np.array(json.dumps(sorted(self.clip_params)))
         arrays["__chain__"] = np.array(json.dumps(list(self.chain)))
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -1188,6 +1215,7 @@ class RigTransform:
     def load(cls, path) -> RigTransform:
         rig: dict[str, dict] = {}
         clips: dict[str, dict[str, dict]] = {}
+        rest: dict[str, np.ndarray] = {}
         with np.load(Path(path), allow_pickle=True) as data:
             for name in json.loads(str(data["__clips__"])):
                 clips[name] = {}
@@ -1195,17 +1223,19 @@ class RigTransform:
             for key in data.files:
                 if key in ("__clips__", "__chain__"):
                     continue
-                head, *rest = key.split("/")
-                if head == "rig":
-                    stage, field = rest
+                head, *parts = key.split("/")
+                if head == "rest":
+                    rest[parts[0]] = data[key]
+                elif head == "rig":
+                    stage, name = parts
                     value = data[key]
-                    if field == "source_channels":
+                    if name == "source_channels":
                         if getattr(value, "dtype", None) is not None and value.dtype == object:
                             value = tuple(tuple(str(channel) for channel in channels) for channels in value.tolist())
                         else:
                             value = tuple(tuple(channel for channel in channels) for channels in json.loads(str(value)))
-                    rig.setdefault(stage, {})[field] = value
+                    rig.setdefault(stage, {})[name] = value
                 else:
-                    clip, stage, field = rest
-                    clips.setdefault(clip, {}).setdefault(stage, {})[field] = data[key]
-        return cls(rig_params=rig, clip_params=clips, chain=chain)
+                    clip, stage, name = parts
+                    clips.setdefault(clip, {}).setdefault(stage, {})[name] = data[key]
+        return cls(rig_params=rig, clip_params=clips, chain=chain, rest=rest)

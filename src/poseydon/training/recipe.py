@@ -79,7 +79,7 @@ def recipe_of(config: Any) -> dict:
     recipe: dict = {}
     for path in RECORDED:
         _put(recipe, path, _select(tree, path))
-    _put(recipe, "reconstruct", str(_select(tree, "reconstruct.name") or DEFAULT_RECONSTRUCT))
+    _put(recipe, "reconstruct", str(_select(tree, "reconstruct.type") or DEFAULT_RECONSTRUCT))
     return recipe
 
 
@@ -120,6 +120,14 @@ def recipe_from_checkpoint(
         if candidate.is_file():
             return read_recipe(candidate)
     return None
+
+
+def reconstruct_of(chosen: Any, recorded: Mapping | None) -> Any:
+    """The reconstruction `sample`, `retarget` and validation use: ``chosen`` (a config's
+    ``reconstruct:``) when it names one, else the one ``recorded`` in the recipe, else the default."""
+    if chosen is not None:
+        return chosen
+    return (recorded or {}).get("reconstruct") or DEFAULT_RECONSTRUCT
 
 
 #: Placeholder for a key one side has and the other does not, so a missing key

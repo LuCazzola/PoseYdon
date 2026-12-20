@@ -9,6 +9,7 @@ rebuilt, exported with no clip of their own to borrow a facing from.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -16,19 +17,32 @@ from pathlib import Path
 import numpy as np
 import pytest
 import synthetic
+import torch
 
+from poseydon.api import _load_weights
+from poseydon.build.corpus import cache_dir
+from poseydon.build.index import CorpusIndex
 from poseydon.build.prepare import similarity
 from poseydon.cli import main
 from poseydon.config import SampleConfig, load
+from poseydon.core.batch import Masks
+from poseydon.data.collate import collate
 from poseydon.export.rig import RigRecord
 from poseydon.features import reconstruct
 from poseydon.io.bvh import BVH
 from poseydon.models import MODELS
+from poseydon.ops import Blend
 from poseydon.ops.retarget_run import _whole_clip, find_clip, find_clip_of_rig
-from poseydon.training.build import build_dataset
+from poseydon.sampling.base import SAMPLERS
+from poseydon.training.build import build_dataset, build_model, build_process
+from poseydon.training.recipe import read_recipe
 
-RUN = ["--data", synthetic.NAME, "--conditioners", "[topology,tpose,norm_stats]"]
+# A conditioner's own argument, matched by the model's, so one left at its default breaks the run.
+RUN = ["--data", synthetic.NAME, "--conditioners", "[{type: topology, max_path: 3}, tpose, norm_stats]"]
+MAX_PATH = ["--model.max_path", "3"]
 FRAMES = 16
+KEEP = 4
+HELD = 4e-2
 TOL = 1e-5
 MAIN = "import sys; from poseydon.cli import main; sys.exit(main(sys.argv[1:]))"
 CANNOT_GENERATE = {
@@ -43,12 +57,39 @@ def _export(anim_file: Path, rig: str, out: Path) -> BVH:
     return BVH.read(out)
 
 
+def _blend(model: str, checkpoint: Path) -> None:
+    """Two clips of each rig cross-faded through the trained model's semantic latent, as `Blend` takes them.
+    A model with no `encode` has no such latent, and `Blend` must refuse it rather than sample unblended motion."""
+    config = load(SampleConfig, "sample", [*RUN, "--model", model, *MAX_PATH, "--sampler.steps", "4"])
+    dataset, process, sampler = build_dataset(config), build_process(config), SAMPLERS.build(config.sampler)
+    for rig in synthetic.RIGS:
+        a, b = (collate([_whole_clip(dataset, find_clip(dataset, rig.name, c.action))]) for c in synthetic.CLIPS[1:3])
+        frames = min(a.n_frames, b.n_frames)
+        net = build_model(config, feature_dim=a.spec.dim).eval()
+        _load_weights(net, torch.load(checkpoint, map_location="cpu", weights_only=True))
+        masks = Masks(frames=torch.ones(1, frames, dtype=torch.bool), joints=a.masks.joints)
+        shape = (1, a.n_joints, a.spec.dim, frames)
+        if not hasattr(net, "encode"):
+            z = torch.zeros(frames, 1, 1, 1)
+            with pytest.raises(TypeError, match="has no `encode`"):
+                Blend(z, z, schedule="linear").run(net, process, sampler, shape, a.cond, masks=masks)
+            continue
+        with torch.no_grad():
+            (z_a, _), (z_b, _) = (net.encode(x.x[..., :frames], x.cond, masks) for x in (a, b))
+            out = Blend(z_a, z_b, schedule="linear").run(net, process, sampler, shape, a.cond, masks=masks)
+        what = f"{model} on {rig.name}, {synthetic.CLIPS[1].action} blended into {synthetic.CLIPS[2].action}"
+        assert out.shape == (1, a.n_joints, a.spec.dim, frames), f"{what}: came out {tuple(out.shape)}"
+        assert torch.isfinite(out).all(), f"{what}: not finite"
+
+
 @pytest.mark.parametrize("model", sorted(MODELS.names()))
-def test_quickstart(model: str, tmp_path, request, monkeypatch):
+def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
     if request.config.getoption("--dataset") != synthetic.NAME:
         pytest.skip("the quickstart runs on the synthetic corpus")
     monkeypatch.setenv("WANDB_MODE", "disabled")
     dataset = build_dataset(load(SampleConfig, "sample", RUN))
+    with pytest.raises(FileNotFoundError, match=re.escape(str(cache_dir(dataset.root) / "joint_names_t5.npz"))):
+        build_dataset(load(SampleConfig, "sample", ["--data", synthetic.NAME]))[0]
 
     for rig in synthetic.RIGS:
         up = np.eye(3)[rig.up]
@@ -79,18 +120,46 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch):
             assert np.abs(rotation @ up - up).max() <= TOL, f"{what}: tilted off the source's up axis"
             assert abs(shift @ up) <= TOL * extent, f"{what}: {shift @ up:.2e} off the source's height"
 
-    assert main(["train", *RUN, "--model", model, "--trainer", "debug", "--validation", "null",
+    encodes = hasattr(MODELS.get(model), "encode")
+    (giver, action), target = (synthetic.RIGS[0].name, synthetic.CLIPS[1].action), synthetic.RIGS[1].name
+    written = f"{giver}_{action}__to__{target}.npz"
+    pair = f"[{{content: {{rig: {giver}, action: {action}}}, target: {target}}}]"
+    validation = ["--validation.pairs", pair, "--validation.guidance_scales", "[1.0]"] if encodes else ["--validation", "null"]
+    assert main(["train", *RUN, "--model", model, *MAX_PATH, "--trainer", "debug", *validation,
                  "--out", str(tmp_path / "runs"), "--quiet"]) == 0
     checkpoint = next((tmp_path / "runs").glob("*/checkpoints/last.ckpt"))
+    _blend(model, checkpoint)
+    recorded = read_recipe(checkpoint.parents[1])["reconstruct"]
+    if encodes:
+        # Validation, `retarget` and `sample` read the recipe's reconstruction; an explicit `--reconstruct` wins.
+        watched = np.load(checkpoint.parents[1] / "retargets" / "step-0" / "g1" / written)
+        assert str(watched["reconstruct"]) == recorded, f"{model}: validation reconstructs differently from its recipe"
+        for chosen in ([], ["--reconstruct.type", "fk"]):
+            out = tmp_path / "retarget" / "-".join(chosen)
+            assert main(["retarget", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint),
+                         "--content", f"{giver}/{action}", "--target", target, "--out", str(out), *chosen]) == 0
+            used = str(np.load(out / written)["reconstruct"])
+            assert used == (chosen[-1] if chosen else recorded), f"{model}: retarget {chosen} reconstructed with {used}"
+        # Blend named in the config: a clip of each rig cross-faded, sampled on the last rig.
+        mix = f"{{type: blend, reference: {giver}/{action}, target: {target}/{synthetic.CLIPS[3].action}, schedule: linear}}"
+        blended = tmp_path / "blend"
+        assert main(["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--operation", mix,
+                     "--skeleton", synthetic.RIGS[-1].name, "--sampler.steps", "4", "--n_frames", str(FRAMES),
+                     "--n_samples", "2", "--out", str(blended)]) == 0
+        for i in range(2):
+            got = np.load(blended / f"{synthetic.RIGS[-1].name}__sample_{i:03d}.positions.npy")
+            assert got.shape[0] == FRAMES and np.isfinite(got).all(), f"{model}: blend sample {i} is {got.shape}"
     for rig in synthetic.RIGS:
-        sample = ["sample", *RUN, "--model", model, "--checkpoint", str(checkpoint), "--skeleton", rig.name,
+        sample = ["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--skeleton", rig.name,
                   "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(tmp_path / "samples")]
         if model in CANNOT_GENERATE:
             missing, reason = CANNOT_GENERATE[model]
             with pytest.raises(KeyError, match=missing):
                 main(sample)
             pytest.xfail(reason)
+        capsys.readouterr()
         assert main(sample) == 0
+        assert f"reconstruct={recorded}" in capsys.readouterr().out, f"{model}: sample reconstructs differently from its recipe"
         back = _export(tmp_path / "samples" / f"{rig.name}__sample_000.anim.npz", rig.name, tmp_path / "generated.bvh")
         source = BVH.read(synthetic.RAW / "source" / rig.name / "rest.bvh")
         what = f"{model} on {rig.name}, generated"
@@ -102,30 +171,126 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch):
         assert back.rotations.shape[0] == FRAMES, f"{what}: {back.rotations.shape[0]} frames, asked for {FRAMES}"
         assert np.isfinite(back.rotations).all() and np.isfinite(back.translations).all(), f"{what}: not finite"
         assert np.ptp(back.translations[:, 1:], axis=0).max() <= TOL * extent, f"{what}: a non-root joint translates"
+    # In-betweening named in the config: the clip's first and last KEEP frames held, the rest generated, on a
+    # strided ladder whose last step is not t=0. Root-relative, since the root path runs through the generated
+    # middle; holding nothing measures 0.19 here.
+    rig, clip, held = synthetic.RIGS[0].name, synthetic.CLIPS[1].action, tmp_path / "inbetween"
+    assert main(["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--operation",
+                 f"{{type: inbetween, clip: {rig}/{clip}, head: {KEEP}, tail: {KEEP}}}", "--sampler.steps", "4",
+                 "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(held)]) == 0
+    item = _whole_clip(dataset, find_clip(dataset, rig, clip))
+    features = dataset._normalizer(rig, item.spec).denormalize(item.features[:FRAMES].astype("float64"))
+    want, _ = reconstruct(recorded, features, item.spec, dataset._anim(find_clip_of_rig(dataset, rig)))
+    got = np.load(held / f"{rig}__sample_000.positions.npy")
+    pose = [*range(KEEP), *range(FRAMES - KEEP, FRAMES)]
+    off = np.abs((got - got[:, :1]) - (want - want[:, :1]))[pose].max() / np.ptp(want[0], axis=0).max()
+    assert off <= HELD, f"{model} on {rig}, in-betweened: its held frames are {off:.2e} of extent off {rig}/{clip}"
 
 
-@pytest.mark.parametrize(("command", "missing"), [
-    pytest.param(["list", "models"], None, id="list"),
-    pytest.param(["train", "--print-config"], "configs/train.yaml", id="train"),
+WHEEL_RIG = synthetic.RIGS[0].name
+PREPARE = ["prepare", "--data", synthetic.NAME]
+ANYTOP = ["--model", "anytop"]
+# A model of the user's own, in `mine.py` beside the run: the wheel knows it only through `--custom_imports`.
+# It notes the command that ran it, so the test sees it both trained and sampled.
+MINE = ["--custom_imports", "mine", "--model.type", "mine"]
+USER_MODEL = """
+import sys
+from poseydon.models import MODELS, AnyTop
+
+@MODELS.register("mine")
+class Mine(AnyTop):
+    def forward(self, *args, **kwargs):
+        with open("mine.calls", "a") as calls:
+            calls.write(sys.argv[1] + "\\n")
+        return super().forward(*args, **kwargs)
+"""
+
+
+def _train(model: list[str]) -> list[str]:
+    return [*RUN, *model, *MAX_PATH, "--trainer", "debug", "--validation", "null"]
+
+
+def _sample(model: list[str]) -> list[str]:
+    return [*RUN, *model, *MAX_PATH, "--skeleton", WHEEL_RIG, "--sampler.steps", "4", "--n_frames", str(FRAMES),
+            "--n_samples", "1"]
+
+
+def _quickstart(model: list[str]) -> list[list[str]]:
+    return [
+        PREPARE,
+        ["train", *_train(model), "--out", "runs", "--quiet"],
+        ["sample", *_sample(model), "--checkpoint", "runs/*/checkpoints/last.ckpt", "--out", "samples"],
+        ["export", f"samples/{WHEEL_RIG}__sample_000.anim.npz", "--corpus", str(synthetic.ROOT), "--rig", WHEEL_RIG,
+         "--out", "generated.bvh", "--representation", "source"],
+    ]
+
+
+TRAIN, SAMPLE, QUICKSTART = _train(ANYTOP), _sample(ANYTOP), _quickstart(ANYTOP)
+USER_QUICKSTART = [f"open('mine.py', 'w').write({USER_MODEL!r})", *_quickstart(MINE)]
+# The same four steps as Python, the way the user guide's quickstart writes them.
+PYTHON_QUICKSTART = f"""
+from poseydon.api import export, prepare, sample, train
+from poseydon.config import CorpusConfig, SampleConfig, TrainConfig, load
+prepare(load(CorpusConfig, "build", {PREPARE[1:]!r}))
+run = train(load(TrainConfig, "train", {TRAIN!r}), out="runs", progress_bar=False)
+clip, = sample(load(SampleConfig, "sample", {SAMPLE!r}), checkpoint=run / "checkpoints" / "last.ckpt", out="samples")
+export(clip, corpus={str(synthetic.ROOT)!r}, rig={WHEEL_RIG!r}, out="generated.bvh", representation="source")
+"""
+
+
+@pytest.mark.parametrize(("commands", "missing"), [
+    pytest.param([["list", "models"]], None, id="list"),
+    pytest.param([["train", "--print-config"]], None, id="train"),
+    pytest.param([PREPARE], None, id="prepare"),
+    pytest.param(QUICKSTART, None, id="quickstart"),
+    pytest.param([PYTHON_QUICKSTART], None, id="quickstart-python"),
+    pytest.param(USER_QUICKSTART, None, id="quickstart-user-model"),
 ])
-def test_wheel_outside_the_checkout(command: list[str], missing: str | None, tmp_path):
+def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: str | None, tmp_path, monkeypatch):
     """The wheel's own files, run from an empty folder with the checkout out of reach.
     Its dependencies are this environment's, so the wheel's declared ones are not checked.
-    `missing` is a file a command still looks for in the working folder: an expected failure."""
+    `missing` is a file a command still looks for in the working folder: an expected failure.
+    `prepare` builds the synthetic corpus from its raw files alone, written there first.
+    An argument holding `*` is a path globbed in that folder when its command runs; a string step is Python."""
     python, empty = tmp_path / "venv" / "bin" / "python", tmp_path / "empty"
     empty.mkdir()
+    prepares = PREPARE in commands or PYTHON_QUICKSTART in commands
+    if prepares:
+        with monkeypatch.context() as here:
+            here.chdir(empty)
+            synthetic.write_raw()
     for step in (["uv", "build", "--wheel", "-o", str(tmp_path / "dist")],
                  ["uv", "venv", str(tmp_path / "venv"), "--python", sys.executable]):
         subprocess.run(step, check=True, capture_output=True)
     wheel = next((tmp_path / "dist").glob("*.whl"))
     subprocess.run(["uv", "pip", "install", "--python", str(python), "--no-deps", str(wheel)], check=True, capture_output=True)
-    env = {**os.environ, "PYTHONPATH": str(Path(np.__file__).parents[1])}
+    env = {**os.environ, "PYTHONPATH": str(Path(np.__file__).parents[1]), "WANDB_MODE": "disabled"}
     where = subprocess.run([python, "-c", "import poseydon; print(poseydon.__file__)"], cwd=empty, env=env,
                            capture_output=True, text=True, check=True).stdout
     assert str(tmp_path) in where, f"poseydon was imported from {where.strip()}, not from the wheel"
-    run = subprocess.run([python, "-c", MAIN, *command], cwd=empty, env=env, capture_output=True, text=True, check=False)
-    what = f"`poseydon {' '.join(command)}` from the wheel"
-    if missing:
-        assert run.returncode != 0 and missing in run.stderr, f"{what} no longer fails on {missing}: {run.stderr[-500:]}"
-        pytest.xfail(f"{what} reads {missing} from the working folder, and the wheel carries none")
-    assert run.returncode == 0, f"{what}: {run.stderr[-500:]}"
+    for command in commands:
+        if isinstance(command, str):
+            argv, what = [python, "-c", command], "the quickstart's Python from the wheel"
+        else:
+            command = [str(next(empty.glob(a), a)) if "*" in a else a for a in command]
+            argv, what = [python, "-c", MAIN, *command], f"`poseydon {' '.join(command)}` from the wheel"
+        run = subprocess.run(argv, cwd=empty, env=env, capture_output=True, text=True, check=False)
+        if missing:
+            assert run.returncode != 0 and missing in run.stderr, f"{what} no longer fails on {missing}: {run.stderr[-500:]}"
+            pytest.xfail(f"{what} reads {missing} from the working folder, and the wheel carries none")
+        assert run.returncode == 0, f"{what}: {run.stderr[-500:]}"
+    if commands == USER_QUICKSTART:
+        ran = set((empty / "mine.calls").read_text().split()) if (empty / "mine.calls").is_file() else set()
+        assert ran == {"train", "sample"}, f"the user's own model ran under {sorted(ran)}, not under train and sample"
+    if commands in (QUICKSTART, [PYTHON_QUICKSTART], USER_QUICKSTART):
+        back = BVH.read(empty / "generated.bvh")
+        source = BVH.read(empty / synthetic.RAW / "source" / WHEEL_RIG / "rest.bvh")
+        what = f"the quickstart from the wheel on {WHEEL_RIG}"
+        assert back.names == source.names, f"{what}: joint names differ from the source rig"
+        np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
+        assert back.rotations.shape[0] == FRAMES, f"{what}: {back.rotations.shape[0]} frames, asked for {FRAMES}"
+    if prepares:
+        index = CorpusIndex.load(empty / synthetic.ROOT / "index.jsonl")
+        want = {(rig.name, clip.action) for rig in synthetic.RIGS for clip in synthetic.CLIPS[1:]}
+        assert {(r.skeleton, r.action) for r in index.records} == want, f"{what}: the index holds other clips"
+        assert all((empty / synthetic.ROOT / r.path).is_file() for r in index.records), f"{what}: an indexed clip has no file"

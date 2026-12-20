@@ -64,7 +64,7 @@ class DDPM(Sampler):
             else:
                 z_t = mean
 
-            z_t = apply_after(controls, z_t, t, cond)
+            z_t = apply_after(controls, z_t, t - 1, cond)
         return z_t
 
 
@@ -91,8 +91,10 @@ class DDIM(Sampler):
             raise ValueError(
                 f"cannot take {steps} DDIM steps from a {process.num_steps}-step process"
             )
+        # Counted down from the last step: counted up from 0, a strided ladder starts above
+        # unit noise at a step that still holds signal, and biases every sample.
         stride = process.num_steps / steps
-        return sorted({int(i * stride) for i in range(steps)})
+        return sorted({round(process.num_steps - 1 - i * stride) for i in range(steps)})
 
     def _alpha_bar(self, process: GaussianDiffusion, step: int, device) -> torch.Tensor:
         if step < 0:
@@ -150,7 +152,7 @@ class DDIM(Sampler):
                     shape, device=device, generator=generator
                 )
 
-            z_t = apply_after(controls, z_t, t, cond)
+            z_t = apply_after(controls, z_t, torch.full_like(t, previous), cond)
         return z_t
 
     def invert(

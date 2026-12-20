@@ -51,9 +51,9 @@ _DEFAULT_ROTATION_CHANNELS = tuple(f"{axis}rotation" for axis in DEFAULT_ROTATIO
 SYNTHETIC_END = "#synthetic"
 
 def _number(value: float) -> str:
-    """Six decimals, or nine significant digits where that says more: a rig a few hundredths of a
-    unit across (Objaverse assets under a 0.01 scale) would lose its motion to six decimals."""
-    return f"{value:.6f}" if abs(value) >= 1.0 else f"{value:.9g}"
+    """The shortest text that reads back to the same float64. Any fixed rounding is coarse for some
+    rig: one two centimetres tall whose root walks a metre away loses 2e-5 of its size to six decimals."""
+    return repr(float(value))
 
 
 # the name runs to the end of the line: Objaverse joints are named `Bip001 L Finger0Nub`
@@ -311,7 +311,8 @@ class BVH:
         user supplied.
 
         ``leaf_rotations`` keeps the rotation of a leaf joint: it is written as a
-        JOINT with rotation channels (where ``channels`` gives it none) and a
+        JOINT with rotation channels (where ``channels`` gives it none; position
+        channels too where it translates) and a
         zero-offset End Site marked `SYNTHETIC_END`, which `read` drops again.
         """
         if leaf_rotations:
@@ -320,8 +321,10 @@ class BVH:
             if channels is None:
                 channels = cls.from_animation(animation).channels
             channels = [tuple(spec) for spec in channels]
+            moves = ~np.all(np.isclose(animation.translations, animation.offsets[np.newaxis], atol=1e-9), axis=(0, 2))
             for j in leaves:
-                channels[j] = channels[j] or _DEFAULT_ROTATION_CHANNELS
+                channels[j] = channels[j] or ((*_POSITION_CHANNELS, *_DEFAULT_ROTATION_CHANNELS) if moves[j]
+                                              else _DEFAULT_ROTATION_CHANNELS)
             extra = len(leaves)
             animation = Animation(
                 rotations=np.concatenate([animation.rotations, np.broadcast_to(QUAT_IDENTITY, (animation.n_frames, extra, 4))], axis=1),

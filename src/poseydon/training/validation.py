@@ -98,6 +98,7 @@ class RetargetValidation(L.Callback):
         run_at_start: bool = True,
         seed: int = 0,
         guidance_scales: Sequence[float] = (1.0,),
+        reconstruct: Any = None,
     ) -> None:
         if every_n_steps <= 0:
             raise ValueError(f"every_n_steps must be positive, got {every_n_steps}")
@@ -109,6 +110,7 @@ class RetargetValidation(L.Callback):
         self.every_n_steps = every_n_steps
         self.run_at_start = run_at_start
         self.seed = seed
+        self.reconstruct = reconstruct
         # EVERY scale is sampled as its own retarget: a useful guidance scale is a property of the checkpoint,
         # so a run training `model.cond_drop` watches the sweep move. `(1.0,)` (the identity) is one unwrapped
         # conditional retarget per pair. All scales share one z_T (see `_one`), else the sweep compares noise.
@@ -201,6 +203,7 @@ class RetargetValidation(L.Callback):
                 out_dir=out,
                 device=device,
                 generator=generator,
+                reconstruct=self.reconstruct,
                 guidance_scale=scale,
             )
             metrics = retarget_metrics(

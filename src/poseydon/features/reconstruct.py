@@ -27,7 +27,7 @@ rather than to zero.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 
@@ -138,10 +138,11 @@ class SolvedPositions(Reconstructor):
 
 
 def reconstruct(
-    name: str, features: np.ndarray, spec: FeatureSpec, template: RigidBodyAnimation, **kwargs
+    entry: Any, features: np.ndarray, spec: FeatureSpec, template: RigidBodyAnimation
 ) -> tuple[np.ndarray, RigidBodyAnimation | None]:
-    """Reconstruct by name, returning positions and an RigidBodyAnimation where one exists."""
-    reconstructor = RECONSTRUCTORS.get(name)(**kwargs)
+    """Reconstruct with ``entry`` (a name, a ``{type: ..., **arguments}`` mapping or a decoded
+    ``reconstruct:`` config), returning positions and an RigidBodyAnimation where one exists."""
+    reconstructor = RECONSTRUCTORS.build(entry)
     positions = reconstructor.positions(features, spec, template)
     anim = reconstructor.anim(features, spec, template) if reconstructor.produces_rotations else None
     return positions, anim

@@ -144,6 +144,13 @@ def _require(data: dict, key: str, path: Path):
     return data[key]
 
 
+def _joint(value, path: Path, key: str) -> str:
+    """A joint name; YAML reads an unquoted number (or ``yes``, ``null``) as something else, never a name."""
+    if not isinstance(value, str):
+        raise ManifestError(f"{path}: `{key}` names joints, never indexes them; got {value!r} (quote a name)")
+    return value
+
+
 def _build(data: dict, path: Path) -> SkeletonManifest:
     source = data.pop("__source__", path)
 
@@ -173,7 +180,8 @@ def _build(data: dict, path: Path) -> SkeletonManifest:
         for side in ("right", "left"):
             if side not in pair:
                 raise ManifestError(f"{path}: facing.{pair_name} is missing `{side}`")
-        pairs.append(FacingPair(right=str(pair["right"]), left=str(pair["left"])))
+        pairs.append(FacingPair(right=_joint(pair["right"], path, f"facing.{pair_name}.right"),
+                                left=_joint(pair["left"], path, f"facing.{pair_name}.left")))
     if not pairs and not no_facing:
         raise ManifestError(f"{path}: `facing` declares no pairs (write `facing: null` for a rig with no left and right)")
 
@@ -245,9 +253,9 @@ def _build(data: dict, path: Path) -> SkeletonManifest:
         rest_pose=None if rest_pose is None else str(rest_pose),
         up_axis=up_axis,
         extra_yaw_deg=extra_yaw,
-        foot_joints=tuple(str(j) for j in (data.get("foot_joints") or ())),
+        foot_joints=tuple(_joint(j, path, "foot_joints") for j in (data.get("foot_joints") or ())),
         fps=None if data.get("fps") is None else float(data["fps"]),
-        promote_root=None if data.get("promote_root") is None else str(data["promote_root"]),
+        promote_root=None if data.get("promote_root") is None else _joint(data["promote_root"], path, "promote_root"),
         ground=None if ground is None else str(ground),
         tags=tuple(str(t) for t in (data.get("tags") or ())),
         authority=authority,

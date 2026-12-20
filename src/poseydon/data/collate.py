@@ -44,7 +44,7 @@ def collate(items: Sequence[Item]) -> MotionBatch:
 
     names = list(items[0].cond)
     payloads = {
-        name: CONDITIONERS.get(name)().collate([item.cond[name] for item in items], max_joints)
+        name: CONDITIONERS.get(name).collate([item.cond[name] for item in items], max_joints)
         for name in names
     }
 

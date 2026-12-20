@@ -4,7 +4,7 @@
         model view --expand--> prepared clip                   (reduction leg)
         model view --features--> --fk--> model view            (features leg)
         prepared --invert each stage--> unprepared             (preparation leg)
-        model view --RigRecord.restore, BVH.from_animation--> file    (export leg)
+        model view --poseydon.api.export--> BVH file                (export leg)
 
 Each leg is checked on its own, so a failure names the step that broke: the
 reduction, one preparation stage by name, the features, or the written file.
@@ -23,11 +23,12 @@ One test per clip, so `-k Camel` or `-k Camel/bite` narrows the probe:
 
 What is asserted is what the round trip promises (docs/parallax/pages/user-guide/round-trip.md):
 structure exact, root trajectory exact, every observable world rotation exact,
-bones rigid. What it loses by design is not asserted: per-joint translation
-(`EnforceRigid`, one rigid geometry per rig), the locator chain above a
+every kept joint where the source has it (the clip's own joint translation,
+which `EnforceRigid` drops and records per clip, included). What it loses by
+design is not asserted: the locator chain above a
 promoted root and its dead subtree (constant pose), and the root's own
-rotation where the reduction folded a joint into it (End Sites, the only
-joints it drops, carry none). Joints `prune_unskinned` removed come back from
+rotation where the reduction folded a joint into it (a joint it drops comes
+back at its constant rotation). Joints `prune_unskinned` removed come back from
 the clip's record where they have no kept joint below them, else at their bind:
 their world rotation is not asserted and their position only to the bound
 `_pruned_tolerance` states. The features leg
@@ -38,21 +39,25 @@ rotation back (`rot6d_bone` has no slot for a leaf's).
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from scripts.process_dataset_truebones import chain_for
+from poseydon.api import export
+from poseydon.build.run import chain_for
 
 from poseydon.build.corpus import rest_action
-from poseydon.build.prepare import RigEvidence
+from poseydon.build.prepare import RigEvidence, RigTransform
 from poseydon.build.sources import SOURCES
 from poseydon.config import CorpusConfig, load
 from poseydon.core.animation import RigidBodyAnimation
-from poseydon.core.rotations import quat_between, quat_inverse, quat_mul, rotation_part, unmirrored
+from poseydon.core.registry import entry_of
+from poseydon.core.rotations import QUAT_IDENTITY, quat_between, quat_inverse, quat_mul, rotation_part, unmirrored
 from poseydon.core.skeleton import SkeletonManifest, contact_defaults, resolve
 from poseydon.export.rig import RigRecord
 from poseydon.features import extract_features, reconstruct
@@ -66,8 +71,10 @@ from poseydon.features.reduce import (
 )
 from poseydon.ingest.align import rotate_rig
 from poseydon.io.bvh import BVH
+from tools.verify import laws
+from tools.verify.case import loss_record
 
-# BVH stores six decimals, so a write/read cycle is exact only to that.
+# A BVH file stores Euler angles, so a write/read cycle is exact only to their float64 round off.
 POS_TOL = 1e-5  # fraction of the rig's extent
 EXACT_TOL = 1e-9  # same, for legs that never touch a file
 # FBX keys are float32, and their rounding adds up along a chain: Anaconda's
@@ -82,6 +89,45 @@ PRUNED_SKIP: dict[tuple[str, str], str] = {
         "against a 0.285 bound"
     ),
 }
+
+#: A prepare stage of the user's own, lifting every clip far above any rig's height, and a clip
+#: filter of the user's own, dropping one action.
+LIFT = 1000.0
+USER_MODULE = '''
+import dataclasses
+from typing import ClassVar
+
+from poseydon.build.clips import CLIP_OPS, ClipOp
+from poseydon.build.prepare import PrepareStage
+
+
+@dataclasses.dataclass(frozen=True)
+class Lift(PrepareStage):
+    name: ClassVar[str] = "lift"
+    height: float
+
+    def fit(self, anim, resolved):
+        return {"height": self.height}
+
+    def apply(self, anim, params, sign=1.0):
+        translations = anim.translations.copy()
+        translations[:, 0, 1] += sign * params["height"]
+        return dataclasses.replace(anim, translations=translations)
+
+    def invert(self, anim, params):
+        return self.apply(anim, params, -1.0)
+
+
+@CLIP_OPS.register("drop_action")
+class DropAction(ClipOp):
+    name = "drop_action"
+
+    def __init__(self, action: str) -> None:
+        self.action = action
+
+    def windows(self, anim, clip_id):
+        return "the user's filter" if clip_id.endswith(f"-{self.action}") else [(0, anim.n_frames, 1)]
+'''
 
 
 def pytest_generate_tests(metafunc):
@@ -224,11 +270,13 @@ def test_round_trip(clip: Path, tmp_path, request):
         still = load_still(data)
     expanded = invert_reduction(model, record.reduction)
     _assert_same_world(expanded, prepared, EXACT_TOL, "reduction leg", skip=still)
-    if still:
-        held = [prepared.names.index(n) for n in still]
-        turned = _angle_deg(prepared.rotations[:, held], expanded.rotations[:, held]).max()
-        degrees = next(r.degrees for r in record.reduction_rules if r.name == "drop_still")
-        assert turned <= degrees, f"reduction leg: a still joint turned {turned:.3f} deg"
+    held = sorted({prepared.names.index(n) for n in still} | {prepared.names.index(op.name) for op in record.reduction.ops if op.kind == DROP})
+    if held:
+        turned = _angle_deg(prepared.rotations[:, held], expanded.rotations[:, held]).max(axis=0)
+        degrees = next((r.degrees for r in record.reduction_rules if r.name == "drop_still"), 0.0)
+        worst = int(turned.argmax())
+        assert turned[worst] <= degrees + ROT_TOL_DEG, (
+            f"reduction leg: `{prepared.names[held[worst]]}` comes back {turned[worst]:.3f} deg off its own rotation")
     # A fold loses its parent's own world rotation, so it may only target the root.
     folded = [op.parent for op in record.reduction.ops
               if op.kind == COLLAPSE and prepared.parents[prepared.names.index(op.parent)] >= 0]
@@ -260,11 +308,10 @@ def test_round_trip(clip: Path, tmp_path, request):
                     and prepared.names.index(n) in prepared.parents and n not in still]
             assert not made, f"features leg ({layout}): reduction made {made[:3]} leaves, losing their rotation"
         else:
-            # Only End Sites and still joints may drop: any other joint has a
-            # rotation of its own.
+            # Only still joints may drop: every joint, leaves included, has a slot for its rotation, and a mesh
+            # source's leaf (Bear's `NPC_*Arm2_ForearmTwist2`) turns its skin.
             dropped = [op.name for op in _record(corpus, rig, layout).reduction.ops
-                       if op.kind == DROP and prepared.names.index(op.name) in prepared.parents
-                       and op.name not in still]
+                       if op.kind == DROP and op.name not in still]
             assert not dropped, f"features leg ({layout}): reduction dropped joints {dropped[:3]}, losing their rotation"
         held = [j for j in range(view.n_joints) if layout == "rot6d_joint" or j in view.parents]
         turn = quat_mul(quat_inverse(view.rotations[: len(features), held]), rebuilt.rotations[:, held])
@@ -283,10 +330,20 @@ def test_round_trip(clip: Path, tmp_path, request):
         )
         unprepared = undone
 
+    # Later-clip leg: the source clip handed over on its own, on a bind of its own, prepared with what the corpus
+    # recorded lands on the corpus's skeleton and pose. Clip-scoped stages refit, so compared in the root's frame.
+    def in_root(anim):
+        rotations, translations = anim.rotations.copy(), anim.translations.copy()
+        rotations[:, 0], translations[:, 0] = QUAT_IDENTITY, 0.0
+        return replace(anim, rotations=rotations, translations=translations)
+
+    later = record.prepare(replace(source, offsets=1.5 * source.offsets))
+    _assert_same_world(in_root(later), in_root(prepared), POS_TOL, "later-clip leg")
+
     # Export leg: back onto the user's rig, through a real file. It must hold
     # what the preparation leg unprepared in memory, then match the source.
-    restored = record.restore(model, facing_from=action)
-    BVH.from_animation(restored, channels=record.source_channels).write(tmp_path / "out.bvh")
+    model.save(tmp_path / "model.anim.npz")
+    export(tmp_path / "model.anim.npz", corpus, rig, tmp_path / "out.bvh", representation="source", facing_from=action)
     back = BVH.read(tmp_path / "out.bvh")
     _assert_same_world(
         back.to_animation(), unprepared, POS_TOL,
@@ -349,12 +406,13 @@ def test_round_trip(clip: Path, tmp_path, request):
     err = np.linalg.norm(back_pos[:, root] - src_pos[:, root], axis=-1).max() / extent
     assert err <= POS_TOL, f"export leg: root `{source.names[root]}` off by {err:.2e} of extent"
 
-    # A joint's world rotation is observable only through its children.
+    # In a BVH a leaf has no rotation channels, so its rotation is observable only through its children; an FBX or
+    # GLB source gives every node one.
     has_child = np.zeros(len(names), dtype=bool)
     has_child[source.parents[source.parents >= 0]] = True
     checked = [
         j for j in range(len(names))
-        if has_child[j] and j not in locators and j not in removed
+        if (has_child[j] or not is_bvh) and j not in locators and j not in removed
     ]
     angles = _angle_deg(src_rot[:, checked], back_rot[:, checked]).max(axis=0)
     worst = int(angles.argmax())
@@ -373,39 +431,61 @@ def test_round_trip(clip: Path, tmp_path, request):
             off.append(f"`{names[j]}` {miss:.2e} from `{names[k]}`'s frame (bound {bound:.2e})")
     assert not off, f"export leg: removed joints off the source: {'; '.join(off)}"
 
-    # The documented loss, asserted rather than assumed: bones are rigid.
-    moving = np.ptp(back.translations[:, 1:], axis=0).max()
-    assert moving <= POS_TOL * extent, "export leg: a non-root joint translates"
+    # The clip's own joint translation comes back (`EnforceRigid`'s record), so every kept joint is where the source has it.
+    kept = [j for j in range(len(names)) if j not in locators and j not in pruned]
+    miss = np.linalg.norm(back_pos[:, kept] - src_pos[:, kept], axis=-1).max(axis=0) / extent
+    worst = int(miss.argmax())
+    assert miss[worst] <= POS_TOL, f"export leg: `{names[kept[worst]]}` off the source by {miss[worst]:.2e} of extent"
 
 
 def test_stage1_survives_a_broken_rig(request, tmp_path):
     """Stage 1 over two rigs, one of them unreadable (`Ghost`, a manifest with no
-    source): the other is still written, and the broken one is named in the warnings."""
+    source): the other is still written, and the broken one is named in the warnings.
+    The chain ends on a stage of the user's own and the ``clips:`` group on a filter of the
+    user's own (`USER_MODULE`), both registered from a module outside the library that the
+    run knows only through ``--custom_imports``."""
     dataset = request.config.getoption("--dataset")
+    (tmp_path / "user_stages.py").write_text(USER_MODULE)
+    data = _config(dataset).data
+    chain = [*map(entry_of, data.prepare), {"type": "lift", "height": LIFT}]
     rigs = Path("data") / dataset / "rigs"
     rig = sorted(p.name for p in rigs.iterdir() if p.is_dir())[0]
+    loaded = SkeletonManifest.load(rigs / rig / "manifest.yaml")
+    gone = sorted(a for a in SOURCES.build(data.source).actions(data, loaded) if a != rest_action(loaded))[0]
+    filters = [{"type": "drop_action", "action": gone}, *map(entry_of, data.clips)]
     text = (rigs / rig / "manifest.yaml").read_text()
     for name, manifest in ((rig, text), ("Ghost", text.replace(f"skeleton: {rig}", "skeleton: Ghost"))):
         (tmp_path / "rigs" / name).mkdir(parents=True)
         (tmp_path / "rigs" / name / "manifest.yaml").write_text(manifest)
     if (rigs.parent / "cache").is_dir():   # rest assets are found under `paths.root`
         (tmp_path / "cache").symlink_to((rigs.parent / "cache").resolve())
+    # Overrides go before `--rigs`: its nargs='*' takes an `--x=y` holding a space as a rig name (#28).
     run = subprocess.run(
         [sys.executable, "scripts/process_dataset_truebones.py", "--data", dataset, f"--data.paths.root={tmp_path}",
-         f"--data.paths.rigs={tmp_path}/rigs", f"--data.paths.index={tmp_path}/index.jsonl", "--rigs", "Ghost", rig],
-        capture_output=True, text=True, check=False,
+         f"--data.paths.rigs={tmp_path}/rigs", f"--data.paths.index={tmp_path}/index.jsonl",
+         "--custom_imports", "user_stages", f"--data.prepare={json.dumps(chain)}",
+         f"--data.clips={json.dumps(filters)}", "--rigs", "Ghost", rig],
+        capture_output=True, text=True, check=False, env={**os.environ, "PYTHONPATH": str(tmp_path)},
     )
     assert run.returncode == 0, run.stderr[-2000:]
-    assert any((tmp_path / "clips" / rig).glob("*.bvh")), run.stdout[-2000:]
+    clips = sorted((tmp_path / "clips" / rig).glob("*.bvh"))
+    assert clips, run.stdout[-2000:]
     assert "- Ghost: " in run.stdout, run.stdout[-2000:]
+    assert RigTransform.load(tmp_path / "rigs" / rig / "preproc.npz").chain[-1] == chain[-1]
+    for path in clips:
+        assert (BVH.read(path).translations[:, 0, 1] > LIFT / 2).all(), f"{path.name}: the user's stage did not run"
+    assert f"{gone}.bvh" not in {p.name for p in clips}, f"{gone}: the user's filter did not run"
+    assert json.loads((tmp_path / "dropped.json").read_text())[f"{rig}-{gone}"] == "drop_action: the user's filter"
 
 
-def test_up_axis(request):
+def test_up_axis(request, tmp_path):
     """A rig authored Z-up and declared `up_axis: +Z` prepares to the same clip
     as its Y-up original, and inverts back to its own Z-up convention.
 
     The corpus is all Y-up, so this turns one real rig to Z-up to exercise
-    `UpAxis`.
+    `UpAxis`. The clip's kept joints are first made to translate, which the
+    prepared clip drops (`EnforceRigid`) and the inverted one must put back:
+    no synthetic clip stretches a joint.
     """
     dataset = request.config.getoption("--dataset")
     corpus, data = Path("data") / dataset, _config(dataset).data
@@ -425,8 +505,19 @@ def test_up_axis(request):
         rig_params = chain.fit_rig(turn(rest), resolve(man, rest.names), evidence=evidence)
         return chain.apply(turn(clip), resolve(man, clip.names), rig_params)
 
+    # Every joint the chain keeps below the root stretches, as a raw Rat tail or Goat spine does.
+    kept = prepare(manifest, rest, clip, lambda a: a)[0].names
+    t = np.linspace(0.0, 2 * np.pi, clip.n_frames)[:, None]
+    stretch = [0.2 * np.linalg.norm(clip.offsets[j]) * np.sin(t + j) if n in kept[1:] else 0 * t for j, n in enumerate(clip.names)]
+    clip = replace(clip, translations=clip.translations + np.stack(stretch, axis=1))
+
     to_z = quat_between(np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0]))
     want, want_params = prepare(manifest, rest, clip, lambda a: a)
+    dropped = [n for n in clip.names if n not in kept]
+    restored = chain.invert(want, want_params)
+    _assert_same_world(restored, clip, EXACT_TOL, f"{rig}: a clip's own joint translation restored", dropped)
+    BVH.from_animation(restored, leaf_rotations=True).write(tmp_path / "restored.bvh")
+    _assert_same_world(BVH.read(tmp_path / "restored.bvh").to_animation(), clip, POS_TOL, f"{rig}: restored BVH", dropped)
     got, got_params = prepare(replace(manifest, up_axis="+Z"), rest, clip, lambda a: rotate_rig(a, to_z))
     _assert_same_world(got, want, EXACT_TOL, f"{rig}: Z-up prepared")
     _assert_same_world(
@@ -541,6 +632,29 @@ def test_round_trip_mesh(clip: Path, tmp_path, request):
         what = "the asset's"
     spread = np.abs(np.linalg.norm(got[..., :3, :3], axis=-2) / np.linalg.norm(rest[..., :3, :3], axis=-2) - 1).max(initial=0.0)
     assert spread <= 1e-4, f"original file: a node's scale is {spread:.1%} off {what}"
+    if kind == ".glb":   # the verifier's loss laws (`local_scale`, a GLB's) keep a clip held at rest where it is
+        loss = loss_record(SimpleNamespace(data_name=dataset, rig=rig, action=action, skin_fbx=None))
+        order = sorted(range(len(back.names)), key=lambda j: len(_chain(back.parents, j)))   # parents first
+        with np.load(Path(data.source.cache) / rig / f"{action}.npz") as cached:
+            bind = np.where(np.isnan(cached["bind"]), cached["world"][0], cached["bind"])
+        bind = bind[[source_names.index(back.names[j]) for j in order]]
+        parents = np.array([order.index(p) if p >= 0 else -1 for p in back.parents[order]])
+        still = laws.SourcePose(tuple(back.names[j] for j in order), parents, bind[None], bind, local_scale=True)
+        stages = [s for s in loss.stages if s not in loss.reduction]   # a reduction rule's recorded turn is no rest
+        held = laws.expected_pose(still, stages, loss.params | {"enforce_rigid": {}}).world[0]
+        moved = np.linalg.norm(held[:, :3, 3] - bind[:, :3, 3], axis=-1).max() / extent
+        turned = np.abs(held[:, :3, :3] - bind[:, :3, :3]).max() / np.abs(bind[:, :3, :3]).max()
+        assert max(moved, turned) <= EXACT_TOL, f"loss laws {stages}: a clip at rest moves {moved:.2e} of extent, turns {turned:.2e}"
+        # ...and put the moving clip where the file has it, removed joints and node scale included
+        clip_pose = replace(still, world=source_world[:, [source_names.index(n) for n in still.names]],
+                            asset=asset.world()[0][order])
+        want = laws.expected_pose(clip_pose, loss.stages, loss.params).world
+        got = back.world()[:, order]
+        moved = np.linalg.norm(got[..., :3, 3] - want[..., :3, 3], axis=-1).max(axis=0) / extent
+        turned = np.abs(got[..., :3, :3] - want[..., :3, :3]).max(axis=(0, 2, 3)) / np.abs(bind[:, :3, :3]).max()
+        worst = int(np.maximum(moved, turned).argmax())
+        assert max(moved[worst], turned[worst]) <= FBX_TOL, \
+            f"loss laws: `{still.names[worst]}` off the file by {moved[worst]:.2e} of extent, its frame by {turned[worst]:.2e}"
 
     # 2. Prepared and model files: the same asset, mesh and all, placed in
     #    canonical space with every joint where the prepared clip has it.

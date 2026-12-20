@@ -27,16 +27,26 @@ is turned so its own frame 0 faces +Z.
 
 A rig-scoped stage can also record something per clip (`clip_keys`, written by its
 `record`): what its `apply` takes out of that clip and only that clip can give back.
-`prune_unskinned` is the one stage that does, with the rotation of each joint it removes.
+`prune_unskinned` does, with the rotation of each joint it removes, and so does
+`enforce_rigid`, with each joint's translation beyond its offset (`dropped`). The prepared
+clip, and so the model, sees rigid bones at the rest pose's offsets; restoring a clip with
+its own record (`facing_from=<action>`) gives back its joint translation, while a clip with
+no record (generated motion), or of another length than the record, stays rigid.
 
 ## Two stages on disk, each file with one writer
 
-- **Stage 1** (`scripts/process_dataset_truebones.py`) reads raw clips through the
+- **Stage 1** (`prepare_clips` in `src/poseydon/build/run.py`) reads raw clips through the
   dataset's `source:`, runs the `prepare:` chain and writes the prepared BVH and
   `preproc.npz`. A rig or clip that raises is named in the closing warnings and the
   run goes on (a broken rig keeps whatever an earlier run wrote for it).
-- **Stage 2** (`scripts/build_features.py`, passes in `src/poseydon/build/pipeline.py`)
+- **Stage 2** (passes in `src/poseydon/build/pipeline.py`)
   writes `skeleton.npz`, `stats.npz`, each clip's `.npz` and the index.
+
+`poseydon prepare --data <dataset> [--rigs ...]` runs both, from `configs/build.yaml`
+(`prepare` in `src/poseydon/build/run.py` is the same call from Python), and exits non-zero
+when stage 2 fails a rig or writes no clip. In a checkout, `scripts/process_dataset_truebones.py`
+runs stage 1 alone (with `--check-against`, UniMate's replication report) and
+`scripts/build_features.py` stage 2 alone (with `--stats-only` and `--relabel`).
 
 The pipeline's docstring says only `stats.npz` depends on the feature schema. In the
 code, `skeleton.npz` does too: the reduction is built for the schema's rotation layout
@@ -54,7 +64,14 @@ A clip lives in one of three spaces (`src/poseydon/export/rig.py`):
 | source | the user's rig as supplied | the user's |
 
 `RigRecord.expand` goes from the model view to prepared, and `RigRecord.restore` goes
-from prepared to source.
+from prepared to source. `RigRecord.prepare` goes the other way, from source to prepared,
+for a clip added after the corpus was built. Run alone, stage 1 would refit the rig on
+that clip, and the result would depend on which clips came with it: rig cleanup decides
+from every clip of the rig, and an `fbx_cache` source takes its rest pose from one of them.
+`prepare` instead reuses what the corpus recorded. It keeps the joints the cleanup kept,
+applies the rig's scale, and puts the rig's source rest offsets (`RigTransform.rest`, in
+`preproc.npz`) in place of the clip's own bind. Only the per-clip stages fit on the new
+clip. A `preproc.npz` written before this record existed must be prepared again.
 
 Joints leave at two different points, and the difference matters:
 
@@ -66,8 +83,10 @@ Joints leave at two different points, and the difference matters:
   record (generated motion), is restored at its bind pose. `configs/data/unimate.yaml` and
   `configs/data/objaverse.yaml` use it.
 - **Reduction** (`src/poseydon/features/reduce.py`, the `reduce:` list) is a lens applied
-  at feature time and never baked into the corpus. It drops End Sites, still subtrees
-  and a zero-length sole child of the root, and it puts each of them back on export.
+  at feature time and never baked into the corpus. It drops zero-length leaves, still subtrees
+  and a zero-length sole child of the root, and it puts each of them back on export. Under
+  `rot6d_joint` a zero-length leaf drops only if it never turns: a BVH End Site has no
+  rotation, but a mesh source's leaf node may turn skin.
 
 The reduction docstring explains the root fold. Folding into a parent loses that
 parent's world rotation, and the root is the one parent whose rotation drives no skin.
@@ -78,14 +97,26 @@ The fold also gives every skeleton the same one-joint root (the 46 Biped rigs ca
 
 `tests/test_roundtrip.py` lists what it deliberately does not assert:
 
-- per-joint translation, because `enforce_rigid` keeps one rigid geometry per rig;
 - the locator chain above a promoted root;
 - the root's own rotation where a joint was folded into it;
 - the motion of the joints `prune_unskinned` removed above a kept joint (one with no
   kept joint below it comes back with its recorded rotation, at its rigid offset).
 
 Everything else is asserted: the structure, the root trajectory, every observable world
-rotation, and rigid bones.
+rotation, and every other joint's position, its own translation included. A leaf's rotation is observable when the source is an FBX or
+GLB, which gives every node one. A BVH writes a leaf with no channels, so `poseydon export`
+to BVH with no user BVH layout to follow writes each leaf as a joint with rotation channels
+(and position channels where it translates)
+and a zero-offset End Site below it (`leaf_rotations` in `src/poseydon/io/bvh.py`); our
+reader drops that End Site again. The writer stores every number as the shortest text that
+reads back to the same float64 (`_number`): any fixed rounding is coarse for some rig, and six
+decimals put a rig two centimetres tall, whose root walks a metre away, 2e-5 of its size off.
+
+`test_round_trip` also prepares each raw clip again with `RigRecord.prepare`, on a bind 1.5
+times the rig's, and checks it against the corpus clip in the root's frame.
+
+`test_up_axis` makes one clip's kept joints translate before preparing it, since no synthetic
+clip does, and checks that the inverted clip, and the BVH written from it, put them back.
 
 ## FBX through the Autodesk SDK, not Blender
 
@@ -135,3 +166,8 @@ The verifier does not read GLB yet, so a GLB rig's evidence is the round-trip te
 (`test_round_trip_mesh`). That test reads the written file back with `GLB.read`, the
 same reader that made the source cache it compares against, so a misread glTF convention
 would cancel out; importing both files in Blender is the independent check.
+On a GLB rig the same test also feeds the verifier's loss laws, in their local-scale mode
+(`SourcePose.local_scale`), a clip held at the rig's rest pose, and they must leave it in place,
+including where an unevenly scaled node shears the rest frames below it (`synthetic_glb`'s Mirror).
+It then feeds them the moving source clip, and every joint of the written file, removed ones
+included, must sit where the laws put it, position and frame within `FBX_TOL`.

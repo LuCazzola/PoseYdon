@@ -14,9 +14,52 @@ PoseYdon splits them into separate concepts, each with its own registry.
 | Control (`src/poseydon/sampling/controls`) | changing state or conditioning at each step | the user-facing task |
 | Operation (`src/poseydon/ops`) | the verb: assembling inputs, picking controls, running a sampler | the network |
 
+The last column is checked as imports: no layer imports a module that stands for what it knows nothing about
+(`test_layers_know_nothing_of_what_they_ignore` in `tests/test_rules.py`; the map is in
+[Testing](../agent-guide/testing.md)). An operation still calls the denoiser contract in
+`src/poseydon/models/base.py`, but no concrete network.
+
+Every registered process and sampler is checked without a trained network
+(`test_samplers_draw_the_data_distribution` in `tests/test_sampling.py`). For data drawn from one
+Gaussian, the best possible denoiser has a closed form, which the test builds through the process's own
+`corrupt` and `target`. Each process must recover a clean sample through `to_z0`. Each sampler that
+accepts the process must then draw the data's mean and a spread no wider than the data's, and DDIM's
+`invert` followed by `sample` must return the clips it started from. A strided DDIM ladder counts down
+from the last step: counted up from 0, 20 steps on 100 started from unit noise at step 95, where the
+cosine schedule still holds signal, and every sample's mean shifted by about 3%.
+
 So a new motion task is usually one control plus a thin operation, not a new sampling
 loop (`src/poseydon/ops/base.py`). Blending, for example, is the `latent_mix` control
-rather than a method on the model.
+rather than a method on the model. Its per-frame weights come from a schedule named in
+the `SCHEDULES` registry (`static`, `linear`, `ease`), so a user's own schedule joins by
+registering (`src/poseydon/sampling/controls/latent_mix.py`); an unknown name is a
+`KeyError` that lists the registered ones. The schedule runs along the latent's frame
+axis, `frame_dim`, which `Blend` and `LatentMix` share. It defaults to 0 because
+MoDiffAE's semantic latent is `(T, B, 1, C)`, and a latent laid out otherwise passes its
+own axis. `Blend`, like `Retarget`, raises a `TypeError` on a model with no `encode`
+(AnyTop): nothing there reads the mixed latent, so sampling would return unblended motion.
+
+## A config names clips, Python passes tensors
+
+`poseydon sample` builds `operation:` from the config (`src/poseydon/api.py`), and a config
+cannot hold a tensor. So `inbetween` and `blend` are registered as thin operations that name
+clips as `<rig>/<action>` and build the tensor-taking `Inbetween` and `Blend` at `run`
+(`src/poseydon/ops/inbetween.py`, `src/poseydon/ops/blend.py`):
+
+```yaml
+operation: {type: inbetween, clip: Biped/walk, head: 8, tail: 8}
+operation: {type: blend, reference: Biped/walk, target: Quad/hop, schedule: linear}
+```
+
+Before `run`, `sample` hands each clip over through `Operation.bind`, at full length and one row
+per sample; the operation keeps its first `n_frames` and raises a `ValueError` on a shorter clip.
+`inbetween` holds the clip's first `head` and last `tail` frames and samples on the clip's rig;
+a `skeleton:` naming another rig is a `ValueError`. A sampler hands `Control.after_step` the level
+the step brought the state to, so the held frames are re-noised to that level and written clean
+after the last step, however strided the ladder. `blend` encodes both clips with the sampling
+model, so they may be of any rig, and samples on `skeleton:`. Its schedule takes no arguments
+from a config, so `static` blends at its default `alpha` of 0.5. `retarget` writes three files
+per run and keeps its own command, `poseydon retarget`.
 
 ## Latent operation is a subclass, not a config switch
 
@@ -51,9 +94,9 @@ as an extra frame (`src/poseydon/conditioners/base.py`). The batch contract
 `poseydon retarget` and the training-time `RetargetValidation` callback both call the
 single function in `src/poseydon/ops/retarget_run.py`. Its docstring gives the reason:
 what a multi-day run reports on has to be the code path that ships, or nobody can
-reproduce the report afterwards. The two calls still differ in their arguments: the CLI passes
-the recipe's `reconstruct` and a `--guidance-scale`, while the callback passes no
-`reconstruct` and loops over `validation.guidance_scales`.
+reproduce the report afterwards. Both pass the recipe's `reconstruct` (the CLI's own
+`--reconstruct` wins when given); they differ in guidance: the CLI passes one
+`--guidance-scale`, the callback loops over `validation.guidance_scales`.
 
 A checkpoint carries the recipe it was trained with (`src/poseydon/training/recipe.py`).
 Sampling loads its config from `configs/sample.yaml`, and the recipe turns a

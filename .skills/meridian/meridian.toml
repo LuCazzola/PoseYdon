@@ -1,0 +1,29 @@
+# meridian: how this repository is developed. Rules are in RULES.md, tickets in tickets/.
+
+source_roots = ["src"]   # where packages live, so ticket paths may be given relative to them
+
+[checks]
+# Shell commands run from the repository root by tools/check.py.
+fast = [     # seconds; run before every push
+    "uv run --no-group train ruff check",
+    "python3 docs/parallax/tools/check_docs.py",
+]
+full = [     # the test suite as CI runs it (tests.yml, docs.yml); run before a pull request
+    "uv run --no-group train pytest -q -rxXs",
+    "uv run --no-group train pytest -q -rxXs tests/test_roundtrip.py tests/test_cases.py --dataset synthetic_glb",
+    "python3 docs/parallax/tools/serve.py --build",
+]
+
+[tickets]
+auto_file_issues = "private"         # "always" | "private" | "never"
+
+[labels]
+# work state = the label this repository uses for it
+needs-triage = "needs-triage"
+needs-info = "needs-info"
+ready-for-agent = "ready-for-agent"
+ready-for-human = "needs-owner"
+in-progress = "in-progress"
+in-review = "in-review"
+changes-requested = "changes-requested"
+wontfix = "wontfix"
