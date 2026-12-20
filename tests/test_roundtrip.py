@@ -42,6 +42,7 @@ import json
 import os
 import subprocess
 import sys
+import warnings
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -51,9 +52,9 @@ import pytest
 from poseydon.api import export
 from poseydon.build.run import chain_for
 
-from poseydon.build.corpus import rest_action
+from poseydon.build.corpus import rest_action, rig_cache
 from poseydon.build.index import CorpusIndex
-from poseydon.build.prepare import RigEvidence, RigTransform
+from poseydon.build.prepare import REST_MESH, RigEvidence, RigTransform
 from poseydon.build.sources import SOURCES
 from poseydon.config import CorpusConfig, SampleConfig, load
 from poseydon.core.animation import RigidBodyAnimation
@@ -446,7 +447,9 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
     The chain ends on a stage of the user's own and the ``clips:`` group on a filter of the
     user's own (`USER_MODULE`), both registered from a module outside the library that the
     run knows only through ``--custom_imports``. The three paths are set apart, and stage 2 and
-    training run on the result: each reads and writes where its path says."""
+    training run on the result: each reads and writes where its path says. Export then reads the rig records
+    from `paths.rigs` (`--rigs-dir`) and restores a clip as the default build does, and the `ground`
+    stage finds a rest mesh under the corpus root it is given."""
     dataset = request.config.getoption("--dataset")
     (tmp_path / "user_stages.py").write_text(USER_MODULE)
     data = _config(dataset).data
@@ -499,6 +502,37 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
     written = {r.clip_id for r in CorpusIndex.load(index).records}
     assert written and {r.clip_id for r in trained.records} == written, "training read another index than stage 2 wrote"
     trained[0]   # stats.npz is read from paths.rigs here; the manifest and skeleton.npz were read when it was built
+    # Export reads the rig's records from paths.rigs and restores the clip as the default build does.
+    action = clips[0].stem
+    outs = {}
+    for name, corpus, extra in (("apart", tmp_path, ["--rigs-dir", str(manifests)]), ("default", rigs.parent, [])):
+        outs[name] = tmp_path / f"{name}.bvh"
+        done = subprocess.run(
+            [sys.executable, "-c", "import sys; from poseydon.cli import main; sys.exit(main(sys.argv[1:]))",
+             "export", str(corpus / "clips" / rig / f"{action}.npz"), "--corpus", str(corpus), "--rig", rig,
+             "--out", str(outs[name]), "--representation", "source", "--custom_imports", "user_stages", *extra],
+            capture_output=True, text=True, check=False, env=env,
+        )
+        assert done.returncode == 0, f"export ({name}): {done.stderr[-2000:]}"
+    apart, default = (BVH.read(outs[n]).to_animation().global_positions() for n in ("apart", "default"))
+    extent = np.ptp(default[0], axis=0).max()
+    np.testing.assert_allclose(apart, default, rtol=0, atol=POS_TOL * extent,
+                               err_msg="export from paths.rigs differs from the default build's")
+    # `ground: mesh` finds the rest mesh under paths.root, though the manifest sits under paths.rigs.
+    mesh_root = tmp_path / "mesh_root"
+    moved = replace(SkeletonManifest.load(manifests / rig / "manifest.yaml"), ground=None, rest_pose="rest.bvh")
+    rest = SOURCES.build(data.source).rest(data, loaded)
+    joints = rest.global_positions()[0]
+    floor = float(joints[:, 1].min() - 0.5 * np.ptp(joints, axis=0).max())
+    vertices = np.vstack([joints, [[joints[0, 0], floor, joints[0, 2]]]])
+    rig_cache(mesh_root, rig).mkdir(parents=True)
+    np.savez(rig_cache(mesh_root, rig) / REST_MESH, rest_pose=np.array("rest.bvh"),
+             names=np.array(rest.names), joints=joints, vertices=vertices)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")   # a fallback to the lowest joint warns
+        stage = chain_for([{"type": "ground", "mode": "mesh"}], None, mesh_root).stages[0]
+        height = stage.fit(rest, resolve(moved, rest.names))["height"]
+    assert abs(float(height) - floor) <= POS_TOL * np.ptp(joints, axis=0).max(), "ground: mesh missed the rest mesh under paths.root"
 
 
 def test_up_axis(request, tmp_path):

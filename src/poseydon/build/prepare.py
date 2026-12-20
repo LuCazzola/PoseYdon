@@ -53,7 +53,7 @@ FACING_EPS = 1e-6
 #: Every preparation stage, by the name its parameters are stored under. A stage
 #: joins by subclassing `PrepareStage` with a ``name`` (see `PrepareStage`), so a
 #: user's own stage needs only its module in the config's ``custom_imports``.
-PREPARE: Registry[PrepareStage] = Registry("prepare stage")
+PREPARE: Registry[PrepareStage] = Registry("prepare stage", supplied=("mesh_root",))
 
 
 def chain_from(entries) -> PrepareChain:
@@ -1000,6 +1000,9 @@ class PutOnGround(PrepareStage):
     """
 
     mode: str = "joints"
+    #: The prepared corpus (`paths.root`) whose cache holds the rest mesh; stage 1 sets it
+    #: (`chain_for`). None: the folder two above the manifest's rig folder (`corpus_root`).
+    mesh_root: str | Path | None = None
 
     name: ClassVar[str] = "ground"
     #: Grounds the scaled rig, +Y up.
@@ -1012,7 +1015,7 @@ class PutOnGround(PrepareStage):
         if mode not in ("joints", "mesh"):
             raise ValueError(f"{manifest.name}: ground mode must be `joints` or `mesh`, got `{mode}`")
         if mode == "mesh":
-            height, reason = _mesh_floor(anim, manifest)
+            height, reason = _mesh_floor(anim, manifest, self.mesh_root)
             if height is not None:
                 return {"height": np.float64(height)}
             warnings.warn(
@@ -1030,9 +1033,9 @@ class PutOnGround(PrepareStage):
         return _with_root(anim, anim.root_pos + shift)
 
 
-def _mesh_floor(anim: Animation, manifest: Any) -> tuple[float | None, str]:
+def _mesh_floor(anim: Animation, manifest: Any, root: str | Path | None = None) -> tuple[float | None, str]:
     """The cached rest mesh's lowest height under ``anim``'s first frame, or why not."""
-    path = rig_cache(corpus_root(manifest), Path(manifest.source).parent.name) / REST_MESH
+    path = rig_cache(corpus_root(manifest) if root is None else Path(root), Path(manifest.source).parent.name) / REST_MESH
     if not path.is_file():
         return None, f"{path} is missing (the rig's rest asset is not built)"
     with np.load(path) as cache:

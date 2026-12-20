@@ -75,8 +75,12 @@ stages and reduce rules.
    and `stats.npz` to the same `<paths.rigs>/<Rig>/` folder and the index to `paths.index`, which
    training reads (`src/poseydon/build/pipeline.py`). Clips go under `paths.root`. `--out-root` of
    `scripts/build_features.py` puts every stage-2 file under one folder instead.
-   `poseydon export --corpus` and the motion verifier still read `<paths.root>/rigs`, so keep
-   `paths.rigs` there for a corpus you export from or verify. The test suite reads
+   `poseydon export --rigs-dir <paths.rigs>` reads the rig folders from there, and without
+   `--rigs-dir` from `<corpus>/rigs`. The motion verifier reads them from the `paths.rigs` of
+   `configs/data/<name>.yaml`; a command-line override of it does not reach the verifier. The rest
+   asset and rest mesh stay under `<paths.root>/cache/rigs/`. A corpus built with `--out-root`
+   keeps `preproc.npz` in `paths.rigs` and `skeleton.npz` under `<out>/rigs`, so `export` cannot
+   read it yet. The test suite reads
    `data/<name>/index.jsonl` and `data/<name>/rigs/`, so a dataset it tests keeps both paths at
    those defaults.
 

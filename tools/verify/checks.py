@@ -984,7 +984,7 @@ def rig_limits(data_name: str, rig: str, cfg: dict) -> dict:
 
     data = load_data(data_name)
     reference = rig_skin(data, rig)
-    held = sorted(RigRecord.load(Path(data.paths.root), rig).fixed)
+    held = sorted(RigRecord.load(Path(data.paths.root), rig, rigs_dir=Path(data.paths.rigs)).fixed)
     clips = sorted((a, Path(data.paths.raw) / "source" / f) for r, a, f in fbx_index(data.source.index) if r == rig)
     stamp = {"version": LIMITS_VERSION, "n_frames": cfg["n_frames"], "margin": cfg["stretch_margin"],
              "held": held, "reference": _stamp(reference), "clips": [_stamp(p) for _, p in clips]}
@@ -1121,7 +1121,7 @@ def c5_stability(file: Path, record, prepared, data, cfg: dict) -> Check:
         return Check("C5-stability", status, Evidence.PIPELINE, value, cfg["stability_tol"], where, note)
 
     try:
-        manifest = SkeletonManifest.load(Path(record.corpus) / "rigs" / record.rig / "manifest.yaml")
+        manifest = SkeletonManifest.load(record.rigs_dir / record.rig / "manifest.yaml")
         source = SOURCES.build(data.source)
         # Couples to `FbxCache` internals (`_rest_offsets` primes the rig from the real cache, `cache` is then pointed
         # at a temp npz of the file, whose empty `source` skips the staleness check): a refactor of it turns this NOT RUN.

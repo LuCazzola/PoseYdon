@@ -53,7 +53,7 @@ def loss_record(case: Case) -> LossRecord:
 
     data = load_data(case.data_name)
     root = Path(data.paths.root)
-    record = RigRecord.load(root, case.rig)
+    record = RigRecord.load(root, case.rig, rigs_dir=Path(data.paths.rigs))
     stages = [s.name for s in record.chain.stages]
     params: dict[str, dict] = {s: {} for s in stages}
     promote = record.params.get("promote_root", {})
@@ -67,7 +67,7 @@ def loss_record(case: Case) -> LossRecord:
     if prune is not None:
         params["prune_unskinned"] = {"removed": [str(n) for n in prune["removed"]],
                                      "kind": [str(k) for k in prune["kind"]]}
-    with np.load(root / "rigs" / case.rig / "skeleton.npz", allow_pickle=True) as z:
+    with np.load(record.rigs_dir / case.rig / "skeleton.npz", allow_pickle=True) as z:
         still = load_still(z)
     # The rules the rig recorded are its stages: one with no law reaches MissingLaw even if it removed nothing.
     for rule in record.reduction_rules:
@@ -98,8 +98,9 @@ def recorded_space(case: Case, stage: str) -> np.ndarray:
     from poseydon.export import RigRecord  # noqa: PLC0415 - the pipeline loads only when this runs
     from poseydon.features.reduce import apply_reduction  # noqa: PLC0415 - the pipeline loads only when this runs
 
-    root = Path(load_data(case.data_name).paths.root)
-    record = RigRecord.load(root, case.rig)
+    data = load_data(case.data_name)
+    root = Path(data.paths.root)
+    record = RigRecord.load(root, case.rig, rigs_dir=Path(data.paths.rigs))
     prepared = RigidBodyAnimation.load(root / "clips" / case.rig / f"{case.action}.npz").as_rigid_body(joint_translation="drop")
     anim = prepared if stage == "2_prepared" else apply_reduction(prepared, record.reduction)
     return record.placement(anim, facing_from=case.action)[1]
@@ -129,7 +130,7 @@ def zero_clip(record):
     from poseydon.core.animation import RigidBodyAnimation  # noqa: PLC0415 - the pipeline loads only when this runs
     from poseydon.core.rotations import QUAT_IDENTITY  # noqa: PLC0415 - the pipeline loads only when this runs
 
-    with np.load(record.corpus / "rigs" / record.rig / "skeleton.npz", allow_pickle=True) as z:
+    with np.load(record.rigs_dir / record.rig / "skeleton.npz", allow_pickle=True) as z:
         offsets, parents, names = z["offsets"], z["parents"].astype(np.int32), tuple(str(n) for n in z["names"])
         clip = record.corpus / "clips" / record.rig / f"{z['rest_action']}.npz"
     if not clip.is_file():
@@ -147,11 +148,12 @@ def zero_record(case: Case) -> ZeroRecord:
 
     data = load_data(case.data_name)
     root = Path(data.paths.root)
-    manifest = SkeletonManifest.load(root / "rigs" / case.rig / "manifest.yaml")
+    rigs = Path(data.paths.rigs)
+    manifest = SkeletonManifest.load(rigs / case.rig / "manifest.yaml")
     stage = next((s for s in data.prepare if s.type == "ground"), None)
-    with np.load(root / "rigs" / case.rig / "skeleton.npz", allow_pickle=True) as z:
+    with np.load(rigs / case.rig / "skeleton.npz", allow_pickle=True) as z:
         joints = tuple(str(n) for n in z["names"])
-    record = RigRecord.load(root, case.rig)
+    record = RigRecord.load(root, case.rig, rigs_dir=rigs)
     pose = None if manifest.rest_pose is None else Path(data.paths.raw) / "source" / case.rig / manifest.rest_pose
     return ZeroRecord(tuple(s.name for s in record.chain.stages),
                       rig_cache(root, case.rig) / REST_CACHE, joints,

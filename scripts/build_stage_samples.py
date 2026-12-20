@@ -35,7 +35,7 @@ from poseydon.io.fbx import FBX
 
 def build(data, rig: str, out: Path, action: str | None = None) -> str:
     corpus = Path(data.paths.root)
-    record = RigRecord.load(corpus, rig)
+    record = RigRecord.load(corpus, rig, rigs_dir=Path(data.paths.rigs))
     files = {action: file for r, action, file in fbx_index(data.source.index) if r == rig}
     trained = [json.loads(line)["action"] for line in (corpus / "index.jsonl").read_text().splitlines()
                if line and json.loads(line)["skeleton"] == rig]
@@ -49,7 +49,7 @@ def build(data, rig: str, out: Path, action: str | None = None) -> str:
     prepared = RigidBodyAnimation.load(clip).as_rigid_body(joint_translation="drop")
     model = apply_reduction(prepared, record.reduction)
     restored = record.restore(model, facing_from=action)
-    manifest = SkeletonManifest.load(corpus / "rigs" / rig / "manifest.yaml")
+    manifest = SkeletonManifest.load(record.rigs_dir / rig / "manifest.yaml")
     source = SOURCES.build(data.source).clip(data, manifest, action).anim
 
     dest = out / rig
@@ -75,7 +75,7 @@ def main() -> None:
     args = parser.parse_args()
     data = load_data(args.data)
     args.out = args.out or Path("tmp") / args.data
-    rigs = args.rigs or sorted(p.parent.name for p in (Path(data.paths.root) / "rigs").glob("*/preproc.npz"))
+    rigs = args.rigs or sorted(p.parent.name for p in Path(data.paths.rigs).glob("*/preproc.npz"))
     failed = []
     for rig in rigs:
         try:

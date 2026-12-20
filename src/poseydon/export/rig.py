@@ -47,13 +47,19 @@ class RigRecord:
     reduction_rules: tuple = ()
     #: The source rig's rest skeleton (`RigTransform.rest`).
     rest: dict = field(default_factory=dict)
+    #: The folder holding `<Rig>/` (a data config's `paths.rigs`); `load` sets it.
+    rigs_dir: Path | None = None
 
     @classmethod
-    def load(cls, corpus: str | Path, rig: str, layout: str = "rot6d_joint") -> RigRecord:
+    def load(cls, corpus: str | Path, rig: str, layout: str = "rot6d_joint",
+             rigs_dir: str | Path | None = None) -> RigRecord:
         """``layout`` is the rotation block the model's features use: it
-        decides which joints the model view drops (`build_reduction`)."""
+        decides which joints the model view drops (`build_reduction`).
+        ``rigs_dir`` is the folder holding the rig's `skeleton.npz`, `preproc.npz` and
+        `manifest.yaml` (a data config's `paths.rigs`), `<corpus>/rigs` by default."""
         corpus = Path(corpus)
-        skeleton = corpus / "rigs" / rig / "skeleton.npz"
+        rigs_dir = Path(rigs_dir) if rigs_dir is not None else corpus / "rigs"
+        skeleton = rigs_dir / rig / "skeleton.npz"
         if not skeleton.is_file():
             raise FileNotFoundError(skeleton)
         with np.load(skeleton, allow_pickle=True) as data:
@@ -64,7 +70,7 @@ class RigRecord:
                 parents=data["parents"].astype(np.int32), names=names, fps=1.0)
             rules = load_rules(data)
             reduction = build_reduction(rest, rules, layout=layout, still=load_still(data))
-        prep = corpus / "rigs" / rig / "preproc.npz"
+        prep = rigs_dir / rig / "preproc.npz"
         params, clip_params, chain, source_rest = {}, {}, PrepareChain(()), {}
         if prep.is_file():
             transform = RigTransform.load(prep)
@@ -73,7 +79,8 @@ class RigRecord:
         # Inversion reads the persisted parameters, so the chain needs neither
         # this rig's channel layout nor its promotion target -- only the stages
         # and their order, which preproc.npz records as built.
-        return cls(corpus, rig, chain, params, reduction, clip_params, reduction_rules=rules, rest=source_rest)
+        return cls(corpus, rig, chain, params, reduction, clip_params, reduction_rules=rules, rest=source_rest,
+                   rigs_dir=rigs_dir)
 
     @property
     def _model_names(self) -> tuple[str, ...]:
@@ -110,7 +117,7 @@ class RigRecord:
         order = [anim.names.index(n) for n in names]
         anim = Animation(anim.rotations[:, order], anim.translations[:, order], self.rest["offsets"].copy(),
                          self.rest["parents"].astype(np.int32), tuple(names), anim.fps)
-        manifest = SkeletonManifest.load(self.corpus / "rigs" / self.rig / "manifest.yaml")
+        manifest = SkeletonManifest.load(self.rigs_dir / self.rig / "manifest.yaml")
         prepared, _ = self.chain.apply(anim, resolve(manifest, anim.names), self.params_for())
         return prepared
 
