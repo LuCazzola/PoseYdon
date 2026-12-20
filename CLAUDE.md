@@ -6,8 +6,8 @@ shape, from the vendor's rig back onto that same rig.
 
 ## Goals
 
-Read `GOALS.md` before choosing work: it is the owner's steering file, the goals in order with
-their "done when". Only the owner edits it.
+Read `GOALS.md` before choosing work: it is the owner's steering file, the goals in order. Each
+goal's "done when" is in the GitHub milestone of the same number. Only the owner edits it.
 
 ## Talking to the owner
 
