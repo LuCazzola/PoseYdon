@@ -13,6 +13,12 @@ Blocks (exit 2):
   4. GitHub API writes outside the session's role: merging and commit statuses
      are for `review`; closing a milestone is for `plan`; every other milestone
      write and all branch-protection writes are for the human
+  5. in an agent session, any MCP (connector) tool call: GitHub, Gmail, Drive and
+     the rest act outside every rule here
+  6. in an agent session, a command that names `api.github.com`, `GH_TOKEN` or
+     `GITHUB_TOKEN`, or runs `gh auth token`: GitHub is reached through `gh` and
+     `git`, never with the token directly (text only; a token per role is the
+     hard limit)
 
 The runner sets PULSAR_CAN (code | review | plan) for agent sessions; it is
 unset in interactive sessions. Set PULSAR_HUMAN=1 in the environment Claude
@@ -194,7 +200,7 @@ def main():
 def check_raw_api(command, can):
     """The rules above read `gh` and `git` commands. An agent reaching GitHub's API another way
     (curl, wget, a script) would pass them, so an agent session reaches it only through `gh`."""
-    if can and re.search(r"api\.github\.com|GH_TOKEN|GITHUB_TOKEN", command):
+    if can and re.search(r"api\.github\.com|GH_TOKEN|GITHUB_TOKEN|\bgh\s+auth\s+token\b", command):
         block("agent sessions reach GitHub only through gh and git, never with the token directly.")
 
 
