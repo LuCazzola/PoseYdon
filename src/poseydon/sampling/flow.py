@@ -50,5 +50,5 @@ class Euler(Sampler):
             t = torch.full((shape[0],), time, device=device)
             z_t, cond = apply_before(controls, z_t, t, cond)
             z_t = z_t - dt * model(z_t, t, cond, masks).out
-            z_t = apply_after(controls, z_t, t, cond)
+            z_t = apply_after(controls, z_t, t - dt, cond)
         return z_t

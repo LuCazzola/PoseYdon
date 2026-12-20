@@ -13,20 +13,31 @@ import subprocess
 import tomllib
 from pathlib import Path
 
-PARALLAX = Path(__file__).resolve().parents[1]
-REPO = PARALLAX.parents[1]
-IDEAS = PARALLAX / "pages/tickets/ideas.md"
+MERIDIAN = Path(__file__).resolve().parents[1]
+REPO = MERIDIAN.parents[1]  # the folder is <repo>/.skills/meridian
+IDEAS = MERIDIAN / "tickets/ideas.md"
 ALPHABET = string.ascii_lowercase + string.digits
 ISSUE_TIERS = ["critical", "wanted", "minor"]
 TIERS = ISSUE_TIERS + ["idea"]
-TRIAGE = "needs-triage"
+
+
+def config() -> dict:
+    with (MERIDIAN / "meridian.toml").open("rb") as f:
+        return tomllib.load(f)
+
+
+def label(state: str) -> str:
+    """The label this repository uses for a work state (`[labels]` in meridian.toml)."""
+    return config().get("labels", {}).get(state, state)
+
+
+TRIAGE = label("needs-triage")
 LEAD_NOTE = ("> **Lead, not fact.** This is what was believed when it was written: check it against "
              "the code and the data before acting, and fix this issue if it disagrees.")
 
 
 def path_roots() -> list[Path]:
-    with (PARALLAX / "parallax.toml").open("rb") as f:
-        return [REPO] + [REPO / root for root in tomllib.load(f).get("source_roots", [])]
+    return [REPO] + [REPO / root for root in config().get("source_roots", [])]
 
 
 def existing_path(path: str) -> str:

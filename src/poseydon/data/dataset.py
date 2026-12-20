@@ -11,7 +11,7 @@ import numpy as np
 
 from poseydon.augment.base import Augmentation, AugmentPipeline
 from poseydon.build.index import ClipRecord, CorpusIndex
-from poseydon.conditioners.base import CONDITIONERS, Conditioner
+from poseydon.conditioners.base import Conditioner
 from poseydon.core.animation import RigidBodyAnimation
 from poseydon.core.skeleton import ResolvedSkeleton, SkeletonManifest, contact_defaults, resolve
 from poseydon.core.spec import FeatureSpec
@@ -39,6 +39,7 @@ class ClipView:
     rest_frame: np.ndarray  # (J, D) normalized rest pose describing this rig
     clip: str  # record.clip_id, for a conditioner that needs to name the clip
     rig: str   # record.skeleton, likewise
+    root: Path  # the corpus, for a conditioner that reads its caches
 
 
 @dataclass(frozen=True)
@@ -72,7 +73,7 @@ class MotionDataset:
         manifest_dir: str | Path,
         features: Sequence[str] = DEFAULT_FEATURES,
         window: Window | None = None,
-        conditioners: Sequence[str] = (),
+        conditioners: Sequence[Conditioner] = (),
         augmentations: Sequence[Augmentation] = (),
         split: str | None = None,
         seed: int = 0,
@@ -82,9 +83,7 @@ class MotionDataset:
         self.manifest_dir = Path(manifest_dir)
         self.features = tuple(features)
         self.window = window or RandomCrop()
-        self.conditioners: list[Conditioner] = [
-            CONDITIONERS.get(name)() for name in conditioners
-        ]
+        self.conditioners: list[Conditioner] = list(conditioners)
         self.augment_pipeline = AugmentPipeline(augmentations)
         # The dataset's `labels.contact`: manifests carry no thresholds of their own.
         self.contact = contact
@@ -100,14 +99,9 @@ class MotionDataset:
         self._anims: dict[str, RigidBodyAnimation] = {}
         self._rest_frames: dict[str, np.ndarray] = {}
 
-        # `__init__` used to extract features for every clip just to count
-        # windows -- 1145 full extractions before the first sample. The index
-        # already knows each clip's frame count; the only unknown is how many
-        # frames the SCHEMA costs (`local_vel` consumes one), and that is a
-        # constant across clips. Measure it once, on the first record.
-        #
-        # That one probe leaves one clip in `self._anims`, and it stays there:
-        # it is the clip `spec` reaches for next anyway.
+        # The index knows each clip's frame count; only the frames the SCHEMA costs (`local_vel` consumes one) are not,
+        # and they are constant across clips, so measure once on the first record rather than extract all 1145 clips.
+        # The probe's clip stays in `self._anims`, where `spec` reaches for it next.
         first = self.records[0]
         self._frame_cost = first.n_frames - self._extract(first)[0].shape[0]
 
@@ -241,7 +235,7 @@ class MotionDataset:
             if normalizer.spec != spec:
                 raise ValueError(
                     f"{skeleton}: stats.npz was fitted for {normalizer.spec} but this "
-                    f"run declares {spec}. Re-run `scripts/build_features.py --stats-only`."
+                    f"run declares {spec}. Refit the statistics under this run's `features:`."
                 )
             self._normalizers[skeleton] = normalizer
         return self._normalizers[skeleton]
@@ -305,6 +299,7 @@ class MotionDataset:
             rest_frame=rest_frame,
             clip=record.clip_id,
             rig=record.skeleton,
+            root=self.root,
         )
         return Item(
             features=window,

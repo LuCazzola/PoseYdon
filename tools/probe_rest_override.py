@@ -6,10 +6,9 @@ from poseydon.io.bvh import BVH
 
 RAW = Path("data/truebones/source")
 
-# Rest-pose file per rig, for rigs whose T-pose is missing or is a minority
-# skeleton. Preference: idle, then walk (or fly, for flying creatures). Named
-# outright rather than matched, because a substring rule picks DeathIdle,
-# LieIdle and idle_attack.
+# Rest-pose file per rig, for rigs whose T-pose is missing or is a minority skeleton. Preference: idle, then walk
+# (or fly, for flying creatures). Named outright rather than matched: a substring rule picks DeathIdle, LieIdle
+# and idle_attack.
 NO_TPOSE = {
     "Anaconda":        "__Idle.bvh",
     "Bird":            "__IdleLoop.bvh",

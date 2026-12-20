@@ -61,11 +61,9 @@ class GaussianDiffusion(Process):
         self.schedule = schedule
         self.parameterization = parameterization
 
-        # The schedule is built and accumulated in float64. A cumulative product
-        # over a hundred steps in float32 drifts enough to move sampling by ~2e-5
-        # relative -- small, but larger than the model's own error, so it would
-        # dominate any parity measurement. Coefficients are cast to the working
-        # dtype only when used.
+        # Built and accumulated in float64, cast to the working dtype only when used: a float32
+        # cumprod over a hundred steps moves sampling by ~2e-5 relative, more than the model's own
+        # error, so it would dominate any parity measurement.
         betas = _SCHEDULES[schedule](num_steps).to(torch.float64)
         alphas_cumprod = torch.cumprod(1.0 - betas, dim=0)
         self.betas = betas

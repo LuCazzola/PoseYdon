@@ -8,11 +8,11 @@ Operation, not a new sampling loop.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import torch
 
-from poseydon.core.batch import Cond, Masks
+from poseydon.core.batch import Cond, Masks, MotionBatch
 from poseydon.core.registry import Registry
 from poseydon.models.base import Denoiser
 from poseydon.process.base import Process
@@ -26,15 +26,19 @@ class Operation(ABC):
     def build_controls(self, cond: Cond) -> Sequence[Control]:
         """The controls that express this operation."""
 
-    #: Classifier-free guidance strength, in the standard convention:
-    #: `uncond + w * (cond - uncond)`. So 0 is the UNCONDITIONAL branch, 1 is
-    #: the conditional one, (0, 1) weakens the conditioning and above 1
-    #: extrapolates past it. 1.0 is the default because it is the identity --
-    #: the setting that samples the model as it was trained.
-    #:
-    #: Declared here rather than on each subclass so `wrap_model` has ONE
-    #: implementation: `Generate` and `Retarget` differ in what they condition
-    #: on, not in how guidance works.
+    #: The rig the operation's clips fix the sample to, or None to leave it to the caller.
+    rig: str | None = None
+
+    def bind(self, load: Callable[[str], MotionBatch]) -> None:
+        """Take the clips a config names as ``<rig>/<action>``; ``load`` gives each at full length, one row per sample.
+
+        `poseydon.api.sample` calls it before `run`. An operation built from tensors names no clip and needs nothing.
+        """
+        return None
+
+    #: Classifier-free guidance strength, `uncond + w * (cond - uncond)`: 0 unconditional, 1 the
+    #: default identity (samples the model as trained), (0, 1) weakens, above 1 extrapolates. Declared
+    #: here so `wrap_model` has ONE implementation: operations differ in what they condition on.
     guidance_scale: float = 1.0
 
     def wrap_model(self, model: Denoiser) -> Denoiser:
@@ -77,6 +81,15 @@ class Operation(ABC):
             generator=generator,
             masks=masks,
         )
+
+
+def first_frames(clip: MotionBatch | None, name: str, frames: int) -> tuple[torch.Tensor, Masks]:
+    """The first ``frames`` of a clip `Operation.bind` loaded, and its masks; raises if it is shorter or unbound."""
+    if clip is None:
+        raise RuntimeError(f"`{name}` is not loaded: `bind` the operation before `run`")
+    if clip.n_frames < frames:
+        raise ValueError(f"`{name}` has {clip.n_frames} frames, fewer than the {frames} to sample")
+    return clip.x[..., :frames], Masks(frames=clip.masks.frames[:, :frames], joints=clip.masks.joints)
 
 
 OPERATIONS: Registry[Operation] = Registry("operation")

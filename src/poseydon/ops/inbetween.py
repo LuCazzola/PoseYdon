@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import torch
 
-from poseydon.core.batch import Cond
-from poseydon.ops.base import OPERATIONS, Operation
+from poseydon.core.batch import Cond, Masks, MotionBatch
+from poseydon.models.base import Denoiser
+from poseydon.ops.base import OPERATIONS, Operation, first_frames
+from poseydon.process.base import Process
 from poseydon.process.gaussian import GaussianDiffusion
-from poseydon.sampling.base import Control
+from poseydon.sampling.base import Control, Sampler
 from poseydon.sampling.controls.inbetween import Inbetween as InbetweenControl
 
 
-@OPERATIONS.register("inbetween")
 class Inbetween(Operation):
     """Fill a gap between known frames.
 
@@ -54,3 +55,37 @@ class Inbetween(Operation):
                 reference=self.reference, known=self.known, process=self.process
             )
         ]
+
+
+@OPERATIONS.register("inbetween")
+class InbetweenClip(Operation):
+    """`Inbetween` as a config names it: the first ``head`` and last ``tail`` frames of ``clip``, ``<rig>/<action>``,
+    held on the clip's own rig and the rest generated."""
+
+    def __init__(self, clip: str, head: int, tail: int) -> None:
+        self.clip, self.head, self.tail = clip, head, tail
+        self.rig = clip.partition("/")[0]
+        self._loaded: MotionBatch | None = None
+
+    def bind(self, load: Callable[[str], MotionBatch]) -> None:
+        self._loaded = load(self.clip)
+
+    def build_controls(self, cond: Cond) -> Sequence[Control]:
+        raise RuntimeError("`run` builds the `Inbetween` that holds the clip")
+
+    def run(
+        self,
+        model: Denoiser,
+        process: Process,
+        sampler: Sampler,
+        shape: tuple[int, ...],
+        cond: Cond,
+        device: torch.device | str = "cpu",
+        generator: torch.Generator | None = None,
+        masks: Masks | None = None,
+    ) -> torch.Tensor:
+        reference, _ = first_frames(self._loaded, self.clip, shape[-1])
+        if tuple(reference.shape) != tuple(shape):
+            raise ValueError(f"`{self.clip}` is {tuple(reference.shape)} and the sample {tuple(shape)}")
+        operation = Inbetween.from_endpoints(reference, process, self.head, self.tail)
+        return operation.run(model, process, sampler, shape, cond, device, generator, masks)

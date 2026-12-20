@@ -110,11 +110,9 @@ class MotionMasker(nn.Module):
         self.frames = float(frames)
         self.joints = float(joints)
         self.chains = float(chains)
-        # Registered only when a rate is actually set, the same idiom
-        # `SemanticEncoder.v_joint_emb` and `kl_layer` already use: a
-        # default-config model must have no such key, or a strict load of an
-        # existing checkpoint (`cli._load_weights`, `strict=True`) fails on a
-        # parameter the checkpoint never had a reason to save.
+        # Registered only when a rate is set, like `SemanticEncoder.v_joint_emb` and `kl_layer`: a
+        # default-config model must lack the key, or a strict load of an existing checkpoint
+        # (`api._load_weights`, `strict=True`) fails on a parameter it never had reason to save.
         if self.enabled:
             self.null_token = nn.Parameter(torch.randn(d_model))
 
@@ -195,10 +193,8 @@ class ConditionMasker(nn.Module):
         if not 0.0 <= cond_drop <= 1.0:
             raise ValueError(f"cond_drop must be in [0, 1], got {cond_drop}")
         self.cond_drop = float(cond_drop)
-        # Registered only when guidance is actually configured, matching
-        # `MotionMasker.null_token`: a default-config model must have no such
-        # key, or a strict load of an existing checkpoint fails on a
-        # parameter it never had a reason to save.
+        # Registered only when guidance is configured, like `MotionMasker.null_token`: a
+        # default-config model must lack the key, or a strict load of an existing checkpoint fails.
         if self.cond_drop > 0.0:
             self.null_latent = nn.Parameter(torch.randn(d_model))
 
@@ -215,12 +211,9 @@ class ConditionMasker(nn.Module):
         forced = cond.get(COND_DROP)
         if forced is not None:
             if not hasattr(self, "null_latent"):
-                # `GuidedDenoiser` can force `COND_DROP` at sampling time on
-                # any model, whatever it was trained with. A model built with
-                # `cond_drop=0` never learned a null latent to guide away
-                # from, so there is nothing correct to substitute here --
-                # this has to fail loudly rather than crash on a missing
-                # attribute or silently return the conditioned latent.
+                # `GuidedDenoiser` can force `COND_DROP` on any model, but one built with
+                # `cond_drop=0` never learned a null latent: fail loudly rather than crash on a
+                # missing attribute or silently return the conditioned latent.
                 raise RuntimeError(
                     "classifier-free guidance requires a model trained with "
                     "cond_drop > 0; this ConditionMasker has no null latent "

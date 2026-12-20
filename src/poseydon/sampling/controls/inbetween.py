@@ -5,6 +5,7 @@ from __future__ import annotations
 import torch
 
 from poseydon.core.batch import Cond
+from poseydon.process.base import expand_to
 from poseydon.process.gaussian import GaussianDiffusion
 from poseydon.sampling.base import CONTROLS, Control
 
@@ -14,9 +15,10 @@ class Inbetween(Control):
     """Hold given frames fixed while the rest is generated.
 
     After every step the known frames are overwritten with the reference,
-    re-noised to the current level, so the trajectory is conditioned on them
-    without the model ever needing an in-betweening mode. This is the whole of
-    in-betweening: a control, not a model change.
+    re-noised to the level the step brought the state to, and clean after the
+    last one, so the trajectory is conditioned on them without the model ever
+    needing an in-betweening mode. This is the whole of in-betweening: a
+    control, not a model change.
     """
 
     def __init__(
@@ -30,8 +32,8 @@ class Inbetween(Control):
 
     def after_step(self, z_t: torch.Tensor, t: torch.Tensor, cond: Cond) -> torch.Tensor:
         reference = self.reference.to(z_t.device, z_t.dtype)
-        # Re-noise the reference to this step so the two are on the same manifold.
-        noised = self.process.corrupt(reference, t, torch.randn_like(reference))
+        noised = self.process.corrupt(reference, t.clamp(min=0), torch.randn_like(reference))
+        noised = torch.where(expand_to(t < 0, noised), reference, noised)
         known = self.known.to(z_t.device)
         while known.ndim < z_t.ndim:
             known = known.unsqueeze(1)
