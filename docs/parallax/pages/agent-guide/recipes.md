@@ -21,10 +21,11 @@ stages and reduce rules.
 3. Make sure the module gets imported. Inside the library, import it from the
    package's `__init__.py`, as `src/poseydon/losses/__init__.py` does for its terms.
    Outside the library, list the module under the config's `custom_imports:`.
-4. Name it in config: `type: <name>` in slots that take arguments, the bare name in
-   `features:` and `conditioners:`, and `<name>: <weight>` under `losses:` (built with no
-   arguments, `src/poseydon/training/build.py`). `poseydon list` shows every registry;
-   a new one joins it in `registries()` (`src/poseydon/cli.py`), or `tests/test_rules.py` fails.
+4. Name it in config: `type: <name>` in slots that take arguments (`conditioners:` is one;
+   an entry setting none may be the bare name), the bare name in `features:`, and
+   `<name>: <weight>` under `losses:` (built with no arguments, `src/poseydon/training/build.py`).
+   A conditioner's `collate` is a classmethod: a batch is put together with no instance at hand.
+   `poseydon list` shows every registry; a new one joins it in `registries()` (`src/poseydon/cli.py`), or `tests/test_rules.py` fails.
 5. A loss also declares the feature blocks it needs; a spec without them fails at the
    first training step (`LossTerm.validate` checks the names, not the space).
 
@@ -33,7 +34,8 @@ stages and reduce rules.
 1. Put the vendor files under `<paths.raw>/source/<Rig>/`, where `paths.raw` is set in the
    dataset config (all three shipped configs set `raw: data/_raw/truebones`). They are
    licensed: never commit them.
-2. Write `data/<dataset>/rigs/<Rig>/manifest.yaml`. Name joints, never index them, and
+2. Write `data/<dataset>/rigs/<Rig>/manifest.yaml`. Name joints, never index them (the
+   loader refuses a number, and `tests/test_rules.py` loads every tracked manifest), and
    copy a similar rig's manifest for the keys (facing pairs, `foot_joints`, `rest_pose`,
    `up_axis`, `promote_root`, `authority`, `artifacts`). UniMate manifests are generated
    by `tools/write_unimate_manifests.py`, not written by hand.
@@ -48,8 +50,7 @@ stages and reduce rules.
    (`configs/data/objaverse.yaml`): its rest asset is `rest.glb`, which
    `poseydon export --format glb` writes onto. The verifier does not read GLB yet.
 4. Run stage 1, then stage 2, for that rig:
-   `uv run scripts/process_dataset_truebones.py --data <dataset> --rigs <Rig>`,
-   then the same with `scripts/build_features.py`.
+   `uv run poseydon prepare --data <dataset> --rigs <Rig>`.
 5. Run the round trip on it:
    `uv run pytest -q tests/test_roundtrip.py --dataset <dataset> -k <Rig>`
    (BVH, plus the rig's FBX or GLB; FBX only when the SDK is installed).

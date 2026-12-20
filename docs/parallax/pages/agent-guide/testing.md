@@ -38,7 +38,8 @@ or `--collect-only` included, so two runs at once in one checkout disturb each o
 
 `synthetic_glb` is one rig and one walk plus variations. Each variation gives the rig (`RIGS`) or the
 clip (`TAKES`) one property real assets have, and declares what the pipeline must make of it: kept,
-cut, dropped by a named filter, or the rig skipped. `tests/test_cases.py` checks every declaration,
+cut, dropped by a named filter, or the rig skipped. A rig whose property changes a take's outcome
+declares that take's outcome for itself (`Rig.takes`). `tests/test_cases.py` checks every declaration,
 and that the index holds no other clip of those rigs.
 A property seen on real data that the pipeline must survive, filter or catch is added there as one
 more variation, with its expected outcome.
@@ -50,25 +51,90 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
 
 `tests/test_quickstart.py` holds two tests ([what they assert](../user-guide/verification.md)):
 
-- `test_quickstart`, once per registered model, on `synthetic` only: real clips are normalized, denormalized, rebuilt and
+- `test_quickstart`, once per registered model, on `synthetic` only. The corpus has no joint-name cache,
+  so `joint_names` must fail on the first clip and name the cache path in the corpus's own `cache_dir`.
+  Then real clips are normalized, denormalized, rebuilt and
   exported with `poseydon export` as a generated clip would be, and must match the raw source after
-  one rigid fit about the up axis. Then the model trains a few steps, generates on each rig, and the
-  exported file must have the source rig's structure.
-- `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder.
+  one rigid fit about the up axis. Then the model trains a few steps. A model with an `encode` blends
+  two clips of each rig with `Blend`, and the output must have the clip's shape and be finite; on a
+  model with none, `Blend` must raise. The same model then blends through `poseydon sample`, with
+  `operation: {type: blend, ...}` naming a clip of each rig and sampling on the second, and both samples
+  must be finite and as long as asked. Then the model generates on each rig, and the exported file
+  must have the source rig's structure. Last, `poseydon sample` in-betweens a clip named in
+  `operation: {type: inbetween, ...}` in 4 strided steps, whose last is not step 0, and the held frames must be within
+  `HELD` of the clip's frames, root-relative, as a fraction of its extent.
+- `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
+  once per command and through the whole quickstart (prepare, train, sample, export), once as
+  commands, once as Python through `poseydon.api`, and once as commands on a model the user
+  registers from a module in that folder (`--custom_imports`).
+
+`tests/test_sampling.py` needs no corpus: every registered process and sampler runs against the exact
+denoiser of Gaussian data ([Generation](../user-guide/generation.md)), so a broken schedule, `to_z0` or
+sampler step shows up without training a model.
 
 A known gap is reported as an expected failure, and the test requires the gap's own error first, so
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
-`generate` (`CANNOT_GENERATE`), and `poseydon train` from the wheel finds no `configs/train.yaml`.
+`generate` (`CANNOT_GENERATE`).
 
-`tests/test_rules.py` holds the written repo rules a scan can check (`.skills/meridian/RULES.md`, P1 to P4). Today it holds four:
-no module under `src/poseydon/` imports `tools`, `scripts`, `tests`, `configs` or `data`.
-No tracked file under `src`, `configs`, `scripts`, `tools` or the docs pages sends the reader to a
+`tests/test_rules.py` holds the written repo rules a scan can check (`.skills/meridian/RULES.md` names each one's test). Today it holds eleven:
+no tracked file under `src`, `configs`, `scripts`, `tools` or the docs pages sends the reader to a
 specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
 The site is public, so no tracked file under the docs pages or `README.md` holds a home path
-(`/home/<name>`, `/Users/<name>`), an email address or a private IPv4 address (`10/8`, `172.16/12`,
-`192.168/16`). The loopback address of the local docs server is fine.
-And every module-level `Registry(...)` under `src/poseydon/` is in `registries()` (`src/poseydon/cli.py`),
-so `poseydon list` prints it with its names.
+(`/home/<name>`, `/Users/<name>`), an email address, a private IPv4 address (`10/8`, `172.16/12`,
+`192.168/16`), an ssh `<user>@<host>:` target, a `.local`, `.lan` or `.internal` host name, or a
+credential-shaped token (a GitHub token prefix, an AWS access key id, a PEM private-key header).
+The loopback address of the local docs server is fine, and so is a file name with `.local.` inside it.
+The library stays apart from the tooling: no Python file under `src/poseydon/` imports `scripts`, `tools`
+or `tests`. In a checkout the editable install puts the repo root on `sys.path`, so such an import
+would otherwise pass. A file under `docs/parallax/tools/` imports only the standard library and its
+sibling modules, because those tools run with a bare `python3`. The scan reads every `import`
+statement with `ast`, including ones inside a function.
+`pip install poseydon` brings only `[project] dependencies` (`pyproject.toml`), while `uv sync` adds the
+`dev` and `train` groups and `test_wheel_outside_the_checkout` borrows that environment, so a second scan
+checks the library's third-party imports: each module's distribution (found through `importlib.metadata`,
+or the module's own name when nothing installed provides it) is a `[project]` dependency. A package only a
+dependency group provides (`wandb`, `transformers`, `fbx`) is imported inside a function, or inside a `try`
+whose handler catches `ImportError`, never bare at module level; any other package fails.
+No string in the library names a path under `scripts/`, `tools/` or `tests/`, or a `data/<dataset>` folder,
+because a pip install has none of them and a dataset's paths belong in its config. The same test reads every
+string constant with `ast`, including the pieces of an f-string or of implicitly joined literals. It skips
+docstrings, and comments are not constants. An error message says what is missing, not which repo script
+builds it.
+Nor does a library string start with a tracked rig's name, because what one character needs lives in data
+and configs. A rig's names are its folder under `data/<dataset>/rigs/` and the word that heads most of the
+joints its manifest names and no other rig's joints (`Sabrecat`, `Elk`, `NPC`). A word that many rigs share,
+such as `Bip01`, is a naming convention and names no rig. The name has to end the string or be followed by
+something other than a lowercase letter, so `Catalog` does not match the `Cat` rig.
+
+Inside the library, the generation layers keep to the "Knows nothing about" column of the
+[Generation](../user-guide/generation.md) page. `LAYERS` in the test maps that column to modules a
+layer may not import, and every `import` in the layer's files is read with `ast`, relative ones and
+ones inside a function included:
+
+| Layer | May not import |
+|---|---|
+| `poseydon.process` | the motion side: `features`, `io`, `ingest`, `build`, `data`, `augment`, `export`, `conditioners`, `solvers`, and `core`'s `skeleton`, `topology`, `kinematics`, `torch_kinematics`, `animation`, `rotations`, `spec`, `authority` |
+| `poseydon.models` | `poseydon.sampling` |
+| `poseydon.sampling`, its controls included | `poseydon.ops` |
+| `poseydon.ops` | `poseydon.models`, except `poseydon.models.base`, the denoiser contract that every sampler and operation calls |
+
+A new motion-side package goes into `MOTION_SIDE`.
+
+A rig manifest names its joints and never indexes them: every tracked `data/*/rigs/<Rig>/manifest.yaml`
+loads with `SkeletonManifest.load`, which refuses a joint that YAML reads as anything but a string (an
+unquoted `3`, `yes`) in `facing`, `foot_joints` or `promote_root`. A joint whose name looks like a number is quoted.
+A comment is at most three lines: no tracked Python file outside `third_party` and `data` holds a run of
+more than three consecutive comment-only lines (read with `tokenize`, so a `#` inside a string or after
+code does not count). A longer explanation is cut to the constraint itself or moved into the docstring it explains.
+Every numeric key in `configs/verify/verify.yaml` names its unit (fraction of rig extent, degrees, ratio,
+matrix-element difference, or frames for `n_frames`) in its own comment or the comment block right above it.
+Every module-level `Registry(...)` under `src/poseydon/` is in `registries()` (`src/poseydon/cli.py`),
+so `poseydon list` prints it with its names; `poseydon list` with a kind it does not have exits 2.
+The [map](map.md) names every package under `src/poseydon/`, every tracked file under `scripts/`
+(`__init__.py` aside) and every tracked `tests/test_*.py`, by its path in backticks (a test file
+may go by its bare name); `tools/probe_*.py` is covered by the glob the map already writes.
+And the [docs check](#docs-checks) exits 0 from the repo root; the strict site build needs its own tool
+folder and stays in `.github/workflows/docs.yml`.
 
 Without the FBX SDK, the FBX rigs of `test_round_trip_mesh` (`tests/test_roundtrip.py`) and all of
 `tests/test_verify.py` skip (GLB rigs need no SDK), and a note at the end of the run says so. To check both
@@ -149,7 +215,7 @@ python3 docs/parallax/tools/check_docs.py
 This checks that the paths docs name exist, that each User Guide page has a `Code:` line,
 and that API stubs match the packages. A path that git ignores is not checked: a clone may not
 hold it. A pass means they match, not that what they say
-is right.
+is right. `test_docs_check_passes` (`tests/test_rules.py`) runs it as part of `pytest`, so it is in the gate.
 
 The site must also build with `--strict`:
 

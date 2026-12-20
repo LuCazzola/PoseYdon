@@ -39,10 +39,9 @@ def _bones(parents) -> list[tuple[int, int]]:
 
 
 
-#: Scales the axes cube within the figure. The data limits are unaffected, so
-#: this crops empty margin rather than content. 1.55 was chosen by rendering
-#: frames 10/60/150 of all three validation pairs and looking; at 1.7 the ground
-#: plane is cut by the figure edge and reads as a platform rather than a floor.
+#: Scales the axes cube within the figure, cropping empty margin, not content (data limits are
+#: unaffected). 1.55 chosen by eye on frames 10/60/150 of all three validation pairs; at 1.7 the
+#: figure edge cuts the ground plane, which then reads as a platform rather than a floor.
 BOX_ZOOM = 1.55
 
 #: Joints the model marked as touching the ground. Green because the base joints
@@ -168,11 +167,9 @@ def render_skeleton(
         # half below it.
         base = floor - reach_z * PAD
         axes.set_zlim(base, base + 2 * reach_z)
-        # `zoom` on the box aspect scales the CUBE inside the figure, which is
-        # where most of the empty margin was: matplotlib's 3D axes reserve room
-        # for tick labels and a title that this render turns off anyway. The
-        # data limits above are untouched, so nothing is clipped by this -- it
-        # only stops drawing the same content so small.
+        # `zoom` scales the CUBE inside the figure, cutting the margin matplotlib's 3D axes reserve
+        # for the tick labels and title this render turns off; the data limits above are untouched,
+        # so nothing is clipped.
         axes.set_box_aspect((reach, reach, reach_z), zoom=BOX_ZOOM)
         axes.view_init(elev=elev, azim=azim)
         axes.set_axis_off()

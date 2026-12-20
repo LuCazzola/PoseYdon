@@ -59,16 +59,14 @@ DEFAULT_ZOOM = 0.95
 SUN_ELEV = 50.0
 SUN_AZIM_OFFSET = 35.0
 
-#: The two floor tones. Deliberately faint and close together, the same
-#: judgement `TILE_COLOURS` records for the matplotlib floor: the ground is a
-#: motion cue, not something to read. Kept clearly darker than the white
-#: backdrop so the character still has a surface to sit on rather than floating.
+#: The two floor tones: faint and close together, as `TILE_COLOURS` records for the matplotlib floor (the ground
+#: is a motion cue, not something to read), yet clearly darker than the white backdrop so the character has a
+#: surface to sit on rather than floating.
 TILE_TONES = ((0.55, 0.55, 0.58, 1.0), (0.72, 0.72, 0.75, 1.0))
 
-#: Ambient fill from the world. The backdrop is composited white rather than
-#: lit white (see `configure_render`), so this is free to be whatever reads
-#: best on the character -- and against a white field it has to be reasonably
-#: bright, or the subject renders as a silhouette.
+#: Ambient fill from the world. The backdrop is composited white rather than lit white (see `configure_render`),
+#: so this is free to read best on the character, and against a white field it must be fairly bright or the
+#: subject renders as a silhouette.
 WORLD_LIGHT = (0.28, 0.28, 0.30, 1.0)
 
 #: The backdrop, composited behind the render.
@@ -319,10 +317,9 @@ def _add_floor(view: np.ndarray, reach: float, floor: float) -> None:
     # own size, which would rescale the tiles with the character's range.
     coordinate = nodes.new("ShaderNodeTexCoord")
     mapping = nodes.new("ShaderNodeMapping")
-    # One checker square per `tile` of WORLD space. Blender's checker alternates
-    # on integer boundaries of its input, so the scale is 1/tile -- not
-    # size/tile, which is a dimensionless ratio and tiled the floor about as
-    # finely as the character was large.
+    # One checker square per `tile` of WORLD space: Blender's checker alternates on integer boundaries of its
+    # input, so the scale is 1/tile, not size/tile (a dimensionless ratio that tiled the floor as finely as the
+    # character was large).
     mapping.inputs["Scale"].default_value = (1.0 / tile,) * 3
     checker = nodes.new("ShaderNodeTexChecker")
     checker.inputs["Color1"].default_value = TILE_TONES[0]
@@ -357,12 +354,9 @@ def repair_materials(fbx) -> list[str]:
                 if node.image is not None and node.image.has_data:
                     continue
                 dropped.append(node.image.name if node.image else node.name)
-                # The NODE goes, not its links. `tree.links.remove(link)`
-                # reports success here and leaves the link in place (measured:
-                # the link list is identical before and after), so the socket
-                # stays fed by a dead image. Removing the node takes its links
-                # with it and lets the consumer fall back to its own default --
-                # the Principled BSDF's base colour, or a flat normal.
+                # The NODE goes, not its links: `tree.links.remove(link)` reports success here yet leaves the
+                # link (measured), so the socket stays fed by a dead image. Removing the node takes its links,
+                # so the consumer falls back to its default: the Principled BSDF's base colour, or a flat normal.
                 tree.nodes.remove(node)
     return dropped
 
@@ -395,12 +389,9 @@ def configure_render(
     scene.render.resolution_x, scene.render.resolution_y = resolution
     scene.render.resolution_percentage = 100
 
-    # A pure white backdrop, composited rather than lit. Setting the WORLD to
-    # white would do both at once -- it is the background the camera sees AND
-    # the ambient light on the character -- which blows the subject out to get
-    # the backdrop. `film_transparent` drops the world from camera rays only,
-    # leaving it lighting the scene, and the compositor lays the render over
-    # flat white. The two then tune independently.
+    # A pure white backdrop, composited rather than lit: a white WORLD is also the character's ambient light and
+    # blows it out. `film_transparent` drops the world from camera rays only, and the compositor lays the render
+    # over flat white, so backdrop and lighting tune independently.
     scene.render.film_transparent = True
     scene.use_nodes = True
     tree = scene.node_tree

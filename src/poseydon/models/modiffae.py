@@ -23,12 +23,9 @@ from torch import nn
 from poseydon.core.batch import Cond, Masks
 from poseydon.core.topology import DEFAULT_MAX_PATH
 
-# ``TEMPORAL_VALID`` is imported here and re-exported: the sliding band the
-# reference applies is now a MODEL parameter (``temporal_window``), not
-# conditioning, because it is a property of the attention module and routing it
-# through conditioning would need ``Conditioner.collate`` to know the batch's
-# frame count, which it is never given. The key survives only as a sampling-time
-# override of the band -- never of the padding mask.
+# ``TEMPORAL_VALID`` is re-exported only as a sampling-time override of the band, never of the
+# padding mask: the reference's sliding band belongs to the attention module, so it is a MODEL
+# parameter (``temporal_window``); as conditioning, ``Conditioner.collate`` would need the frame count.
 from poseydon.models.base import (
     CLEAN_MOTION,
     MODELS,
@@ -242,10 +239,8 @@ class SemanticEncoder(nn.Module):
         self, x, tpose, names, crop_start, hops, edges, joint_valid, temporal_valid,
         masking=None, parents=None,
     ):
-        # `parents` alone does not gate this: frame and joint masking need
-        # nothing but shapes, and a topology without `parents` must not
-        # silently disable them too -- `MotionMasker.mask` is the one that
-        # decides whether a missing `parents` is fine or fatal.
+        # A missing `parents` must not silently disable frame and joint masking, which need only
+        # shapes: `MotionMasker.mask` decides whether it is fine or fatal.
         mask = masking.mask(joint_valid, parents, x.shape[3]) if masking is not None else None
         tokens = self.input_process(x, tpose, names, crop_start, masking, mask)
         tokens, joint_valid, hops, edges = self.add_virtual_joints(
@@ -390,11 +385,9 @@ class MoDiffAE(Denoiser):
             pair = apply_temporal_override(
                 override, self._frame_valid(masks, batch, frames, clean.device)
             )
-        # `parents` is not part of every topology payload (several callers
-        # carry only `hops`/`relations`), and only chain masking needs it --
-        # frame and joint masking work on shapes alone. `MotionMasker.mask`
-        # raises if chain masking is configured and `parents` is missing,
-        # rather than silently masking nothing.
+        # Not every topology payload carries `parents` (several have only `hops`/`relations`), and
+        # only chain masking needs it: `MotionMasker.mask` raises if chain masking is configured
+        # without it, rather than silently masking nothing.
         parents = topology.get("parents")
         return self.semantic_encoder(
             clean,

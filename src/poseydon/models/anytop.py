@@ -244,10 +244,9 @@ class AnyTop(Denoiser):
             # The caller's mask replaces the BAND, but padding stays padding.
             pair = apply_temporal_override(override, frame_valid)
         else:
-            # This model's rest token attends every valid frame, which is what it
-            # did before the band existed. MoDiffAE's attends only itself; the
-            # difference is deliberate, so it is a parameter rather than one
-            # model quietly adopting the other's convention.
+            # This model's rest token attends every valid frame (as before the band existed);
+            # MoDiffAE's attends only itself. The difference is deliberate, hence a parameter
+            # rather than one model quietly adopting the other's convention.
             pair = temporal_pair_mask(frame_valid, self.temporal_window, rest_attends_all=True)
 
         temporal = pair.repeat_interleave(joints, dim=0)  # (B * J, T+1, T+1)

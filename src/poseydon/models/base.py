@@ -95,22 +95,14 @@ class LatentDenoiser(Denoiser, ABC):
 #: needs its own input. The task supplies it; no dataset conditioner produces it.
 CLEAN_MOTION = "clean_motion"
 
-#: Reserved conditioning key. Replaces a model's conditioning with its learned
-#: null embedding for the samples it selects -- a bool ``(B,)`` tensor, or a
-#: scalar for the whole batch. This is how the unconditional branch of
-#: classifier-free guidance is asked for, so it must take precedence over a
-#: conditioning payload the caller also supplied: `Retarget` pins a latent
-#: through ``z_sem``, and an unconditional branch that deferred to that pin
-#: would be identical to the conditional one and guide by nothing at all.
-#: A model that ignores this key makes guidance a silent no-op.
+#: Reserved conditioning key (bool ``(B,)`` or scalar): the classifier-free guidance unconditional
+#: branch, swapping in the learned null embedding. It must beat any payload such as `Retarget`'s
+#: pinned ``z_sem``, or that branch equals the conditional one; a model ignoring it no-ops guidance.
 COND_DROP = "cond_drop"
 
-#: Conditioning key holding an explicit ``(B, T+1, T+1)`` frame-attention mask.
-#: A model's ``temporal_window`` is the DEFAULT band; this key, when present,
-#: REPLACES THE BAND -- the caller declared their own temporal locality, and
-#: applying the band afterwards would silently narrow a mask they chose
-#: deliberately. It does NOT replace the padding mask: see
-#: :func:`apply_temporal_override`.
+#: Conditioning key holding an explicit ``(B, T+1, T+1)`` frame-attention mask that REPLACES the
+#: ``temporal_window`` band (the caller chose their own locality; the band would silently narrow
+#: it), but NOT the padding mask: see :func:`apply_temporal_override`.
 TEMPORAL_VALID = "temporal_valid"
 
 

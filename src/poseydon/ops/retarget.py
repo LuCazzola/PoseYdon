@@ -32,12 +32,9 @@ class Retarget(Operation):
     ) -> None:
         self.content = content
         self.content_cond = content_cond
-        # Guidance here pushes the sample away from "any motion on this rig"
-        # and towards "THIS content on this rig" -- the unconditional branch
-        # replaces the pinned latent with the model's learned null, which is
-        # what `cond_drop` trained it to expect. Needs a checkpoint trained
-        # with `model.cond_drop > 0`; on one that was not, the model raises
-        # rather than guiding against an untrained embedding.
+        # Guidance pushes from "any motion on this rig" towards "THIS content on this rig": the
+        # unconditional branch swaps the pinned latent for the learned null, so it needs a checkpoint
+        # trained with `model.cond_drop > 0` (otherwise the model raises).
         self.guidance_scale = guidance_scale
         self._latent: torch.Tensor | None = None
 
@@ -65,13 +62,9 @@ class Retarget(Operation):
                 "motion that looks like a retarget while ignoring the content clip."
             )
 
-        # ONCE, before the trajectory: the latent describes the content, which
-        # does not change as the target is denoised. Encoding per step would be
-        # the same answer computed a thousand times.
-        # BOTH move: `Cond` carries topology, tpose and normalization tensors,
-        # and encoding a CUDA clip against CPU conditioning faults inside the
-        # model. The stub model in the tests ignores `cond`, so the suite
-        # cannot see this one -- it only shows up on a real GPU run.
+        # ONCE, before the trajectory: the content does not change as the target is denoised. BOTH
+        # move to `device`: `Cond` carries tensors, and a CUDA clip against CPU conditioning faults in
+        # the model; the tests' stub ignores `cond`, so only a real GPU run shows it.
         self._latent, _ = encode(self.content.to(device), self.content_cond.to(device))
         return super().run(
             model, process, sampler, shape, cond, device, generator, masks

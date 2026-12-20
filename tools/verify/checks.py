@@ -554,7 +554,8 @@ def _c3_stage(case: Case, cfg: dict, name: str, path: Path) -> list[Check]:
         return stop(Status.NOT_RUN, "no skinned mesh the verifier models: " + "; ".join(run.skipped))
     file, record = run.file, run.record
     stages = [s for s in record.stages if name == "3_model" or s not in record.reduction]
-    expected = laws.expected_pose(run.pose, stages, record.params)
+    # A placed file holds the prepared clip, whose bones are rigid (`RigRecord.placement`).
+    expected = laws.expected_pose(run.pose, stages, record.params | {"enforce_rigid": {}})
     if isinstance(expected, laws.MissingLaw):
         return stop(Status.NOT_RUN, f"no loss law for stage `{expected.stage}`: declare it in tools/verify/laws.py")
     fitted = _fitted(path, file, run.skins, run.compare, expected.world, case.frames, cfg)

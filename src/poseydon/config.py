@@ -31,17 +31,27 @@ from poseydon.build.corpus import CORPORA
 from poseydon.build.names import JOINT_NAMES
 from poseydon.build.prepare import PREPARE
 from poseydon.build.sources import SOURCES
+from poseydon.conditioners.base import CONDITIONERS
 from poseydon.core.registry import import_custom
 from poseydon.data.normalize import BlockPolicy
 from poseydon.data.window import WINDOWS
+from poseydon.features.reconstruct import RECONSTRUCTORS
 from poseydon.features.reduce import REDUCE
 from poseydon.models.base import MODELS
 from poseydon.ops.base import OPERATIONS
 from poseydon.process.base import PROCESSES
 from poseydon.sampling.base import SAMPLERS
 
-CONFIGS = Path("configs")
 C = TypeVar("C")
+
+
+def _configs() -> Path:
+    """The working folder's ``configs/``, else the copy an installed wheel carries."""
+    here, packaged = Path("configs"), Path(__file__).parent / "configs"
+    return packaged if not here.is_dir() and packaged.is_dir() else here
+
+
+CONFIGS = _configs()
 
 
 @dataclass(kw_only=True)
@@ -124,7 +134,7 @@ class RunConfig(CorpusConfig):
     seed: int = 0
     model: MODELS.Config
     process: PROCESSES.Config
-    conditioners: list[str] = field(default_factory=list)
+    conditioners: list[CONDITIONERS.Config] = field(default_factory=list)
     augmentations: list[AUGMENTATIONS.Config] = field(default_factory=list)
 
 
@@ -175,19 +185,12 @@ class TrainConfig(RunConfig):
 
 
 @dataclass(kw_only=True)
-class Reconstruct:
-    name: str = "fk"
-    iterations: int = 150
-    smoothness: float = 0.05
-
-
-@dataclass(kw_only=True)
 class SampleConfig(RunConfig):
     """``configs/sample.yaml``: also what `poseydon retarget` reads."""
 
     operation: OPERATIONS.Config
     sampler: SAMPLERS.Config
-    reconstruct: Reconstruct = field(default_factory=Reconstruct)
+    reconstruct: RECONSTRUCTORS.Config | None = None
     skeleton: str | None = None
     n_frames: int = 40
     n_samples: int = 2

@@ -32,16 +32,12 @@ class JointEdit:
     """``source_of[new_index]`` is the pre-edit joint index ``new_index`` came from."""
 
     source_of: tuple[int, ...]
-    #: Second pre-edit source per new joint, for a joint that was INSERTED
-    #: between two others. ``None`` -- and any entry equal to its ``source_of``
-    #: counterpart -- means a plain gather, so an edit that inserts nothing
-    #: behaves exactly as it did before this existed.
+    #: Second pre-edit source per new joint, for a joint INSERTED between two others. ``None``, or an entry equal
+    #: to its ``source_of`` counterpart, means a plain gather, so an edit that inserts nothing is unchanged.
     blend_of: tuple[int, ...] | None = None
-    #: ``(block, new_index)`` slots holding an identity rotation on every frame:
-    #: an inserted joint's own rotation, in whichever slot its layout stores it
-    #: (`rot6d_joint` at the joint, `rot6d_bone` at its child). Averaging the
-    #: neighbours' moments there is wrong whenever their rotations sit far from
-    #: identity, as on a bone-relative corpus (Roach's `Bip01_Tail`: 137 sigma).
+    #: ``(block, new_index)`` slots carrying an inserted joint's own rotation, identity on every frame
+    #: (`rot6d_joint` stores it at the joint, `rot6d_bone` at its child). Averaging the neighbours' moments there
+    #: is wrong when they sit far from identity, as on a bone-relative corpus (Roach's `Bip01_Tail`: 137 sigma).
     identity_slots: tuple[tuple[str, int], ...] = ()
 
     def _sources(self) -> tuple[tuple[int, ...], tuple[int, ...]]:

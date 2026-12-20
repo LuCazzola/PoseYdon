@@ -20,4 +20,6 @@
 
 ::: poseydon.build.report
 
+::: poseydon.build.run
+
 ::: poseydon.build.sources

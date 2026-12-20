@@ -37,15 +37,17 @@ to it:
 | a clip still before and after it moves | the moving frames, within 2 (the only row with a tolerance) |
 | one take split over two animations | one clip of the take's length |
 | a clip in which nothing moves | dropped by `trim_static` |
-| a clip that barely moves | dropped by `low_activity` |
+| a clip that barely moves | dropped by `low_activity`, except on the rig two centimetres tall: its walk keeps its length, so it is large for that rig and the clip is kept whole |
 | a root that jumps between two frames | dropped by `jump` |
 | a rig left with 3 joints | absent from the index, recorded among the corpus's dropped clips as `3 joints outside [8, 150]` (the `joint_range` filter; the record does not name it) |
 | a root, a mid-chain joint and a zero-length leaf no vertex follows, each with a bind turn | removed by `prune_unskinned` as `root`, `passthrough` and `leaf` |
+| a clip in which that root turns and travels, carrying the trajectory, and that mid-chain joint holds a turn off its bind | kept whole, and the same three joints removed as the same kinds |
 
 The rigs also carry an armature scaled to centimetres, nodes stored out of hierarchy order, a skin on
 two meshes, a mirrored and unevenly scaled armature given as a matrix, a channel that drives no node,
-a manifest with no facing pair and one with an extra yaw; these have no row because the round-trip
-test is what judges them.
+a manifest with no facing pair and one with an extra yaw, and a rig two centimetres tall whose walk
+goes over a metre, as Objaverse's smallest assets do; these have no row because the round-trip test is
+what judges them.
 
 Neither corpus reads an FBX file, grounds a rig on its mesh or builds a Truebones rest asset, so
 those paths are judged only where the real corpora are.
@@ -56,7 +58,7 @@ those paths are judged only where the real corpora are.
 other `--dataset`. `tests/synthetic.py` writes that corpus's raw BVH files as text, without `poseydon.io`, so the
 reference is again a file the library did not produce.
 
-`test_quickstart` runs once per registered model (`MODELS.names()`) and has two halves:
+`test_quickstart` runs once per registered model (`MODELS.names()`) and has three parts:
 
 - **Real clips, sent back as if generated.** Each indexed clip of each rig is normalized,
   denormalized, rebuilt by forward kinematics on the rig's reference clip, saved, and exported with
@@ -68,10 +70,22 @@ reference is again a file the library did not produce.
   a horizontal shift therefore pass, each clip with its own: nothing records a heading or a place
   for a generated clip. Joints the rig record holds fixed (`RigRecord.fixed`) are left out of the
   comparison. Rotations are not compared, so a twist that moves no joint passes.
+- **A blend.** After training, two clips of each rig (`walk` and
+  `turn`) are cut to a common length and encoded with the trained checkpoint. `Blend` with a
+  `linear` schedule then cross-fades them through the sampler, in 4 steps. The output must have the
+  clip's shape and be finite. Nothing is exported, and nothing judges the blend. A model with no
+  `encode` (AnyTop) has no semantic latent to blend, and `Blend.run` must raise a `TypeError` on it.
+  A model with an `encode` then blends through `poseydon sample` with the operation in the config,
+  Biped's `walk` into Quad's `hop` sampled on Quad, and both samples must have 16 finite frames.
 - **The model's own output.** The model trains for the 5 steps of `configs/trainer/debug.yaml`,
   samples 16 frames in 4 sampler steps on each rig, and the sample is exported the same way. The
   file must have the source rig's names, hierarchy, channels and offsets, 16 finite frames, and no
-  translation on a joint other than the root. Nothing here judges whether the motion is good.
+  translation on a joint other than the root. Then `poseydon sample` in-betweens Biped's `walk`,
+  holding its first and last 4 of 16 frames, in 4 sampler steps. The held frames' joint
+  positions, each taken relative to the root, must lie within `HELD` (4e-2) of the clip's extent
+  from the clip's own, rebuilt the same way. They measure 9.9e-3 (`anytop`); held frames left noised to the
+  last step's level measured 9.5e-2, and holding no frame measures 0.19. Nothing here judges
+  whether the motion is good.
 
 `modiffae` is listed in `CANNOT_GENERATE`: the test requires `poseydon sample` to raise a
 `KeyError` naming the `clean_motion` conditioner, then reports an expected failure. It fails once
@@ -82,9 +96,21 @@ Training runs with `WANDB_MODE=disabled`, so a machine with a wandb key logs no 
 `test_wheel_outside_the_checkout` needs no corpus and runs under any `--dataset`. It builds the
 wheel, installs it without its dependencies into a fresh environment and runs it from an empty
 folder; the dependencies are the test environment's own (`PYTHONPATH`), so the ones the wheel
-declares are not checked. `poseydon list models` must exit 0. `poseydon train --print-config` must
-fail with `configs/train.yaml` in its error, and is then reported as an expected failure: it reads
-that file from the working folder, and the wheel ships `src/poseydon` only.
+declares are not checked. `poseydon list models` and `poseydon train --print-config` must exit 0:
+the empty folder has no `configs/`, so the second reads the copy the wheel carries. So must
+`poseydon prepare --data synthetic`, on the synthetic corpus's raw files and manifests written into
+that folder: its index must hold exactly the corpus's moving clips (`CLIPS[1:]` on each rig), each
+with its file. The whole quickstart must run there too, from the same raw files: `prepare`, then
+`train` for the debug trainer's steps, `sample` of 16 frames on the first rig (`Biped`) and
+`export` back onto it, each command exiting 0. The exported BVH must have that rig's joint names,
+hierarchy and the 16 frames. The same four steps run once more as Python, through
+`poseydon.api` (`prepare`, `train`, `sample`, `export` on configs from `poseydon.config.load` with
+the same overrides), and their BVH must pass the same checks. A third time the commands run
+with a model of the user's own: a module `mine` written into the empty folder registers `mine`
+(an `AnyTop` subclass) in `MODELS`, and `train` and `sample` name it only through
+`--custom_imports mine --model.type mine`. Its `forward` notes the command it runs under, and
+both `train` and `sample` must be noted, so a run that built a library model in its place fails;
+the BVH passes the same checks. A command that still reads a file from the checkout fails here.
 
 !!! warning "Inferred, not confirmed"
     Real clips stand in for generated ones in the first half because a model's own output has
@@ -135,7 +161,18 @@ positions within `untraced_tol` of rig extent, joint world rotations within `unt
 `C2b-traced`, source against expected, is the loss the laws explain; it is shown and never judged. Its note and `by_stage` field name the source of that loss: what each law adds on the one before it, in the order the laws apply (`enforce_rigid` last), then `node_scale` for the node scale the writer gives. `C2b-rest` holds the rest
 inputs the laws read (bone lengths, node scales) to the vendor file's bind, and runs even when a law is missing. A lossy stage
 with neither law nor lossless declaration makes `C2b-untraced` `NOT RUN`: the fix is a law, not a tolerance. The expected pose is
-computed from pipeline records (idea `s8ia`), so the evidence is `independent` only up to those inputs.
+computed from pipeline records (idea `s8ia`), so the evidence is `independent` only up to those inputs. `4_roundtrip` is restored
+with the clip's own record, so where the rig's `preproc.npz` holds `enforce_rigid`'s per-clip `dropped`, the `enforce_rigid` law
+keeps every joint rig cleanup did not remove at its own offset in the source from its nearest such ancestor, not at the rest offset.
+C3's placed files hold the prepared clip, whose bones are rigid, and keep the rest offset.
+
+The laws model the FBX writer, which gives each node the asset's world scale, so a joint's frame is its rotation. A GLB
+keeps each node's local scale instead (see [the round trip](round-trip.md)): under an unevenly scaled or mirrored parent a
+node's world frame carries a shear that changes as the parent turns. `SourcePose.local_scale` switches the laws to that
+writer: a frame is the node's whole linear part, `node_scale` gives each joint the asset's local scale under the parent the
+laws left, and a rigid bone still turns with the polar rotation of its parent's frame (the x axis taken off a mirrored
+one), as the pipeline's restored clip has no scale. The verifier reads no GLB yet; `test_round_trip_mesh` holds the GLB
+it writes on `synthetic_glb` to these laws, joint by joint.
 
 **C3, canonical files.** The `2_prepared` and `3_model` files (written in canonical space) against the source with the same
 laws, the model stage adding the reduction's. ONE similarity is fitted for the whole clip from the expected skin vertices to the
@@ -222,8 +259,9 @@ false red, only BVHs in the asset's frames (the pipeline's) are meant. `B4-reade
 (`tools/verify/blender_read.py`, run by `scripts/verify_motion.sh file ...`) against our reader, joint positions after one similarity
 within `blender_tol`, the fitted scale held to 1; it agrees with the SDK-side reader on vendor BVHs to 1.1e-5 at worst (39 files, 8 rigs),
 unlike its FBX import (see C6). No loss law is applied to a BVH: `B2-joints` wants the file equal to its source, so the
-round trip's own `4_roundtrip.bvh` against the source clip is red by the traced losses alone (Goat `attack`: 0.52 of
-extent at the held `Null`, 0.04 to 0.08 on the limbs from `enforce_rigid`), and the round trip is judged through its FBX.
+round trip's own `4_roundtrip.bvh` against the source clip is red by the traced losses alone (Goat `attack`, measured before
+`enforce_rigid` recorded its per-clip translation: 0.52 of extent at the held `Null`, 0.04 to 0.08 on the limbs from
+`enforce_rigid`), and the round trip is judged through its FBX.
 `tests/test_verify.py` (`test_bvh_files_with_and_without_a_mesh`) runs the lines directly on a vendor
 Camel BVH (offset, channel order, NaN, truncation, empty) and `file` on a meshless one; B4 needs Blender, so it is `NOT RUN` there.
 
@@ -245,6 +283,9 @@ The pipeline's own code cannot serve as the reference, because that would be cir
 - The **loss laws** (`tools/verify/laws.py`) restate what each lossy stage is defined to
   do, written from each stage's stated definition and never imported from
   `poseydon.build` or `poseydon.features`. `tests/test_verify.py` guards that rule.
+  A joint's rotation there is its world matrix with unit columns (under `local_scale`, a GLB's,
+  its whole linear part). Under an unevenly scaled parent that frame is sheared, so the laws
+  undo it with its inverse, not its transpose.
 - The **reference skin** (`tools/verify/skin.py`) deforms the vendor mesh by plain linear
   blend skinning, independently of the SDK's own evaluation.
 - **Blender** is a second, independent reader of the written files
