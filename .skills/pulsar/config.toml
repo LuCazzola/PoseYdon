@@ -11,8 +11,8 @@
 # sandbox) into the fresh clone, then syncs like CI. A corpus missing there is skipped. The fbx group
 # stays out until test_verify skips a missing corpus (issue 170): with the SDK, the suite is red here.
 setup = 'M="$HOME/Desktop/PoseYdon"; ln -sfn "$M/third_party" third_party && echo third_party >> .git/info/exclude && for p in data/_raw/UniML3D data/_raw/objaverse data/_raw/truebones data/_raw/unimate data/truebones_bone data/unimate data/objaverse; do if [ -e "$M/$p" ]; then ln -sfn "$M/$p" "$p" && echo "$p" >> .git/info/exclude; fi; done && uv sync --locked --no-group train'
-# Roles that need the setup. A `plan` session only reads, so it skips it by default.
-# setup_roles = ["code", "review"]
+# Roles that need the setup. The planner gets it too: it samples the linked corpora every night (goal 1).
+setup_roles = ["plan", "code", "review"]
 
 [sandbox]
 # Bash commands run in Claude Code's sandbox: writes stay in the working copy,
@@ -23,7 +23,7 @@ allowed_domains = ["github.com", "api.github.com", "pypi.org", "files.pythonhost
 # repository: hide the home folder and open only the package cache.
 deny_read = ["~"]
 allow_read = ["~/.cache/uv", "~/.local/share/uv", "~/.local/bin", "~/.gitconfig", "~/.config/git", "~/Desktop/PoseYdon/third_party", "~/Desktop/PoseYdon/data"]
-allow_write = ["~/.cache/uv"]
+allow_write = ["~/.cache/uv", "~/.local/share/uv/tools"]  # the docs build installs mkdocs as a uv tool
 # Filled in by /pulsar:init. `pulsar sync` refuses to schedule while this is empty.
 verified = "2026-12-20"
 

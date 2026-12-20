@@ -56,11 +56,13 @@ Move an issue with `python3 .skills/meridian/tools/set_state.py <n> <state>`, wh
 
 ## Stuck
 
-After three failed attempts at one task, when the session's stop time is near and the task is not done, or when a task needs something outside the sandbox (a secret, a host the network blocks, a write outside the working copy, a decision the milestone does not settle, a change to a protected file), stop working on it:
+A decision the milestone does not settle is yours, unless rule D4 in `.skills/meridian/RULES.md` makes it the owner's: take the option easiest to undo, and say in the pull request which you took and why.
+
+After three failed attempts at one task, when the session's stop time is near and the task is not done, or when a task needs something outside the sandbox (a secret, a host the network blocks, a write outside the working copy, a missing tool or corpus, a change to a protected file), stop working on it:
 
 1. Push what you have, if you push code.
 2. Comment on the issue: what you tried, the exact failing output, your best guess at the cause.
-3. Move the issue to `ready-for-human`, with the question or the blocker as the comment, written as `.skills/pulsar/WRITING.md` says: the human reads this one. Start it with the header line of `.skills/pulsar/RECORD.md`, as every comment of yours starts: you and the human write under the same GitHub account, and that line is how the next session tells your comments from the human's answer.
+3. When another issue, open or new, can remove the blocker (a missing tool or corpus, a failing check), comment `Blocked by #<n>` and remove the work state: the planner queues the issue again when `#<n>` closes. Otherwise move the issue to `ready-for-human`, with the question or the blocker as the comment, written as `.skills/pulsar/WRITING.md` says: the human reads this one. Start it with the header line of `.skills/pulsar/RECORD.md`, as every comment of yours starts: you and the human write under the same GitHub account, and that line is how the next session tells your comments from the human's answer.
 4. Go to step 3 of "Every session".
 
 ## Boundaries
