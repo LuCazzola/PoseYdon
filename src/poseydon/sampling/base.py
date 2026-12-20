@@ -34,7 +34,12 @@ class Control(ABC):  # noqa: B024 - every hook has a default; a control override
         return z_t, cond
 
     def after_step(self, z_t: torch.Tensor, t: torch.Tensor, cond: Cond) -> torch.Tensor:
-        """Adjust the state after a step has been taken."""
+        """Adjust the state after a step has been taken.
+
+        ``t`` is the level the step brought the state to, not the one it left: the
+        next step's, or past the last step the clean end (0 for flow, -1 for gaussian
+        diffusion, whose step 0 still holds noise).
+        """
         return z_t
 
 

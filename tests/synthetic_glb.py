@@ -44,7 +44,8 @@ class Joint:
 @dataclass(frozen=True)
 class Take:
     """The walk with one variation. ``expect`` is the frames the index must hold (give or take ``slack``),
-    or the filter that must drop it."""
+    or the filter that must drop it. ``unskinned`` (degrees) moves the joints no vertex follows: the root
+    turns that far and travels, a pass-through holds that far off its bind."""
 
     action: str
     frames: int
@@ -57,13 +58,15 @@ class Take:
     parts: int = 1
     amount: float = 1.0
     leap: float = 0.0
+    unskinned: float = 0.0
     reach: float = 0.0
     slack: int = 0
 
 
 @dataclass(frozen=True)
 class Rig:
-    """The rig with one set of variations. ``expect`` is ``kept``, or how the skip must be recorded."""
+    """The rig with one set of variations. ``expect`` is ``kept``, or how the skip must be recorded;
+    ``takes`` overrides a take's ``expect`` on this rig."""
 
     name: str
     seen: str
@@ -73,6 +76,10 @@ class Rig:
     armature: tuple[float, float, float] | None = None
     mover: str = "Pelvis"
     eye: str = "Head"
+    takes: dict[str, int | str] | None = None
+
+    def outcome(self, take: Take) -> int | str:
+        return (self.takes or {}).get(take.action, take.expect)
 
 
 TAKES = (
@@ -83,6 +90,8 @@ TAKES = (
     Take("Still", 40, "a clip in which nothing moves", "trim_static", amount=0.0),
     Take("Faint", 60, "a clip that barely moves", "low_activity", amount=0.004),
     Take("Leap", 60, "two actions joined: the root jumps between two frames", "jump", leap=40.0),
+    Take("Carried", 60, "joints no vertex follows that move: a control root carries the trajectory, "
+         "a pass-through holds a turn off its bind", 60, heading=-20.0, unskinned=30.0),
     Take("Reach", 60, "leaves that translate: each hand and foot slides along its bone", 60, heading=-30.0, reach=0.5),
 )
 #: The joints no vertex follows, and how `prune_unskinned` must remove each.
@@ -90,7 +99,7 @@ REMOVED = {"Nub": "leaf", "Ctrl": "root", "Neck": "passthrough"}
 
 
 def _critter(name: str, seen: str, size: float, facing: dict | None, *, armature: tuple[float, float, float] | None = None,
-             limbs: bool = True, expect: str = "kept") -> Rig:
+             limbs: bool = True, expect: str = "kept", takes: dict[str, int | str] | None = None) -> Rig:
     def limb(side: str, z: float) -> list[Joint]:
         return [
             Joint(f"{side}Thigh", "Pelvis", (0, -5 * size, 9 * z * size)),
@@ -109,7 +118,7 @@ def _critter(name: str, seen: str, size: float, facing: dict | None, *, armature
         Joint("Nub", "Head", (0, 0, 0), bind=(10, 20, 30), skinned=False),
         *(limb("L", -1.0) + limb("R", 1.0) if limbs else ()),
     ]
-    return Rig(name, seen, expect, tuple(joints), facing, armature)
+    return Rig(name, seen, expect, tuple(joints), facing, armature, takes=takes)
 
 
 PAIR = {"pair": {"right": "RThigh", "left": "LThigh"}}
@@ -120,6 +129,9 @@ RIGS = (
              "a channel that drives no node, an extra yaw in the manifest", 0.7, {**PAIR, "extra_yaw_deg": 35.0},
              armature=(-UNIT, UNIT, 1.3 * UNIT)),
     _critter("Twig", "fewer joints than the recipe trains on", 1.0, None, limbs=False, expect="3 joints outside"),
+    # The walk's distance does not shrink with the rig, so Faint still crosses a fifth of Mite's size: not faint.
+    _critter("Mite", "a rig two centimetres tall that walks over a metre, far from the origin for its size", 0.02, PAIR,
+             takes={"Faint": 60}),
 )
 
 
@@ -174,17 +186,30 @@ def _mesh(rig: Rig, world: dict[str, np.ndarray], only: str | None) -> list[np.n
 
 
 def _tracks(rig: Rig, take: Take, seed: int) -> dict[tuple[str, str], np.ndarray]:
-    """``(joint, path)`` -> one value per frame; unskinned joints get no track."""
+    """``(joint, path)`` -> one value per frame; unskinned joints get none unless ``take.unskinned`` moves them."""
     above = Rotation.from_matrix(_bind(rig)[next(j.parent for j in rig.joints if j.name == rig.mover)][:3, :3]).inv()
     rng = np.random.default_rng(seed)
     moving = np.zeros(take.frames)
     moving[take.still[0]: take.frames - take.still[1]] = 1.0
     phase = np.cumsum(moving) * 2 * np.pi / 24
     travelled = np.cumsum(moving) / FPS
-    yaw = take.heading + take.turn * np.cumsum(moving) / max(moving.sum(), 1.0)
+    progress = np.cumsum(moving) / max(moving.sum(), 1.0)
+    yaw = take.heading + take.turn * progress
     tracks: dict[tuple[str, str], np.ndarray] = {}
     for joint in rig.joints:
         if not joint.skinned:
+            if not take.unskinned:
+                continue
+            bind = Rotation.from_euler("xyz", joint.bind, degrees=True)
+            if joint.parent is None:
+                reach = float(np.linalg.norm(next(j.offset for j in rig.joints if j.name == rig.mover)))
+                carry = np.asarray(joint.offset) + reach * progress[:, None] * np.array([0.6, 0.0, -0.4])
+                tracks[joint.name, "translation"] = carry.astype(np.float32)
+                turn = Rotation.from_euler("y", take.unskinned * progress[:, None], degrees=True)
+                tracks[joint.name, "rotation"] = (turn * bind).as_quat().astype(np.float32)
+            elif any(j.parent == joint.name for j in rig.joints):
+                held = bind * Rotation.from_euler("z", take.unskinned, degrees=True)
+                tracks[joint.name, "rotation"] = np.tile(held.as_quat(), (take.frames, 1)).astype(np.float32)
             continue
         swing = take.amount * rng.uniform(8, 30, size=3) * np.sin(phase[:, None] * rng.integers(1, 3, size=3) + rng.uniform(0, 6, size=3))
         if joint.name == rig.mover:

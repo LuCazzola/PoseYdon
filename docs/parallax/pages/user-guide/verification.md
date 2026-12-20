@@ -37,15 +37,17 @@ to it:
 | a clip still before and after it moves | the moving frames, within 2 (the only row with a tolerance) |
 | one take split over two animations | one clip of the take's length |
 | a clip in which nothing moves | dropped by `trim_static` |
-| a clip that barely moves | dropped by `low_activity` |
+| a clip that barely moves | dropped by `low_activity`, except on the rig two centimetres tall: its walk keeps its length, so it is large for that rig and the clip is kept whole |
 | a root that jumps between two frames | dropped by `jump` |
 | a rig left with 3 joints | absent from the index, recorded among the corpus's dropped clips as `3 joints outside [8, 150]` (the `joint_range` filter; the record does not name it) |
 | a root, a mid-chain joint and a zero-length leaf no vertex follows, each with a bind turn | removed by `prune_unskinned` as `root`, `passthrough` and `leaf` |
+| a clip in which that root turns and travels, carrying the trajectory, and that mid-chain joint holds a turn off its bind | kept whole, and the same three joints removed as the same kinds |
 
 The rigs also carry an armature scaled to centimetres, nodes stored out of hierarchy order, a skin on
 two meshes, a mirrored and unevenly scaled armature given as a matrix, a channel that drives no node,
-a manifest with no facing pair and one with an extra yaw; these have no row because the round-trip
-test is what judges them.
+a manifest with no facing pair and one with an extra yaw, and a rig two centimetres tall whose walk
+goes over a metre, as Objaverse's smallest assets do; these have no row because the round-trip test is
+what judges them.
 
 Neither corpus reads an FBX file, grounds a rig on its mesh or builds a Truebones rest asset, so
 those paths are judged only where the real corpora are.
@@ -81,9 +83,10 @@ reference is again a file the library did not produce.
   samples 16 frames in 4 sampler steps on each rig, and the sample is exported the same way. The
   file must have the source rig's names, hierarchy, channels and offsets, 16 finite frames, and no
   translation on a joint other than the root. Then `poseydon sample` in-betweens Biped's `walk`,
-  holding its first and last 4 of 16 frames, in all 100 sampler steps. The held frames' joint
+  holding its first and last 4 of 16 frames, in 4 sampler steps. The held frames' joint
   positions, each taken relative to the root, must lie within `HELD` (4e-2) of the clip's extent
-  from the clip's own, rebuilt the same way. They measure 7.5e-3, and holding no frame measures 0.19. Nothing here judges
+  from the clip's own, rebuilt the same way. They measure 9.9e-3 (`anytop`); held frames left noised to the
+  last step's level measured 9.5e-2, and holding no frame measures 0.19. Nothing here judges
   whether the motion is good.
 
 `modiffae` is listed in `CANNOT_GENERATE`: the test requires `poseydon sample` to raise a
@@ -164,6 +167,14 @@ computed from pipeline records (idea `s8ia`), so the evidence is `independent` o
 with the clip's own record, so where the rig's `preproc.npz` holds `enforce_rigid`'s per-clip `dropped`, the `enforce_rigid` law
 keeps every joint rig cleanup did not remove at its own offset in the source from its nearest such ancestor, not at the rest offset.
 C3's placed files hold the prepared clip, whose bones are rigid, and keep the rest offset.
+
+The laws model the FBX writer, which gives each node the asset's world scale, so a joint's frame is its rotation. A GLB
+keeps each node's local scale instead (see [the round trip](round-trip.md)): under an unevenly scaled or mirrored parent a
+node's world frame carries a shear that changes as the parent turns. `SourcePose.local_scale` switches the laws to that
+writer: a frame is the node's whole linear part, `node_scale` gives each joint the asset's local scale under the parent the
+laws left, and a rigid bone still turns with the polar rotation of its parent's frame (the x axis taken off a mirrored
+one), as the pipeline's restored clip has no scale. The verifier reads no GLB yet; `test_round_trip_mesh` holds the GLB
+it writes on `synthetic_glb` to these laws, joint by joint.
 
 **C3, canonical files.** The `2_prepared` and `3_model` files (written in canonical space) against the source with the same
 laws, the model stage adding the reduction's. ONE similarity is fitted for the whole clip from the expected skin vertices to the
@@ -274,6 +285,9 @@ The pipeline's own code cannot serve as the reference, because that would be cir
 - The **loss laws** (`tools/verify/laws.py`) restate what each lossy stage is defined to
   do, written from each stage's stated definition and never imported from
   `poseydon.build` or `poseydon.features`. `tests/test_verify.py` guards that rule.
+  A joint's rotation there is its world matrix with unit columns (under `local_scale`, a GLB's,
+  its whole linear part). Under an unevenly scaled parent that frame is sheared, so the laws
+  undo it with its inverse, not its transpose.
 - The **reference skin** (`tools/verify/skin.py`) deforms the vendor mesh by plain linear
   blend skinning, independently of the SDK's own evaluation.
 - **Blender** is a second, independent reader of the written files

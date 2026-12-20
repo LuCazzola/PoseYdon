@@ -4,7 +4,8 @@ The library, tests and scripts run through `uv run`, which syncs `.venv` from `u
 first (Linux x86-64, Python 3.11). The docs site and the ticket scripts are the two
 exceptions: they need nothing from `poseydon` and run with plain `python3`.
 `tests/test_commands.py` keeps it so: it fails on a line of a tracked Markdown page or shell
-script that starts a bare `python` or `python3` on anything but a file under `docs/parallax/tools/`.
+script that starts a bare `python` or `python3` on anything but a file under `docs/parallax/tools/`
+or `.skills/<plugin>/tools/` (where the ticket scripts live, `.skills/meridian/tools/`).
 
 ## Lint
 
@@ -37,7 +38,8 @@ or `--collect-only` included, so two runs at once in one checkout disturb each o
 
 `synthetic_glb` is one rig and one walk plus variations. Each variation gives the rig (`RIGS`) or the
 clip (`TAKES`) one property real assets have, and declares what the pipeline must make of it: kept,
-cut, dropped by a named filter, or the rig skipped. `tests/test_cases.py` checks every declaration,
+cut, dropped by a named filter, or the rig skipped. A rig whose property changes a take's outcome
+declares that take's outcome for itself (`Rig.takes`). `tests/test_cases.py` checks every declaration,
 and that the index holds no other clip of those rigs.
 A property seen on real data that the pipeline must survive, filter or catch is added there as one
 more variation, with its expected outcome.
@@ -60,7 +62,7 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   `operation: {type: blend, ...}` naming a clip of each rig and sampling on the second, and both samples
   must be finite and as long as asked. Then the model generates on each rig, and the exported file
   must have the source rig's structure. Last, `poseydon sample` in-betweens a clip named in
-  `operation: {type: inbetween, ...}` over all 100 steps (#136), and the held frames must be within
+  `operation: {type: inbetween, ...}` in 4 strided steps, whose last is not step 0, and the held frames must be within
   `HELD` of the clip's frames, root-relative, as a fraction of its extent.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
   once per command and through the whole quickstart (prepare, train, sample, export), once as
@@ -75,7 +77,7 @@ A known gap is reported as an expected failure, and the test requires the gap's 
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
 `generate` (`CANNOT_GENERATE`).
 
-`tests/test_rules.py` holds the written repo rules a scan can check. Today it holds eleven:
+`tests/test_rules.py` holds the written repo rules a scan can check (`.skills/meridian/RULES.md` names each one's test). Today it holds eleven:
 no tracked file under `src`, `configs`, `scripts`, `tools` or the docs pages sends the reader to a
 specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
 The site is public, so no tracked file under the docs pages or `README.md` holds a home path
@@ -193,6 +195,17 @@ A rig takes about 4 minutes; the first run on a rig also measures its vendor cli
 not re-run stage 1 or 2, so rebuild the rig first when the change is there.
 See [Verification](../user-guide/verification.md). Agents follow the `verify-motion` skill
 (`.claude/skills/verify-motion/SKILL.md`): baseline first, read the sheets, quote the report.
+
+## All checks at once
+
+```bash
+python3 .skills/meridian/tools/check.py          # fast: ruff and the docs check
+python3 .skills/meridian/tools/check.py --full   # then the suite on both corpora and the strict build
+```
+
+The commands are `[checks]` in `.skills/meridian/meridian.toml`, the same ones CI runs as steps of
+`.github/workflows/tests.yml` and `.github/workflows/docs.yml`. `.githooks/pre-push` runs the fast ones before a push, once
+`git config core.hooksPath .githooks` is set in the clone.
 
 ## Docs checks
 

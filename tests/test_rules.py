@@ -1,5 +1,5 @@
 """Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
-under `tmp/`, so no tracked file may send a reader to one (CLAUDE.md, "Repo notes"); the public
+under `tmp/`, so no tracked file may send a reader to one (`.skills/meridian/RULES.md`, P2); the public
 docs hold no home path, email address, private IP, internal host name or credential; the library imports none of the tooling nor
 names it, one dataset's folder or one rig, in a string, and the docs tools import only the standard library; every
 third-party module the library imports is a declared dependency of the wheel, an opt-in group's only where guarded; process, models, sampling and ops import none of
@@ -52,7 +52,7 @@ PRIVATE = re.compile(
 
 
 def test_public_docs_hold_nothing_private():
-    """The site is public (CLAUDE.md): no home path, email address, private IPv4, ssh `user@host:` target,
+    """The site is public (`.skills/meridian/RULES.md`, P3): no home path, email address, private IPv4, ssh `user@host:` target,
     `.local`/`.lan`/`.internal` host name or credential-shaped token in its pages."""
     files = subprocess.run(
         ["git", "ls-files", "-z", "--", "docs/parallax/pages", "README.md"], capture_output=True, check=True, text=True
@@ -254,7 +254,7 @@ NOT_CODE = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, to
 
 
 def test_comment_blocks_stay_short():
-    """A comment, when one is warranted, is at most three lines (CLAUDE.md, "Agent Behavior"): no run of
+    """A comment, when one is warranted, is at most three lines (`.skills/meridian/RULES.md`, D3): no run of
     more than three consecutive comment-only lines in a tracked Python file outside `third_party` and `data`."""
     files = subprocess.run(
         ["git", "ls-files", "-z", "--", "*.py", ":!third_party", ":!data"], capture_output=True, check=True, text=True

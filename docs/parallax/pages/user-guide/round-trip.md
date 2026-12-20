@@ -64,7 +64,14 @@ A clip lives in one of three spaces (`src/poseydon/export/rig.py`):
 | source | the user's rig as supplied | the user's |
 
 `RigRecord.expand` goes from the model view to prepared, and `RigRecord.restore` goes
-from prepared to source.
+from prepared to source. `RigRecord.prepare` goes the other way, from source to prepared,
+for a clip added after the corpus was built. Run alone, stage 1 would refit the rig on
+that clip, and the result would depend on which clips came with it: rig cleanup decides
+from every clip of the rig, and an `fbx_cache` source takes its rest pose from one of them.
+`prepare` instead reuses what the corpus recorded. It keeps the joints the cleanup kept,
+applies the rig's scale, and puts the rig's source rest offsets (`RigTransform.rest`, in
+`preproc.npz`) in place of the clip's own bind. Only the per-clip stages fit on the new
+clip. A `preproc.npz` written before this record existed must be prepared again.
 
 Joints leave at two different points, and the difference matters:
 
@@ -76,8 +83,10 @@ Joints leave at two different points, and the difference matters:
   record (generated motion), is restored at its bind pose. `configs/data/unimate.yaml` and
   `configs/data/objaverse.yaml` use it.
 - **Reduction** (`src/poseydon/features/reduce.py`, the `reduce:` list) is a lens applied
-  at feature time and never baked into the corpus. It drops End Sites, still subtrees
-  and a zero-length sole child of the root, and it puts each of them back on export.
+  at feature time and never baked into the corpus. It drops zero-length leaves, still subtrees
+  and a zero-length sole child of the root, and it puts each of them back on export. Under
+  `rot6d_joint` a zero-length leaf drops only if it never turns: a BVH End Site has no
+  rotation, but a mesh source's leaf node may turn skin.
 
 The reduction docstring explains the root fold. Folding into a parent loses that
 parent's world rotation, and the root is the one parent whose rotation drives no skin.
@@ -99,7 +108,12 @@ GLB, which gives every node one. A BVH writes a leaf with no channels, so `posey
 to BVH with no user BVH layout to follow writes each leaf as a joint with rotation channels
 (and position channels where it translates)
 and a zero-offset End Site below it (`leaf_rotations` in `src/poseydon/io/bvh.py`); our
-reader drops that End Site again.
+reader drops that End Site again. The writer stores every number as the shortest text that
+reads back to the same float64 (`_number`): any fixed rounding is coarse for some rig, and six
+decimals put a rig two centimetres tall, whose root walks a metre away, 2e-5 of its size off.
+
+`test_round_trip` also prepares each raw clip again with `RigRecord.prepare`, on a bind 1.5
+times the rig's, and checks it against the corpus clip in the root's frame.
 
 Each synthetic corpus has a joint that translates on purpose, so `test_round_trip` judges a
 clip's own joint translation through the files: the `synthetic` Biped's `Head` stretches
@@ -156,3 +170,8 @@ The verifier does not read GLB yet, so a GLB rig's evidence is the round-trip te
 (`test_round_trip_mesh`). That test reads the written file back with `GLB.read`, the
 same reader that made the source cache it compares against, so a misread glTF convention
 would cancel out; importing both files in Blender is the independent check.
+On a GLB rig the same test also feeds the verifier's loss laws, in their local-scale mode
+(`SourcePose.local_scale`), a clip held at the rig's rest pose, and they must leave it in place,
+including where an unevenly scaled node shears the rest frames below it (`synthetic_glb`'s Mirror).
+It then feeds them the moving source clip, and every joint of the written file, removed ones
+included, must sit where the laws put it, position and frame within `FBX_TOL`.
