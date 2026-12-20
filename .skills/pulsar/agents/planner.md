@@ -43,5 +43,7 @@ Queue only issues opened by the repository's owner; you and the other agents act
 
   Then run the motion verifier's smoke set, `scripts/verify_motion.sh --smoke`, within the same 15 minutes. A FAIL line is a failure like the others.
 
+  Then run the quickstart from the wheel with its declared dependencies (goal 2), outside the 15 minutes: `POSEYDON_WHEEL_DECLARED_DEPS=1 uv run pytest -q -p no:cacheprovider tests/test_quickstart.py -k declared-deps`. A failure is one more error group.
+
   Group the failures by their error message. Each group with no open issue becomes one issue (`open_ticket.py`), naming three of its clips; a group that matches an open issue gets a comment with tonight's count. "prepare the corpus again" on most clips is one issue: the linked corpus is stale.
 - **The night's result in the report.** Your last message gives one line per corpus: tests run, tests failed, error groups and their issues, and the smoke verdict. A corpus or tool that is missing gets a line too, naming its blocker issue (#179 for the corpora, #170 for the FBX SDK).
