@@ -40,9 +40,9 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(_ROOT / "src"), *map(str, _ROOT.glob(".venv/lib/python3.11/site-packages"))]
 
-import numpy as np  # noqa: E402
+import numpy as np  # noqa: E402 - only once sys.path holds the venv
 
-from poseydon.io.framing import GROUND_MARGIN, TILE, camera  # noqa: E402
+from poseydon.io.framing import GROUND_MARGIN, TILE, camera  # noqa: E402 - only once sys.path holds src
 
 #: Matches `render_skeleton`'s defaults, so the skinned render and the stick
 #: figure are the same shot of the same clip.
