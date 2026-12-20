@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+import zipfile
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
@@ -340,7 +341,8 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
     The user case registers a model, a prepare stage and a clip op of the user's own, and `poseydon list` names them.
     `missing` is a file a command still looks for in the working folder: an expected failure.
     `prepare` builds the synthetic corpus from its raw files alone, written there first.
-    An argument holding `*` is a path globbed in that folder when its command runs; a string step is Python."""
+    An argument holding `*` is a path globbed in that folder when its command runs; a string step is Python.
+    The built wheel must also carry the metadata a package index shows (readme, licence, project links)."""
     python, empty = tmp_path / "venv" / "bin" / "python", tmp_path / "empty"
     empty.mkdir()
     prepares = any(isinstance(c, list) and c[:1] == ["prepare"] for c in commands) or PYTHON_QUICKSTART in commands
@@ -352,6 +354,19 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
                  ["uv", "venv", str(tmp_path / "venv"), "--python", sys.executable]):
         subprocess.run(step, check=True, capture_output=True)
     wheel = next((tmp_path / "dist").glob("*.whl"))
+    with zipfile.ZipFile(wheel) as built:
+        names = built.namelist()
+        metadata = built.read(next(n for n in names if n.endswith(".dist-info/METADATA"))).decode()
+    lines = metadata.splitlines()
+    for found, what in [
+        ("Description-Content-Type: text/markdown" in lines, "Markdown content type"),
+        (Path("README.md").read_text(encoding="utf-8") in metadata, "readme text"),
+        ("License-Expression: Apache-2.0" in lines, "Apache-2.0 licence"),
+        (any(n.endswith(".dist-info/licenses/LICENSE") for n in names), "LICENSE file"),
+        ("Project-URL: Repository, https://github.com/LuCazzola/PoseYdon" in lines, "Repository link"),
+        ("Project-URL: Documentation, https://lucazzola.github.io/PoseYdon/" in lines, "Documentation link"),
+    ]:
+        assert found, f"the wheel's METADATA has no {what}, so a package index shows none"
     if declared:
         uv = tomllib.loads(Path("pyproject.toml").read_text())["tool"]["uv"]
         torch_index = next(i["url"] for i in uv["index"] if i["name"] == uv["sources"]["torch"]["index"])

@@ -106,7 +106,7 @@ say on stderr that it trains unlogged; after it, with the key still set, `build_
 `test_wheel_outside_the_checkout` needs no corpus and runs under any `--dataset`. It builds the
 wheel, installs it without its dependencies into a fresh environment and runs it from an empty
 folder; the dependencies are the test environment's own (`PYTHONPATH`), so the ones the wheel
-declares are not checked. With `POSEYDON_WHEEL_DECLARED_DEPS=1`, one more case,
+declares are not checked. The built wheel's `METADATA` must hold the readme (`README.md`, as Markdown), the licence `Apache-2.0` with `LICENSE` in the wheel, and a `Project-URL` for the repository and for the docs site. With `POSEYDON_WHEEL_DECLARED_DEPS=1`, one more case,
 `quickstart-declared-deps`, installs the wheel with its declared dependencies alone, at the versions
 of `uv.lock`, and runs the whole quickstart with no `PYTHONPATH`, with a
 wandb key set and no `wandb`, so `train` must say it trains unlogged. It downloads torch
