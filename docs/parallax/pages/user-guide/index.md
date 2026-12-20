@@ -23,6 +23,12 @@ the dataset-to-model batch and the registries. `scripts/`, `tools/`, `configs/`,
 `tests/` and `data/` are tooling that drives the library and must not define contracts
 of their own. This split was stated by the project owner (rule P1 in `.skills/meridian/RULES.md`).
 
+The code keeps one exception: some file layouts the library reads are defined by tooling. The
+FBX-cache `.npz` layout is written only by `scripts/build_fbx_cache.py` and read by
+`src/poseydon/build/sources.py`, and the fields of each rig's `rest.npz` and `rest_mesh.npz` are
+written by `tools/build_rest_fbx.py` and read by `src/poseydon/build/sources.py` and
+`src/poseydon/build/prepare.py`.
+
 The repo is meant to be foundational: new rigs, datasets, representations, models and
 processes keep arriving. So what a character or dataset needs lives in data and configs,
 not in code. That is also the owner's stated reason (rule P7 in `.skills/meridian/RULES.md`).

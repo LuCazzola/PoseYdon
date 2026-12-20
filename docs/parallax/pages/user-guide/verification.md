@@ -7,7 +7,8 @@ library did not produce.
 
 ## The round-trip test compares against the raw source
 
-`tests/test_roundtrip.py` takes every prepared clip of one dataset through the reduction
+`tests/test_roundtrip.py` takes every clip in one dataset's `index.jsonl` (the clips training
+reads, so a one-frame rest pose is left out) through the reduction
 leg and the features leg, writes a file, and compares that file with the **raw source**
 read through the dataset's own `source:`. The docstring calls the raw source "the one
 reference the pipeline did not produce". It asserts exactly what the trip promises and
@@ -24,7 +25,7 @@ written by the tests themselves, neither through `poseydon.io`:
   the body and a joint that never moves.
 - `synthetic_glb` (`tests/synthetic_glb.py`): skinned GLB rigs, through the `prepare`, `clips` and
   `reduce` lists of `configs/data/objaverse.yaml`, inherited untouched. Its own are the paths, the
-  clip index, an empty blacklist and a smaller loader (`configs/data/synthetic_glb.yaml`). This is the corpus on which the mesh round trip
+  whole `source:` block (Objaverse's settings with its own clip index and cache), an empty blacklist and a smaller loader (`configs/data/synthetic_glb.yaml`). This is the corpus on which the mesh round trip
   (`test_round_trip_mesh`) runs without the FBX SDK.
 
 `synthetic_glb` is one rig and one walk plus variations, each a property of real assets with a
@@ -86,9 +87,8 @@ declares are not checked. `poseydon list models` must exit 0. `poseydon train --
 fail with `configs/train.yaml` in its error, and is then reported as an expected failure: it reads
 that file from the working folder, and the wheel ships `src/poseydon` only.
 
-!!! warning "Inferred, not confirmed"
-    Real clips stand in for generated ones in the first half because a model's own output has
-    no reference to be compared with.
+Real clips stand in for generated ones in the first half because a model's own output has
+nothing to be compared with, as the docstring of `tests/test_quickstart.py` says.
 
 ## The motion verifier judges FBX output against the vendor rig
 
@@ -110,16 +110,18 @@ record existed stops `build` with a `LookupError` naming the tool.
 
 `build --data D --rig R [--clip C] [--smoke] [--all-frames] [--floor] [--out DIR]` writes `<out>/<Rig>__<clip>/`: the stage
 files, the `5_zero` file and `<run>/case.json` (paths, sampled frames, the vendor file's frame for each through the clip's recorded
-window, SHA-256 of each file, git commit, host). `--smoke` builds the rigs of `configs/verify/verify.yaml` (and its `extra`
-clips) for every dataset it lists, or for `--data D` alone. `--floor` replaces the stages by the source clip written onto the rest
+window, SHA-256 of each file, git commit, host). `--smoke` builds the rigs `configs/verify/verify.yaml` lists (and its `extra`
+clips) for `truebones` and `unimate`, a list written in `scripts/verify_motion.py`, or for `--data D` alone. `--floor` replaces the stages by the source clip written onto the rest
 asset with no preparation, to measure the float floor (judged against the source itself, but for the writer's node scale and
 held joints). `judge` refuses a file whose hash changed since `build`. `file` takes absolute paths or paths relative to the
 checkout root (`--case-only` writes the case without judging; the shell script uses it so the judge runs after Blender). Settings and the
 smoke set are in `configs/verify/`; `allowances.yaml` and `limits.yaml` are the owner's. A verdict is `FAIL` over `NOT RUN` over
 `ALLOWED` over `PASS`; a check that cannot apply by construction is listed under `run.not_applicable` with its reason instead of
 `NOT RUN`, and information that is not a judgment (a vendor file disagreeing with the rig's reference, `run.vendor_disagreement`)
-is printed in `<run>/report.txt` and never changes the verdict. An allowance (`{check, joint, file, budget, reason}`) turns a `FAIL`
+is printed in `<run>/report.txt` and never changes the verdict. An allowance (`{check, joint, file, budget, reason}`, listed per rig and per clip) turns a `FAIL`
 inside its budget into `ALLOWED`, and only on lines whose `where` carries the same `joint` and `file`; C2a takes none.
+`joint` and `file` are compared only when the entry sets them (`apply_allowances` in `tools/verify/report.py`),
+so an entry without them allows every `FAIL` line of its check, on that rig and clip, within the budget.
 
 **C1, inventory.** Nodes, hierarchy, meshes, skin clusters, binds, materials, textures, units, up axis, fps and frame range of
 each file against the rig's reference skin (`inventory_tol`). A clip's frame count is held to its recorded window over the vendor
@@ -174,7 +176,9 @@ come back from the rest asset on reading, so a wrong one is unseen.
 
 **C6 is a side check.** Blender's FBX importer is a second opinion, not the truth (it disagrees with the SDK on vendor files, below), so
 every C6 line keeps its status in the report, marked `(side, not judged)`, and never enters the verdict or the exit status
-(`Check.side`, `tools/verify/report.py`); the source decides. It reads each file the pipeline wrote in Blender (`tools/verify/blender_read.py`, `fbx` service, run by
+(`Check.side`, `tools/verify/report.py`); the source decides. Two exceptions sit outside the report: in `file` mode
+`scripts/verify_motion.sh` exits non-zero when the Blender run itself fails (in `build` mode it carries on), and on a BVH
+Blender's reading feeds `B4-reader`, which is judged. It reads each file the pipeline wrote in Blender (`tools/verify/blender_read.py`, `fbx` service, run by
 `scripts/verify_motion.sh`) and compares Blender's evaluated vertices with the SDK's, index to index (the importer keeps
 the control-point order), after one fitted similarity per file, within `blender_tol` of extent (`independent` evidence).
 The fit is judged too, so it can absorb units and axes but not a real resize or move: its scale must match the file's
@@ -195,7 +199,8 @@ character's middle plane, the root's YZ plane (x = the first skeleton joint's x,
 right joints by name (the tokens in `symmetry_sides`, `configs/verify/verify.yaml`) and compares the mirrored position as a fraction of the
 joints' extent (the line's value) and the mirrored world rotation in degrees (in `where`), each within its limit. `C4-symmetry-mesh` measures
 the distance from every mirrored vertex of the modelled skins to the nearest vertex (`scipy.spatial.cKDTree`), as a fraction of mesh extent.
-Blind spot: a joint whose name matches no token has no partner and is not judged. The measured values per rig are in the owner's hands
+Blind spots: a joint whose name matches no token has no partner and is not judged, and the rotation comparison
+is blind to a half turn about a local bone axis (`_symmetry`, `tools/verify/checks.py`). The measured values per rig are in the owner's hands
 (the table is kept outside the repo and not published). `tests/test_verify.py` declares a Goat limit in a temporary config: a clean
 run passes both lines, a hind leg turned 10 degrees fails the skeleton line, an undeclared rig has no line.
 
@@ -251,7 +256,8 @@ The pipeline's own code cannot serve as the reference, because that would be cir
   (`tools/verify/blender_read.py`).
 
 Most tolerances in `configs/verify/verify.yaml` carry a comment giving the date, the run
-and the measured floor they were set from; `inventory_tol` and `stretch_margin` do not.
+and the measured floor they were set from; `inventory_tol`, `stretch_margin`, `joint_unused_deg` and
+`joint_floor_deg` do not.
 Each check records what it rests on (its `Evidence`). The `Evidence` docstring says
 pipeline evidence is never proof on its own, but the verdict does not read it: a
 `PIPELINE` line that passes counts as a pass (`tools/verify/report.py`).

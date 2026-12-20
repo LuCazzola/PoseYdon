@@ -31,7 +31,10 @@ stages and reduce rules.
 ## A rig in an existing dataset
 
 1. Put the vendor files under `<paths.raw>/source/<Rig>/`, where `paths.raw` is set in the
-   dataset config (all three shipped configs set `raw: data/_raw/truebones`). They are
+   dataset config (`truebones`, `truebones_bone` and `unimate` set `raw: data/_raw/truebones`;
+   `objaverse` sets `data/_raw/objaverse`, its GLBs under `source/glb`; the two synthetic
+   corpora set their own). An `fbx_cache` source takes each file's path from the clip CSV,
+   relative to `<paths.raw>/source` (`fbx_index` in `src/poseydon/build/sources.py`). They are
    licensed: never commit them.
 2. Write `data/<dataset>/rigs/<Rig>/manifest.yaml`. Name joints, never index them, and
    copy a similar rig's manifest for the keys (facing pairs, `foot_joints`, `rest_pose`,
@@ -60,12 +63,17 @@ stages and reduce rules.
    variant can start from `<<: !include truebones.yaml` and override keys below it, as
    `configs/data/truebones_bone.yaml` does.
 2. Give it `paths`, a `source:` (`bvh_files` or `fbx_cache`, or a new source per the
-   first recipe), a `prepare:` chain, a `reduce:` list, and the `labels`, `corpus`,
-   `filter` and `loader` blocks (`configs/data/unimate.yaml` copies them from Truebones
-   because `DataConfig` requires them). Optional `clips:` filters trim or drop clips in stage 1.
+   first recipe), a `prepare:` chain, and the `labels`, `corpus` and `loader` blocks, which
+   `DataConfig` requires (`configs/data/unimate.yaml` copies them from Truebones). A `reduce:`
+   list (default empty), a `filter` block (default: an empty blacklist) and `clips:` filters,
+   which trim or drop clips in stage 1 (default none), are optional.
 3. Manifests go to `<paths.rigs>`, then follow the rig recipe for every rig. The test
    suite takes `--dataset <name>` and reads `data/<name>/index.jsonl`, so keep
-   `paths.root` at `data/<name>`.
+   `paths.root` at `data/<name>`. Stage 2 ignores `paths.rigs` and `paths.index`: it reads
+   manifests from `<paths.root>/rigs` and writes `index.jsonl` under its `--out` (default
+   `paths.root`; `src/poseydon/build/pipeline.py`), while training reads `paths.index` and
+   `paths.rigs` (`src/poseydon/training/build.py`). Keep those two at `<paths.root>/rigs` and
+   `<paths.root>/index.jsonl`.
 
 ## A library package or module
 
@@ -73,5 +81,7 @@ stages and reduce rules.
 2. Add or extend its API page:
    `docs/parallax/pages/api/poseydon/<pkg>/index.md`, with a `::: poseydon.<pkg>`
    line plus one `:::` line per module, listed under the `API` section at the end of the nav in `docs/parallax/mkdocs.yml`.
+   `docs/parallax/mkdocs.yml` is owner-only (`.github/owner-only.txt`), so the pull request waits
+   for the owner's approval ([Guard](testing.md#guard)).
 3. Add a row to the [Map](map.md). `docs/parallax/tools/check_docs.py` fails on a missing
    stub.

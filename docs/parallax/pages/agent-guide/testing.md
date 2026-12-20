@@ -13,10 +13,12 @@ or `.skills/<plugin>/tools/` (where the ticket scripts live, `.skills/meridian/t
 uv run ruff check
 ```
 
-The rules (`[tool.ruff.lint]` in `pyproject.toml`) flag likely bugs, not style: unused
-or undefined names, closures over a loop variable, blind `except`. The code's dense
+The rules (`[tool.ruff.lint]` in `pyproject.toml`) flag likely bugs: unused
+or undefined names, closures over a loop variable, blind `except`. The selection also takes
+modernisation and simplification rules (`UP`, `SIM`, `C4`, `PIE`, `PERF`). The code's dense
 one-liners are house style and stay allowed. Keep it green; a deliberate exception takes
-a `# noqa: <code> - <reason>`.
+a `# noqa: <code> - <reason>`. Many `# noqa` lines in the tree carry no reason, and no check
+enforces the format (issue #66).
 
 ## Test suite
 
@@ -24,13 +26,14 @@ a `# noqa: <code> - <reason>`.
 uv run pytest -q
 ```
 
-Two corpora are made in code, so the suite needs no licensed file. Both are what CI runs
+Two corpora are made in code, so without the FBX SDK the suite needs no licensed file (with it,
+`tests/test_verify.py` reads the real corpora, below). Both are what CI runs
 (`.github/workflows/tests.yml`, with ruff, one `pytest` call per corpus) and what an agent runs anywhere:
 
 | `--dataset` | Made by | Raw source | Recipe |
 |---|---|---|---|
 | `synthetic` (the default) | `tests/synthetic.py` | BVH text, two rigs with no mesh | Truebones' (`configs/data/synthetic.yaml`) |
-| `synthetic_glb` | `tests/synthetic_glb.py` | skinned GLB files, written byte by byte | Objaverse's `prepare`, `clips` and `reduce`, inherited; its own paths, blacklist and loader (`configs/data/synthetic_glb.yaml`) |
+| `synthetic_glb` | `tests/synthetic_glb.py` | skinned GLB files, written byte by byte | Objaverse's `prepare`, `clips` and `reduce`, inherited; its own paths, `source:` block, blacklist and loader (`configs/data/synthetic_glb.yaml`) |
 
 Each is written and taken through every stage afresh at the start of a run that names it
 (`tests/conftest.py`, into `data/<name>/` and `data/_raw/<name>/`, ignored by git), a single test file
@@ -62,7 +65,7 @@ it fails once the gap is fixed and its entry has to be removed with the fix: `mo
 
 `tests/test_rules.py` holds the written repo rules a scan can check (`.skills/meridian/RULES.md`, P1 to P4). Today it holds four:
 no module under `src/poseydon/` imports `tools`, `scripts`, `tests`, `configs` or `data`.
-No tracked file under `src`, `configs`, `scripts`, `tools` or the docs pages sends the reader to a
+No tracked file under `src`, `configs`, `scripts`, `tools`, the docs pages or `README.md` sends the reader to a
 specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
 The site is public, so no tracked file under the docs pages or `README.md` holds a home path
 (`/home/<name>`, `/Users/<name>`), an email address or a private IPv4 address (`10/8`, `172.16/12`,
@@ -80,8 +83,9 @@ formats, install it once (`scripts/fetch_third_party.sh --accept-fbx-license`, t
   config's `paths.raw`.
 - There is one round-trip test per clip, so `-k Rig` or `-k Rig/action` narrows a run.
 - On any other dataset the round-trip tests need its prepared corpus and its raw vendor files,
-  which are licensed and not in git. `tests/test_verify.py` reads the Truebones and UniMate
-  corpora whatever `--dataset` says.
+  which are licensed and not in git. `tests/test_verify.py` reads `data/truebones/` and `data/unimate/`
+  whatever `--dataset` says, and its only skip is the missing SDK: with the SDK installed and those
+  corpora absent, its tests fail rather than skip.
 
 ## Guard
 
@@ -91,13 +95,16 @@ reads the pull request as data and runs none of it. The required check is its la
 
 The scan flags a pull request that, against the commit it branched from:
 
-- touches a path listed in `.github/owner-only.txt`: the goals, the agent instructions, `.github`,
-  the verifier's limits, and the files that decide what the gates run (any `conftest.py`, any
-  pytest or ruff configuration file, any `.gitignore`, the docs tools), or adds a second
-  `pyproject.toml`;
+- touches a path listed in `.github/owner-only.txt`: the goals, the agent instructions and settings
+  (`CLAUDE.md`, `AGENTS.md`, `.claude/`, and CLAUDE.local.md and .mcp.json should one be added), `.github`, the verifier's
+  limits and allowances (`configs/verify/limits.yaml`, `configs/verify/allowances.yaml`), and the
+  files that decide what the gates run (any `conftest.py`, any pytest or ruff configuration file,
+  any `.gitignore`, the docs tools, `docs/parallax/parallax.toml`, `docs/parallax/mkdocs.yml`), or
+  adds a second `pyproject.toml`;
 - changes the synthetic corpora in any way: `tests/synthetic.py`, `tests/synthetic_glb.py`,
   `tests/test_cases.py` or their two files under `configs/data`. A new variation is flagged too;
-- holds fewer `def test_` functions in the files pytest collects;
+- holds fewer `def test_` functions in the tracked files named `test_*.py` or `*_test.py`
+  anywhere in the repo (`counts` in `.github/guard.py`; pytest collects only `tests/`);
 - holds more skips or expected failures under `tests/`, more `noqa` comments, or more imports of
   pytest outside `tests/`;
 - changes ruff's settings (`pyproject.toml`) in any way but a tightening one: a rule added to

@@ -82,9 +82,13 @@ The fold also gives every skeleton the same one-joint root (the 46 Biped rigs ca
 - the locator chain above a promoted root;
 - the root's own rotation where a joint was folded into it;
 - the motion of the joints `prune_unskinned` removed above a kept joint (one with no
-  kept joint below it comes back with its recorded rotation, at its rigid offset).
+  kept joint below it comes back with its recorded rotation, at its rigid offset);
+- in the export leg, the world rotation of every joint the reduction drops (End Sites and
+  still subtrees, `drop_end_sites` and `drop_still`): the leg leaves each DROP joint out of its rotation
+  check. The reduction leg holds a still joint only to the dataset's `drop_still` degrees
+  (`0.5` in `configs/data/truebones.yaml`), not exactly.
 
-Everything else is asserted: the structure, the root trajectory, every observable world
+Everything else is asserted: the structure, the root trajectory, every other observable world
 rotation, and rigid bones.
 
 ## FBX through the Autodesk SDK, not Blender
