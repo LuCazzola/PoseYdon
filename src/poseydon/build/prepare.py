@@ -1153,7 +1153,9 @@ class RigTransform:
     facing +Z no longer knows which way it started.
 
     Stored as a flat npz with ``/``-joined keys -- ``rig/scale/factor``,
-    ``clip/walk/face_axis/rotation``, ``rest/offsets``. Most fields are plain numeric or
+    ``clip/walk/face_axis/rotation``, ``rest/offsets``. A stage whose rig-level fit is empty
+    is recorded by the bare key ``rig/<stage>``, so it loads as ``{}`` and not as a stage the chain never ran.
+    Most fields are plain numeric or
     fixed-width string arrays and read back with a bare ``np.load``, but a few
     (``enforce_rigid``'s per-joint channel tuples, which are ragged) are
     genuinely object arrays, so `load` opens the file with
@@ -1188,6 +1190,8 @@ class RigTransform:
     def save(self, path) -> None:
         arrays: dict[str, np.ndarray] = {}
         for stage, params in self.rig_params.items():
+            if not params:   # a stage that fitted nothing still ran: `load` gives it `{}`, so `restore` accepts it
+                arrays[f"rig/{stage}"] = np.zeros(0)
             for key, value in params.items():
                 if key == "source_channels":
                     arrays[f"rig/{stage}/{key}"] = np.array(json.dumps([[str(channel) for channel in channels] for channels in value]))
@@ -1227,6 +1231,9 @@ class RigTransform:
                 if head == "rest":
                     rest[parts[0]] = data[key]
                 elif head == "rig":
+                    if len(parts) == 1:   # `save`'s record of a stage that fitted nothing
+                        rig.setdefault(parts[0], {})
+                        continue
                     stage, name = parts
                     value = data[key]
                     if name == "source_channels":

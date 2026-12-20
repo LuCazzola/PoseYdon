@@ -12,6 +12,8 @@ The parameters it fitted go to `<paths.rigs>/<Rig>/preproc.npz` together with th
 so a corpus is inverted by the chain it was built with rather than by today's config.
 The module docstring gives the reason: some fits cannot be recomputed. The facing
 rotation comes from a clip's own frame 0, and once the file already faces +Z it is gone.
+A stage that fits nothing is recorded too, with no parameters, so
+`export` tells it from a stage the corpus was never prepared with.
 
 A stage that must follow another says so in `after`, and a chain in the wrong order is
 refused when it is built.

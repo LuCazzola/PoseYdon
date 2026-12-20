@@ -229,9 +229,6 @@ def note(what):
 class MineStage(PrepareStage):
     name: ClassVar[str] = "mine_stage"
 
-    def fit(self, anim, resolved):
-        return {"seen": 1.0}
-
     def apply(self, anim, params):
         note("mine_stage")
         return anim
