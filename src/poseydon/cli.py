@@ -159,7 +159,9 @@ def _retarget(args: argparse.Namespace) -> int:
 
 def _export(args: argparse.Namespace) -> int:
     from poseydon.api import export
+    from poseydon.core.registry import import_custom
 
+    import_custom(args.custom_imports)
     try:
         out = export(args.input, args.corpus, args.rig, args.out, representation=args.representation,
                      format=args.format, facing_from=args.facing_from, layout=args.layout,
@@ -216,6 +218,9 @@ def registries() -> dict:
 
 
 def _list(args: argparse.Namespace) -> int:
+    from poseydon.core.registry import import_custom
+
+    import_custom(args.custom_imports)
     kinds = registries()
     if args.kind is not None and args.kind not in kinds:
         print(f"unknown kind {args.kind!r}; known kinds: {', '.join(kinds)}", file=sys.stderr)
@@ -323,11 +328,15 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="write the input animation as a BVH skeleton, without a rig",
     )
+    export.add_argument("--custom_imports", action="append", default=None, metavar="MODULE",
+                   help="a module to import first, so the components it registers are known (repeatable)")
     export.set_defaults(func=_export)
 
     listing = sub.add_parser("list", help="show the components available by name")
     listing.add_argument("kind", nargs="?", default=None)
     listing.set_defaults(func=_list)
+    listing.add_argument("--custom_imports", action="append", default=None, metavar="MODULE",
+                   help="a module to import first, so the components it registers are known (repeatable)")
 
     args, rest = parser.parse_known_args(argv)
     if args.command in ("prepare", "train", "sample", "retarget"):
