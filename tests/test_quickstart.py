@@ -342,7 +342,7 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
     `missing` is a file a command still looks for in the working folder: an expected failure.
     `prepare` builds the synthetic corpus from its raw files alone, written there first.
     An argument holding `*` is a path globbed in that folder when its command runs; a string step is Python.
-    The built wheel must also carry the metadata a package index shows (readme, licence, project links)."""
+    The built wheel must also carry the metadata a package index shows (readme, licence, project links, absolute image URLs)."""
     python, empty = tmp_path / "venv" / "bin" / "python", tmp_path / "empty"
     empty.mkdir()
     prepares = any(isinstance(c, list) and c[:1] == ["prepare"] for c in commands) or PYTHON_QUICKSTART in commands
@@ -365,6 +365,7 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
         (any(n.endswith(".dist-info/licenses/LICENSE") for n in names), "LICENSE file"),
         ("Project-URL: Repository, https://github.com/LuCazzola/PoseYdon" in lines, "Repository link"),
         ("Project-URL: Documentation, https://lucazzola.github.io/PoseYdon/" in lines, "Documentation link"),
+        (all(src.startswith("https://") for src in re.findall(r'src="([^"]*)"', metadata)), "image src that is an absolute https:// URL"),
     ]:
         assert found, f"the wheel's METADATA has no {what}, so a package index shows none"
     if declared:

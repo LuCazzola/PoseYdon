@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/media/logo_poseydon.png" alt="PoseYdon" width="560">
+  <img src="https://raw.githubusercontent.com/LuCazzola/PoseYdon/main/assets/media/logo_poseydon.png" alt="PoseYdon" width="560">
 </p>
 
 <p align="center">
