@@ -1,7 +1,7 @@
 """Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
 under `tmp/`, so no tracked file may send a reader to one (`.skills/meridian/RULES.md`, P2); the public
 docs hold no home path, email address, private IP, internal host name or credential; the library imports none of the tooling nor
-names it, one dataset's folder or one rig, in a string, and the docs tools import only the standard library; git tracks no vendor or derived data file; every
+names it, a dataset or one rig, in a string, and the docs tools import only the standard library; git tracks no vendor or derived data file; every
 third-party module the library imports is a declared dependency of the wheel, an opt-in group's only where guarded; process, models, sampling and ops import none of
 what the Generation page says each knows nothing about; every tracked rig manifest names its joints, never indexes them; every `noqa` names its rule and its reason; no
 comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; the docs map names every
@@ -73,8 +73,8 @@ def test_imports_stay_on_their_side():
     """The library imports none of the tooling (the editable install would hide it), and the docs tools,
     run with a bare `python3`, import only the standard library and each other. Nor does a library string
     (docstrings aside) name a path under `scripts/`, `tools/` or `tests/`, or a `data/<dataset>` folder,
-    or start with a tracked rig's name: a pip install has none of them, and what one dataset or one
-    character needs lives in configs and arguments."""
+    or start with a dataset's or a tracked rig's name: a pip install has none of them, and what one
+    dataset or one character needs lives in configs and arguments."""
     files = subprocess.run(
         ["git", "ls-files", "-z", "--", "src/poseydon/*.py", "docs/parallax/tools/*.py"],
         capture_output=True, check=True, text=True,
@@ -97,7 +97,9 @@ def test_imports_stay_on_their_side():
                 elif path.parts[0] == "docs" and top not in sys.stdlib_module_names | docs_tools:
                     found.append(f"{path}:{node.lineno}: a docs tool imports `{top}`")
     assert not found, "an import crosses a side:\n" + "\n".join(found)
-    rigs = _rig_names()
+    datasets = {p.stem for p in (Path(__file__).resolve().parents[1] / "configs/data").glob("*.yaml")}
+    assert datasets, "the scan found no dataset config under configs/data"
+    rigs = _rig_names() | datasets
     rig = re.compile("(?:" + "|".join(map(re.escape, sorted(rigs, key=len, reverse=True))) + ")(?![a-z])")
     for path in (p for p in paths if p.parts[0] == "src"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -112,7 +114,7 @@ def test_imports_stay_on_their_side():
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in docstrings
             for match in [*TOOLING_PATH.finditer(node.value), *filter(None, [rig.match(node.value)])]
         ]
-    assert not found, "a library string names the tooling, one dataset's folder or one rig:\n" + "\n".join(found)
+    assert not found, "a library string names the tooling, a dataset or one rig:\n" + "\n".join(found)
 
 
 def _distribution(spec):

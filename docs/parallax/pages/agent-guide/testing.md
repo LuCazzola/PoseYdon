@@ -109,6 +109,8 @@ and configs. A rig's names are its folder under `data/<dataset>/rigs/` and the w
 joints its manifest names and no other rig's joints (`Sabrecat`, `Elk`, `NPC`). A word that many rigs share,
 such as `Bip01`, is a naming convention and names no rig. The name has to end the string or be followed by
 something other than a lowercase letter, so `Catalog` does not match the `Cat` rig.
+Nor does a library string start with a dataset's name, the stem of a `configs/data/*.yaml` file such as `truebones`:
+a corpus's name is the folder of its `paths.root`, so overriding `paths.root` renames it.
 
 Inside the library, the generation layers keep to the "Knows nothing about" column of the
 [Generation](../user-guide/generation.md) page. `LAYERS` in the test maps that column to modules a
