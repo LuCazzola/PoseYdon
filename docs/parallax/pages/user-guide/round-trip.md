@@ -183,3 +183,6 @@ On a GLB rig the same test also feeds the verifier's loss laws, in their local-s
 including where an unevenly scaled node shears the rest frames below it (`synthetic_glb`'s Mirror).
 It then feeds them the moving source clip, and every joint of the written file, removed ones
 included, must sit where the laws put it, position and frame within `FBX_TOL`.
+The laws read the rig's rest pose: its rest clip's bind, as the source does (on Objaverse
+another clip's bind can differ). Nodes outside the skeleton are held at the asset, as the
+writer holds them.

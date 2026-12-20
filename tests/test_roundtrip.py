@@ -691,15 +691,24 @@ def test_round_trip_mesh(clip: Path, tmp_path, request):
     if kind == ".glb":   # the verifier's loss laws (`local_scale`, a GLB's) keep a clip held at rest where it is
         loss = loss_record(SimpleNamespace(data_name=dataset, rig=rig, action=action, skin_fbx=None))
         order = sorted(range(len(back.names)), key=lambda j: len(_chain(back.parents, j)))   # parents first
-        with np.load(Path(data.source.cache) / rig / f"{action}.npz") as cached:
+        with np.load(Path(data.source.cache) / rig / f"{action}.npz") as cached:   # the scale the checks divide by
+            own = np.where(np.isnan(cached["bind"]), cached["world"][0], cached["bind"])
+        frame_norm = np.abs(own[[source_names.index(back.names[j]) for j in order], :3, :3]).max()
+        if dataset not in _sources:
+            _sources[dataset] = SOURCES.build(data.source)
+        # the rig's rest pose: its rest clip's bind (`FbxCache.rest`), which another clip's need not equal
+        with np.load(Path(data.source.cache) / rig / f"{_sources[dataset].rest_clip(rig)}.npz") as cached:
+            rest_names = [str(n) for n in cached["names"]]
             bind = np.where(np.isnan(cached["bind"]), cached["world"][0], cached["bind"])
-        bind = bind[[source_names.index(back.names[j]) for j in order]]
+        bind = bind[[rest_names.index(back.names[j]) for j in order]]
         parents = np.array([order.index(p) if p >= 0 else -1 for p in back.parents[order]])
-        still = laws.SourcePose(tuple(back.names[j] for j in order), parents, bind[None], bind, local_scale=True)
+        outside = tuple(back.names[j] for j in order if back.names[j] not in restored.names)   # the writer holds them
+        still = laws.SourcePose(tuple(back.names[j] for j in order), parents, bind[None], bind, local_scale=True,
+                                held=outside)
         stages = [s for s in loss.stages if s not in loss.reduction]   # a reduction rule's recorded turn is no rest
         held = laws.expected_pose(still, stages, loss.params | {"enforce_rigid": {}}).world[0]
         moved = np.linalg.norm(held[:, :3, 3] - bind[:, :3, 3], axis=-1).max() / extent
-        turned = np.abs(held[:, :3, :3] - bind[:, :3, :3]).max() / np.abs(bind[:, :3, :3]).max()
+        turned = np.abs(held[:, :3, :3] - bind[:, :3, :3]).max() / frame_norm
         assert max(moved, turned) <= EXACT_TOL, f"loss laws {stages}: a clip at rest moves {moved:.2e} of extent, turns {turned:.2e}"
         # ...and put the moving clip where the file has it, removed joints and node scale included
         clip_pose = replace(still, world=source_world[:, [source_names.index(n) for n in still.names]],
@@ -707,7 +716,7 @@ def test_round_trip_mesh(clip: Path, tmp_path, request):
         want = laws.expected_pose(clip_pose, loss.stages, loss.params).world
         got = back.world()[:, order]
         moved = np.linalg.norm(got[..., :3, 3] - want[..., :3, 3], axis=-1).max(axis=0) / extent
-        turned = np.abs(got[..., :3, :3] - want[..., :3, :3]).max(axis=(0, 2, 3)) / np.abs(bind[:, :3, :3]).max()
+        turned = np.abs(got[..., :3, :3] - want[..., :3, :3]).max(axis=(0, 2, 3)) / frame_norm
         worst = int(np.maximum(moved, turned).argmax())
         assert max(moved[worst], turned[worst]) <= FBX_TOL, \
             f"loss laws: `{still.names[worst]}` off the file by {moved[worst]:.2e} of extent, its frame by {turned[worst]:.2e}"

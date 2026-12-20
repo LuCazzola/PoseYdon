@@ -380,6 +380,11 @@ class FbxCache(Source):
         local = _local(pose, armature.parents)[None]
         return _animation(local, None, armature.parents, armature.names, self.fps or float(d["fps"]))
 
+    def rest_clip(self, species: str) -> str:
+        """The action whose cached bind pose is ``species``' rest pose when ``rest_asset`` is off
+        (`rest`): the first clip of the rig's main group."""
+        return self._rig(species)[1]
+
     def clip(self, data, manifest, action) -> SourceClip:
         armature, _ = self._rig(manifest.name)
         d = self._load(manifest.name, action)
