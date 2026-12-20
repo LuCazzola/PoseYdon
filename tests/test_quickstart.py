@@ -69,6 +69,24 @@ def _export(anim_file: Path, rig: str, out: Path) -> BVH:
     return BVH.read(out)
 
 
+def _exported(model: str, operation: str, anim_file: Path, rig: str, frames: int, out: Path, capsys) -> None:
+    """``anim_file``, an operation's output, through `poseydon export` onto ``rig``: the source rig's structure,
+    ``frames`` finite frames, and no translation on a joint other than the root."""
+    back = _export(anim_file, rig, out)
+    source = BVH.read(synthetic.RAW / "source" / rig / "rest.bvh")
+    what = f"{model} on {rig}, {operation}"
+    assert back.names == source.names, f"{what}: joint names differ from the source rig"
+    np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
+    assert back.channels == source.channels, f"{what}: CHANNELS layout differs"
+    extent = np.ptp(source.to_animation().global_positions()[0], axis=0).max()
+    np.testing.assert_allclose(back.offsets, source.offsets, rtol=0, atol=TOL * extent, err_msg=f"{what}: OFFSET block")
+    assert back.rotations.shape[0] == frames, f"{what}: {back.rotations.shape[0]} frames, asked for {frames}"
+    assert np.isfinite(back.rotations).all() and np.isfinite(back.translations).all(), f"{what}: not finite"
+    assert np.ptp(back.translations[:, 1:], axis=0).max() <= TOL * extent, f"{what}: a non-root joint translates"
+    with capsys.disabled():
+        print(f"\n{what}: exported, {frames} frames")
+
+
 def _blend(model: str, checkpoint: Path) -> None:
     """Two clips of each rig cross-faded through the trained model's semantic latent, as `Blend` takes them.
     A model with no `encode` has no such latent, and `Blend` must refuse it rather than sample unblended motion."""
@@ -191,6 +209,10 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
                          "--content", f"{giver}/{action}", "--target", target, "--out", str(out), *chosen]) == 0
             used = str(np.load(out / written)["reconstruct"])
             assert used == (chosen[-1] if chosen else recorded), f"{model}: retarget {chosen} reconstructed with {used}"
+        # The default run's clip, on the target rig, as long as the content clip: the raw clip less the frame a velocity costs.
+        default = tmp_path / "retarget" / "-".join([])
+        _exported(model, "retarget", default / written.replace(".npz", ".anim.npz"), target, synthetic.CLIPS[1].frames - 1,
+                  tmp_path / "retargeted.bvh", capsys)
         # Blend named in the config: a clip of each rig cross-faded, sampled on the last rig.
         mix = f"{{type: blend, reference: {giver}/{action}, target: {target}/{synthetic.CLIPS[3].action}, schedule: linear}}"
         blended = tmp_path / "blend"
@@ -200,6 +222,30 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
         for i in range(2):
             got = np.load(blended / f"{synthetic.RIGS[-1].name}__sample_{i:03d}.positions.npy")
             assert got.shape[0] == FRAMES and np.isfinite(got).all(), f"{model}: blend sample {i} is {got.shape}"
+        _exported(model, "blend", blended / f"{synthetic.RIGS[-1].name}__sample_000.anim.npz", synthetic.RIGS[-1].name,
+                  FRAMES, tmp_path / "blended.bvh", capsys)
+    # In-betweening named in the config: the clip's first and last KEEP frames held, the rest generated, on a
+    # strided ladder whose last step is not t=0. Root-relative, since the root path runs through the generated
+    # middle; holding nothing measures 0.19 here.
+    rig, clip, held = synthetic.RIGS[0].name, synthetic.CLIPS[1].action, tmp_path / "inbetween"
+    inbetween = ["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--operation",
+                 f"{{type: inbetween, clip: {rig}/{clip}, head: {KEEP}, tail: {KEEP}}}", "--sampler.steps", "4",
+                 "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(held)]
+    if model in CANNOT_GENERATE:   # in-betweening, like generation, supplies no clip latent
+        with pytest.raises(KeyError, match=CANNOT_GENERATE[model][0]):
+            main(inbetween)
+        with capsys.disabled():
+            print(f"\n{model} on {rig}, inbetween: refused, as it has no clip latent to denoise around")
+    else:
+        assert main(inbetween) == 0
+        item = _whole_clip(dataset, find_clip(dataset, rig, clip))
+        features = dataset._normalizer(rig, item.spec).denormalize(item.features[:FRAMES].astype("float64"))
+        want, _ = reconstruct(recorded, features, item.spec, dataset._anim(find_clip_of_rig(dataset, rig)))
+        got = np.load(held / f"{rig}__sample_000.positions.npy")
+        pose = [*range(KEEP), *range(FRAMES - KEEP, FRAMES)]
+        off = np.abs((got - got[:, :1]) - (want - want[:, :1]))[pose].max() / np.ptp(want[0], axis=0).max()
+        assert off <= HELD, f"{model} on {rig}, in-betweened: its held frames are {off:.2e} of extent off {rig}/{clip}"
+        _exported(model, "inbetween", held / f"{rig}__sample_000.anim.npz", rig, FRAMES, tmp_path / "inbetweened.bvh", capsys)
     for rig in synthetic.RIGS:
         sample = ["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--skeleton", rig.name,
                   "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(tmp_path / "samples")]
@@ -211,31 +257,8 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
         capsys.readouterr()
         assert main(sample) == 0
         assert f"reconstruct={recorded}" in capsys.readouterr().out, f"{model}: sample reconstructs differently from its recipe"
-        back = _export(tmp_path / "samples" / f"{rig.name}__sample_000.anim.npz", rig.name, tmp_path / "generated.bvh")
-        source = BVH.read(synthetic.RAW / "source" / rig.name / "rest.bvh")
-        what = f"{model} on {rig.name}, generated"
-        assert back.names == source.names, f"{what}: joint names differ from the source rig"
-        np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
-        assert back.channels == source.channels, f"{what}: CHANNELS layout differs"
-        extent = np.ptp(source.to_animation().global_positions()[0], axis=0).max()
-        np.testing.assert_allclose(back.offsets, source.offsets, rtol=0, atol=TOL * extent, err_msg=f"{what}: OFFSET block")
-        assert back.rotations.shape[0] == FRAMES, f"{what}: {back.rotations.shape[0]} frames, asked for {FRAMES}"
-        assert np.isfinite(back.rotations).all() and np.isfinite(back.translations).all(), f"{what}: not finite"
-        assert np.ptp(back.translations[:, 1:], axis=0).max() <= TOL * extent, f"{what}: a non-root joint translates"
-    # In-betweening named in the config: the clip's first and last KEEP frames held, the rest generated, on a
-    # strided ladder whose last step is not t=0. Root-relative, since the root path runs through the generated
-    # middle; holding nothing measures 0.19 here.
-    rig, clip, held = synthetic.RIGS[0].name, synthetic.CLIPS[1].action, tmp_path / "inbetween"
-    assert main(["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--operation",
-                 f"{{type: inbetween, clip: {rig}/{clip}, head: {KEEP}, tail: {KEEP}}}", "--sampler.steps", "4",
-                 "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(held)]) == 0
-    item = _whole_clip(dataset, find_clip(dataset, rig, clip))
-    features = dataset._normalizer(rig, item.spec).denormalize(item.features[:FRAMES].astype("float64"))
-    want, _ = reconstruct(recorded, features, item.spec, dataset._anim(find_clip_of_rig(dataset, rig)))
-    got = np.load(held / f"{rig}__sample_000.positions.npy")
-    pose = [*range(KEEP), *range(FRAMES - KEEP, FRAMES)]
-    off = np.abs((got - got[:, :1]) - (want - want[:, :1]))[pose].max() / np.ptp(want[0], axis=0).max()
-    assert off <= HELD, f"{model} on {rig}, in-betweened: its held frames are {off:.2e} of extent off {rig}/{clip}"
+        _exported(model, "generate", tmp_path / "samples" / f"{rig.name}__sample_000.anim.npz", rig.name, FRAMES,
+                  tmp_path / "generated.bvh", capsys)
 
 
 WHEEL_RIG = synthetic.RIGS[0].name

@@ -61,12 +61,13 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   joints held at their offset (a generated clip has no record of a clip's own joint translation), after one
   rigid fit about the up axis. Without the FBX SDK, an FBX export must exit 2 with one line naming both install routes. Then the model trains a few steps. A model with an `encode` blends
   two clips of each rig with `Blend`, and the output must have the clip's shape and be finite; on a
-  model with none, `Blend` must raise. The same model then blends through `poseydon sample`, with
+  model with none, `Blend` must raise. A model with an `encode` also retargets with `poseydon retarget`, and the
+  default run's clip is exported and checked. The same model then blends through `poseydon sample`, with
   `operation: {type: blend, ...}` naming a clip of each rig and sampling on the second, and both samples
-  must be finite and as long as asked. Then the model generates on each rig, and the exported file
-  must have the source rig's structure. Last, `poseydon sample` in-betweens a clip named in
+  must be finite and as long as asked, and the first is exported and checked. Then `poseydon sample` in-betweens a clip named in
   `operation: {type: inbetween, ...}` in 4 strided steps, whose last is not step 0, and the held frames must be within
-  `HELD` of the clip's frames, root-relative, as a fraction of its extent.
+  `HELD` of the clip's frames, root-relative, as a fraction of its extent. Last the model generates on each rig. Every
+  exported file must have the source rig's structure and the frame count asked.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
   once per command and through the whole quickstart (prepare, train, sample, export), once as
   commands, once as Python through `poseydon.api`, and once as commands on a model, a prepare stage and a clip op the user
@@ -80,7 +81,7 @@ sampler step shows up without training a model.
 
 A known gap is reported as an expected failure, and the test requires the gap's own error first, so
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
-`generate` (`CANNOT_GENERATE`).
+`generate` or in-between (`CANNOT_GENERATE`).
 
 `tests/test_rules.py` holds the written repo rules a scan can check (`.skills/meridian/RULES.md` names each one's test). Today it holds fifteen:
 no tracked file under `src`, `configs`, `scripts`, `tools`, the docs pages or `README.md` sends the reader to a

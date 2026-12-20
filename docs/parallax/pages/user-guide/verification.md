@@ -60,7 +60,7 @@ those paths are judged only where the real corpora are.
 other `--dataset`. `tests/synthetic.py` writes that corpus's raw BVH files as text, without `poseydon.io`, so the
 reference is again a file the library did not produce.
 
-`test_quickstart` runs once per registered model (`MODELS.names()`) and has three parts:
+`test_quickstart` runs once per registered model (`MODELS.names()`) and has four parts:
 
 - **Real clips, sent back as if generated.** Each indexed clip of each rig is normalized,
   denormalized, rebuilt by forward kinematics on the rig's reference clip, saved, and exported with
@@ -77,26 +77,32 @@ reference is again a file the library did not produce.
   the test also exports a clip as FBX onto a copy of the corpus whose rig has a `rest.fbx` rest asset,
   and requires exit code 2 and one line naming the Autodesk FBX SDK, `pip install` and
   `uv sync --group fbx`.
+- **A retarget.** A model with an `encode` retargets Biped's `walk` onto Quad with `poseydon retarget`, once
+  with the recipe's reconstruction and once with `--reconstruct.type fk`, and the file records which. The
+  default run's clip is exported with `poseydon export` and checked like the generated sample below, at one
+  frame fewer than the raw clip (a velocity costs one).
 - **A blend.** After training, two clips of each rig (`walk` and
   `turn`) are cut to a common length and encoded with the trained checkpoint. `Blend` with a
   `linear` schedule then cross-fades them through the sampler, in 4 steps. The output must have the
-  clip's shape and be finite. Nothing is exported, and nothing judges the blend. A model with no
+  clip's shape and be finite. The `Blend` call's output is not exported, and nothing judges it. A model with no
   `encode` (AnyTop) has no semantic latent to blend, and `Blend.run` must raise a `TypeError` on it.
   A model with an `encode` then blends through `poseydon sample` with the operation in the config,
-  Biped's `walk` into Quad's `hop` sampled on Quad, and both samples must have 16 finite frames.
-- **The model's own output.** The model trains for the 5 steps of `configs/trainer/debug.yaml`,
-  samples 16 frames in 4 sampler steps on each rig, and the sample is exported the same way. The
-  file must have the source rig's names, hierarchy, channels and offsets, 16 finite frames, and no
-  translation on a joint other than the root. Then `poseydon sample` in-betweens Biped's `walk`,
+  Biped's `walk` into Quad's `hop` sampled on Quad, and both samples must have 16 finite frames. The first sample is exported with `poseydon export` and checked like the generated sample.
+- **The model's own output.** The model trains for the 5 steps of `configs/trainer/debug.yaml`. First
+  `poseydon sample` in-betweens Biped's `walk`,
   holding its first and last 4 of 16 frames, in 4 sampler steps. The held frames' joint
   positions, each taken relative to the root, must lie within `HELD` (4e-2) of the clip's extent
   from the clip's own, rebuilt the same way. They measure 9.9e-3 (`anytop`); held frames left noised to the
   last step's level measured 9.5e-2, and holding no frame measures 0.19. Nothing here judges
-  whether the motion is good.
+  whether the motion is good. The in-betweened file is exported with `poseydon export` and must have the source
+  rig's names, hierarchy, channels and offsets, 16 finite frames, and no translation on a joint other than the
+  root. A model in `CANNOT_GENERATE` must refuse the in-betweening with the generation's `KeyError`. Last the
+  model samples 16 frames in 4 sampler steps on each rig, and each sample is exported and checked the same way.
 
 `modiffae` is listed in `CANNOT_GENERATE`: the test requires `poseydon sample` to raise a
-`KeyError` naming the `clean_motion` conditioner, then reports an expected failure. It fails once
-`modiffae` generates, and on any error before that call.
+`KeyError` naming the `clean_motion` conditioner, for the in-betweening and for the generation, then reports
+an expected failure after the generation's. It fails once `modiffae` in-betweens or generates, and on any error
+before that call.
 
 Training runs with `WANDB_MODE=disabled`, so a machine with a wandb key logs no run.
 The test's `train` call runs with a wandb key set and `wandb` hidden from import, and must finish and
