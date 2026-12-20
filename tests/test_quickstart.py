@@ -430,3 +430,51 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
         want = {(rig.name, clip.action) for rig in synthetic.RIGS for clip in synthetic.CLIPS[1:]}
         assert {(r.skeleton, r.action) for r in index.records} == want, f"{what}: the index holds other clips"
         assert all((empty / synthetic.ROOT / r.path).is_file() for r in index.records), f"{what}: an indexed clip has no file"
+
+
+_GLB_BUILT: dict = {}
+RUN_GLB = ["--data", "synthetic_glb", "--conditioners", "[{type: topology, max_path: 3}, tpose, norm_stats]"]
+
+
+@pytest.mark.parametrize("model", sorted(MODELS.names()))
+def test_generated_glb(model: str, tmp_path, request, monkeypatch):
+    """A clip of the model's own, on a GLB rig of `synthetic_glb`, written by `poseydon export --format glb` onto the
+    rig's rest asset: read back, it has the source GLB's node names and parents and the frames asked. A model that
+    cannot generate (`CANNOT_GENERATE`) retargets a clip onto the rig instead, as long as its content clip."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the generated GLB runs on the synthetic corpus")
+    monkeypatch.setenv("WANDB_MODE", "disabled")
+    import synthetic_glb  # noqa: PLC0415 - the GLB corpus is built by this test, so it is imported where it is used
+    from poseydon.core.animation import Animation  # noqa: PLC0415 - only this test reads a clip's frame rate
+    from poseydon.io.gltf import GLB  # noqa: PLC0415 - only this test reads a GLB back
+
+    if not _GLB_BUILT:
+        synthetic_glb.build()
+        _GLB_BUILT["done"] = True
+    glb = RUN_GLB
+    assert main(["train", *glb, "--model", model, *MAX_PATH, "--trainer", "debug", "--validation", "null",
+                 "--out", str(tmp_path / "runs"), "--quiet"]) == 0
+    ckpt = next((tmp_path / "runs").glob("*/checkpoints/last.ckpt"))
+    if model not in CANNOT_GENERATE:
+        rig, frames = "Critter", FRAMES
+        assert main(["sample", *glb, "--model", model, *MAX_PATH, "--checkpoint", str(ckpt), "--skeleton", rig,
+                     "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1",
+                     "--out", str(tmp_path / "samples")]) == 0
+        file = tmp_path / "samples" / "Critter__sample_000.anim.npz"
+    else:
+        rig = "Mite"
+        assert main(["retarget", *glb, "--model", model, *MAX_PATH, "--checkpoint", str(ckpt),
+                     "--content", "Critter/Carried", "--target", rig, "--out", str(tmp_path / "retarget")]) == 0
+        file = tmp_path / "retarget" / "Critter_Carried__to__Mite.anim.npz"
+        content = next(r for r in CorpusIndex.load(synthetic_glb.ROOT / "index.jsonl").records
+                       if (r.skeleton, r.action) == ("Critter", "Carried"))
+        frames = content.n_frames - 1  # a retarget is one frame shorter than its content clip, as in the BVH one
+    out = tmp_path / "out.glb"
+    assert main(["export", str(file), "--corpus", str(synthetic_glb.ROOT), "--rig", rig, "--out", str(out),
+                 "--format", "glb", "--representation", "source"]) == 0
+    back = GLB.read(out, animation=(0,), fps=Animation.load(file).fps)
+    source = GLB.read(synthetic_glb.RAW / "source" / "glb" / f"{rig}.glb", None)
+    what = f"{model} on {rig}"
+    assert back.names == source.names, f"{what}: node names differ from the source GLB"
+    np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
+    assert len(back.frames()) == frames, f"{what}: {len(back.frames())} frames, asked for {frames}"
