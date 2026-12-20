@@ -71,6 +71,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   once per command and through the whole quickstart (prepare, train, sample, export), once as
   commands, once as Python through `poseydon.api`, and once as commands on a model, a prepare stage and a clip op the user
   registers from a module in that folder (`--custom_imports`), with `poseydon list` printing them beside the library's names.
+  With `POSEYDON_WHEEL_DECLARED_DEPS=1` it also runs the quickstart with the wheel's declared
+  dependencies installed alone (off in `gate`; meant for the nightly run).
 
 `tests/test_sampling.py` needs no corpus: every registered process and sampler runs against the exact
 denoiser of Gaussian data ([Generation](../user-guide/generation.md)), so a broken schedule, `to_z0` or
@@ -94,11 +96,12 @@ would otherwise pass. A file under `docs/parallax/tools/` imports only the stand
 sibling modules, because those tools run with a bare `python3`. The scan reads every `import`
 statement with `ast`, including ones inside a function.
 `pip install poseydon` brings only `[project] dependencies` (`pyproject.toml`), while `uv sync` adds the
-`dev` and `train` groups and `test_wheel_outside_the_checkout` borrows that environment, so a second scan
-checks the library's third-party imports: each module's distribution (found through `importlib.metadata`,
-or the module's own name when nothing installed provides it) is a `[project]` dependency. A package only a
-dependency group provides (`wandb`, `transformers`, `fbx`) is imported inside a function, or inside a `try`
-whose handler catches `ImportError`, never bare at module level; any other package fails.
+`dev` and `train` groups and `test_wheel_outside_the_checkout` borrows that environment outside its
+`quickstart-declared-deps` case, so a second scan checks the library's third-party imports: each module's
+distribution (found through `importlib.metadata`, or the module's own name when nothing installed
+provides it) is a `[project]` dependency. A package only a dependency group provides (`wandb`,
+`transformers`, `fbx`) is imported inside a function, or inside a `try` whose handler catches
+`ImportError`, never bare at module level; any other package fails.
 No string in the library names a path under `scripts/`, `tools/` or `tests/`, or a `data/<dataset>` folder,
 because a pip install has none of them and a dataset's paths belong in its config. The same test reads every
 string constant with `ast`, including the pieces of an f-string or of implicitly joined literals. It skips

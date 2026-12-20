@@ -99,7 +99,11 @@ Training runs with `WANDB_MODE=disabled`, so a machine with a wandb key logs no 
 `test_wheel_outside_the_checkout` needs no corpus and runs under any `--dataset`. It builds the
 wheel, installs it without its dependencies into a fresh environment and runs it from an empty
 folder; the dependencies are the test environment's own (`PYTHONPATH`), so the ones the wheel
-declares are not checked. `poseydon list models` and `poseydon train --print-config` must exit 0:
+declares are not checked. With `POSEYDON_WHEEL_DECLARED_DEPS=1`, one more case,
+`quickstart-declared-deps`, installs the wheel with its declared dependencies alone, at the versions
+of `uv.lock`, and runs the whole quickstart with no `PYTHONPATH` and no wandb key. It downloads torch
+and the CUDA wheels, so `gate` leaves it out; it is meant for the nightly run on the owner's machine.
+`poseydon list models` and `poseydon train --print-config` must exit 0:
 the empty folder has no `configs/`, so the second reads the copy the wheel carries. So must
 `poseydon prepare --data synthetic`, on the synthetic corpus's raw files and manifests written into
 that folder: its index must hold exactly the corpus's moving clips (`CLIPS[1:]` on each rig), each

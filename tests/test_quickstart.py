@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -282,17 +283,22 @@ export(clip, corpus={str(synthetic.ROOT)!r}, rig={WHEEL_RIG!r}, out="generated.b
 """
 
 
-@pytest.mark.parametrize(("commands", "missing"), [
-    pytest.param([["list", "models"]], None, id="list"),
-    pytest.param([["train", "--print-config"]], None, id="train"),
-    pytest.param([PREPARE], None, id="prepare"),
-    pytest.param(QUICKSTART, None, id="quickstart"),
-    pytest.param([PYTHON_QUICKSTART], None, id="quickstart-python"),
-    pytest.param(USER_QUICKSTART, None, id="quickstart-user-model"),
+# Off in `gate`: it installs torch and the CUDA wheels. Meant for the nightly run (milestone 2).
+DECLARED_DEPS = os.environ.get("POSEYDON_WHEEL_DECLARED_DEPS") == "1"
+@pytest.mark.parametrize(("commands", "missing", "declared"), [
+    pytest.param([["list", "models"]], None, False, id="list"),
+    pytest.param([["train", "--print-config"]], None, False, id="train"),
+    pytest.param([PREPARE], None, False, id="prepare"),
+    pytest.param(QUICKSTART, None, False, id="quickstart"),
+    pytest.param([PYTHON_QUICKSTART], None, False, id="quickstart-python"),
+    pytest.param(USER_QUICKSTART, None, False, id="quickstart-user-model"),
+    *([pytest.param(QUICKSTART, None, True, id="quickstart-declared-deps")] if DECLARED_DEPS else []),
 ])
-def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: str | None, tmp_path, monkeypatch):
+def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: str | None, declared: bool,
+                                    tmp_path, monkeypatch):
     """The wheel's own files, run from an empty folder with the checkout out of reach.
-    Its dependencies are this environment's, so the wheel's declared ones are not checked.
+    Its dependencies are this environment's (`PYTHONPATH`), so the wheel's declared ones are not checked,
+    unless `declared`: then it installs them alone, at the versions of `uv.lock`.
     The user case registers a model, a prepare stage and a clip op of the user's own, and `poseydon list` names them.
     `missing` is a file a command still looks for in the working folder: an expected failure.
     `prepare` builds the synthetic corpus from its raw files alone, written there first.
@@ -308,8 +314,26 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
                  ["uv", "venv", str(tmp_path / "venv"), "--python", sys.executable]):
         subprocess.run(step, check=True, capture_output=True)
     wheel = next((tmp_path / "dist").glob("*.whl"))
-    subprocess.run(["uv", "pip", "install", "--python", str(python), "--no-deps", str(wheel)], check=True, capture_output=True)
-    env = {**os.environ, "PYTHONPATH": str(Path(np.__file__).parents[1]), "WANDB_MODE": "disabled"}
+    if declared:
+        uv = tomllib.loads(Path("pyproject.toml").read_text())["tool"]["uv"]
+        torch_index = next(i["url"] for i in uv["index"] if i["name"] == uv["sources"]["torch"]["index"])
+        locked = tmp_path / "locked.txt"
+        # PyPI ranks first, so only the lock's `+cu130` torch comes from the torch index: that index
+        # sends `cuda-toolkit` to a host outside the network's reach.
+        for step in (["uv", "export", "--frozen", "--no-dev", "--no-default-groups", "--no-hashes",
+                      "--no-emit-project", "-o", str(locked)],
+                     ["uv", "pip", "install", "--python", str(python), str(wheel), "-c", str(locked),
+                      "--default-index", torch_index, "--index", "https://pypi.org/simple",
+                      "--index-strategy", "unsafe-best-match"]):
+            done = subprocess.run(step, capture_output=True, text=True, check=False)
+            assert done.returncode == 0, f"`{' '.join(step[:3])}` for the wheel's declared dependencies: {done.stderr[-500:]}"
+        # No wandb key reaches the run (`HOME` hides `~/.netrc`): `wandb` is not a declared dependency.
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "WANDB_API_KEY")}
+        env |= {"WANDB_MODE": "disabled", "HOME": str(tmp_path)}
+    else:
+        subprocess.run(["uv", "pip", "install", "--python", str(python), "--no-deps", str(wheel)], check=True,
+                       capture_output=True)
+        env = {**os.environ, "PYTHONPATH": str(Path(np.__file__).parents[1]), "WANDB_MODE": "disabled"}
     where = subprocess.run([python, "-c", "import poseydon; print(poseydon.__file__)"], cwd=empty, env=env,
                            capture_output=True, text=True, check=True).stdout
     assert str(tmp_path) in where, f"poseydon was imported from {where.strip()}, not from the wheel"
