@@ -11,6 +11,7 @@ This section is operative: it holds what the code cannot tell you quickly.
 | [Map](map.md) | find where each piece of code lives. |
 | [Recipes](recipes.md) | add something, one recipe per kind of thing. |
 | [Testing](testing.md) | run the checks. |
+| [Writing the User Guide](user-guide-style.md) | write or redraw a User Guide page. |
 | [Glossary](glossary.md) | look up a term or convention. |
 
 ## Keeping the docs true

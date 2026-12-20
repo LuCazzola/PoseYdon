@@ -85,6 +85,7 @@ nav:
       - Map: agent-guide/map.md
       - Recipes: agent-guide/recipes.md
       - Testing: agent-guide/testing.md
+      - Writing the User Guide: agent-guide/user-guide-style.md
       - Glossary: agent-guide/glossary.md
   - Tickets:
       - tickets/index.md
