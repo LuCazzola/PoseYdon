@@ -175,12 +175,27 @@ def main():
     root = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
     can = os.environ.get("PULSAR_CAN", "")
     tool_input = event.get("tool_input") or {}
-    if event.get("tool_name") == "Bash":
+    tool = event.get("tool_name") or ""
+    if tool.startswith("mcp__"):
+        # A connector (GitHub, Gmail, Drive...) acts outside every rule above, and issue text on
+        # a public repository can be written by anyone: an agent session uses none.
+        if can:
+            block(f"agent sessions use no connector ({tool}); work through git and gh.")
+        return
+    if tool == "Bash":
         command = tool_input.get("command", "")
         check_push(root, command, can)
         check_github(command, can)
+        check_raw_api(command, can)
     else:
         check_edit(root, tool_input)
+
+
+def check_raw_api(command, can):
+    """The rules above read `gh` and `git` commands. An agent reaching GitHub's API another way
+    (curl, wget, a script) would pass them, so an agent session reaches it only through `gh`."""
+    if can and re.search(r"api\.github\.com|GH_TOKEN|GITHUB_TOKEN", command):
+        block("agent sessions reach GitHub only through gh and git, never with the token directly.")
 
 
 if __name__ == "__main__":
