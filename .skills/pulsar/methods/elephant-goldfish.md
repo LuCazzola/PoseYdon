@@ -20,7 +20,7 @@ A goldfish that leaves a gap gets the next model up in the next round, never the
 
 ## 1. Write the brief
 
-Read the issue and the code it touches. Write `brief-<issue>.md` in the working copy (leave it uncommitted):
+Read the issue and the code it touches. Write `tmp/brief-<issue>.md` in the working copy (`tmp/` is gitignored, so it stays uncommitted and no hook takes it for a change):
 
 - **Goal**: one sentence, and the acceptance checks copied from the issue.
 - **Changes**: each file, and what changes in it: the function, its signature, the data it takes and returns.
@@ -32,13 +32,13 @@ Done when the brief leaves no design choice to the implementer. "Update the pars
 
 ## 2. Readiness goldfish (read-only)
 
-Start one goldfish. Its whole task: "Read `brief-<issue>.md` and the code it names. Change nothing. You are the engineer who must write this code now. List each place where you would have to decide something the brief does not say, or where the brief contradicts the code. Mark each: blocker, major or nit."
+Start one goldfish. Its whole task: "Read `tmp/brief-<issue>.md` and the code it names. Change nothing. You are the engineer who must write this code now. List each place where you would have to decide something the brief does not say, or where the brief contradicts the code. Mark each: blocker, major or nit."
 
 Fix every blocker and major in the brief. A changed brief gets a new readiness goldfish, not the same one: it now remembers the old brief. Two rounds at most; what is still open after that is a question for "Stuck".
 
 ## 3. Builder goldfish
 
-Start one goldfish. Its whole task: "Implement `brief-<issue>.md` exactly. Write each test first and watch it fail. Follow `.skills/pulsar/RULES.md` and `.skills/meridian/RULES.md` when it exists. Run the checks. Commit nothing. Report what you changed, each command you ran and its result, and anything in the brief you could not do as written."
+Start one goldfish. Its whole task: "Implement `tmp/brief-<issue>.md` exactly. Write each test first and watch it fail. Follow `.skills/pulsar/RULES.md` and `.skills/meridian/RULES.md` when it exists. Run the checks. Commit nothing. Report what you changed, each command you ran and its result, and anything in the brief you could not do as written."
 
 A brief with parts that touch different files may go to several goldfish, one part each, one after another.
 
