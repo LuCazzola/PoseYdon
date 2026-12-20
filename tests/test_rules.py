@@ -1,7 +1,7 @@
 """Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
 under `tmp/`, so no tracked file may send a reader to one (`.skills/meridian/RULES.md`, P2); the public
 docs hold no home path, email address, private IP, internal host name or credential; the library imports none of the tooling nor
-names it, one dataset's folder or one rig, in a string, and the docs tools import only the standard library; every
+names it, one dataset's folder or one rig, in a string, and the docs tools import only the standard library; git tracks no vendor or derived data file; every
 third-party module the library imports is a declared dependency of the wheel, an opt-in group's only where guarded; process, models, sampling and ops import none of
 what the Generation page says each knows nothing about; every tracked rig manifest names its joints, never indexes them; no
 comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; the docs map names every
@@ -247,6 +247,29 @@ def test_tracked_manifests_name_their_joints():
         except ManifestError as error:
             found.append(f"{path}: {error}")
     assert not found, "a tracked manifest does not load:\n" + "\n".join(found)
+
+
+HEAVY = re.compile(
+    r"\.(?:fbx|bvh|glb|gltf|obj|usdz?|blend|npz|npy|pkl|pt|pth|ckpt|safetensors|onnx|h5)$", re.IGNORECASE
+)
+UNTRACKED = ("tmp/", "third_party/", "runs/", "out/", "artifacts/")
+DATA_TRACKED = re.compile(
+    r"data/(?:_raw/README\.md|truebones/(?:fbx_clips\.csv|rigs/[^/]+/manifest\.yaml|clips/[^/]+/[^/]+\.yaml))"
+)
+
+
+def test_no_vendor_or_derived_file_is_tracked():
+    """Vendor files are licensed and never committed, and prepared clips, caches and weights are derived:
+    git tracks no motion, mesh, array or weights file anywhere, nothing under the scratch and output
+    folders, and under `data/` only the Truebones manifests, clip labels and clip index."""
+    files = subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True, text=True)
+    paths = list(filter(None, files.stdout.split("\0")))
+    assert any(DATA_TRACKED.fullmatch(p) for p in paths), "the scan found no tracked Truebones label"
+    found = [
+        p for p in paths
+        if HEAVY.search(p) or p.startswith(UNTRACKED) or (p.startswith("data/") and not DATA_TRACKED.fullmatch(p))
+    ]
+    assert not found, "tracked, but vendor-licensed or derived; `git rm --cached` it:\n" + "\n".join(found)
 
 
 NOT_CODE = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING,
