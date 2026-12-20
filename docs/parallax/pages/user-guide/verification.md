@@ -113,6 +113,7 @@ with a model of the user's own: a module `mine` written into the empty folder re
 (an `AnyTop` subclass) in `MODELS`, and `train` and `sample` name it only through
 `--custom_imports mine --model.type mine`. Its `forward` notes the command it runs under, and
 both `train` and `sample` must be noted, so a run that built a library model in its place fails;
+the same module registers a prepare stage `mine_stage` and a clip op `mine_filter`, which `prepare` names through `--data.prepare` and `--data.clips` and which must note `prepare`; `export` and `poseydon list` get `--custom_imports mine` too, and the list must print `mine`, `mine_stage` and `mine_filter` under their kinds beside the library's names;
 the BVH passes the same checks. A command that still reads a file from the checkout fails here.
 
 Real clips stand in for generated ones in the first half because a model's own output has

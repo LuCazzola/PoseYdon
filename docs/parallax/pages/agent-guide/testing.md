@@ -69,8 +69,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   `HELD` of the clip's frames, root-relative, as a fraction of its extent.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
   once per command and through the whole quickstart (prepare, train, sample, export), once as
-  commands, once as Python through `poseydon.api`, and once as commands on a model the user
-  registers from a module in that folder (`--custom_imports`).
+  commands, once as Python through `poseydon.api`, and once as commands on a model, a prepare stage and a clip op the user
+  registers from a module in that folder (`--custom_imports`), with `poseydon list` printing them beside the library's names.
 
 `tests/test_sampling.py` needs no corpus: every registered process and sampler runs against the exact
 denoiser of Gaussian data ([Generation](../user-guide/generation.md)), so a broken schedule, `to_z0` or
