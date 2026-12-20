@@ -97,7 +97,7 @@ def prepare_rig(
     # and the skin; those clips are then written from the same load.
     loaded: dict[str, object] = {}
     evidence = RigEvidence()
-    report = PreparationReport.start("truebones", manifest.name, manifest.authority)
+    report = PreparationReport.start(out_root.name, manifest.name, manifest.authority)
     try:
         if any(stage.uses_evidence for stage in chain.stages):
             loaded = {c.action: c for c in source.clips(data, manifest)}
