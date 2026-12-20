@@ -54,8 +54,9 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
 - `test_quickstart`, once per registered model, on `synthetic` only. The corpus has no joint-name cache,
   so `joint_names` must fail on the first clip and name the cache path in the corpus's own `cache_dir`.
   Then real clips are normalized, denormalized, rebuilt and
-  exported with `poseydon export` as a generated clip would be, and must match the raw source after
-  one rigid fit about the up axis. Then the model trains a few steps. A model with an `encode` blends
+  exported with `poseydon export` as a generated clip would be, and must match the raw source, its stretched
+  joints held at their offset (a generated clip has no record of a clip's own joint translation), after one
+  rigid fit about the up axis. Then the model trains a few steps. A model with an `encode` blends
   two clips of each rig with `Blend`, and the output must have the clip's shape and be finite; on a
   model with none, `Blend` must raise. The same model then blends through `poseydon sample`, with
   `operation: {type: blend, ...}` naming a clip of each rig and sampling on the second, and both samples

@@ -483,9 +483,8 @@ def test_up_axis(request, tmp_path):
     as its Y-up original, and inverts back to its own Z-up convention.
 
     The corpus is all Y-up, so this turns one real rig to Z-up to exercise
-    `UpAxis`. The clip's kept joints are first made to translate, which the
-    prepared clip drops (`EnforceRigid`) and the inverted one must put back:
-    no synthetic clip stretches a joint.
+    `UpAxis`. Every kept joint below the root is first made to translate, which
+    the prepared clip drops (`EnforceRigid`) and the inverted one must put back.
     """
     dataset = request.config.getoption("--dataset")
     corpus, data = Path("data") / dataset, _config(dataset).data

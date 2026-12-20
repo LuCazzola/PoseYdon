@@ -59,6 +59,7 @@ class Take:
     amount: float = 1.0
     leap: float = 0.0
     unskinned: float = 0.0
+    reach: float = 0.0
     slack: int = 0
 
 
@@ -91,6 +92,7 @@ TAKES = (
     Take("Leap", 60, "two actions joined: the root jumps between two frames", "jump", leap=40.0),
     Take("Carried", 60, "joints no vertex follows that move: a control root carries the trajectory, "
          "a pass-through holds a turn off its bind", 60, heading=-20.0, unskinned=30.0),
+    Take("Reach", 60, "leaves that translate: each hand and foot slides along its bone", 60, heading=-30.0, reach=0.5),
 )
 #: The joints no vertex follows, and how `prune_unskinned` must remove each.
 REMOVED = {"Nub": "leaf", "Ctrl": "root", "Neck": "passthrough"}
@@ -222,6 +224,9 @@ def _tracks(rig: Rig, take: Take, seed: int) -> dict[tuple[str, str], np.ndarray
             tracks[joint.name, "rotation"] = (above * Rotation.from_euler("xyz", swing, degrees=True)).as_quat().astype(np.float32)
             continue
         tracks[joint.name, "rotation"] = _quat(swing)
+        if take.reach and not any(j.parent == joint.name for j in rig.joints):
+            stretch = 1.0 + take.reach * np.sin(phase)[:, None]
+            tracks[joint.name, "translation"] = (np.asarray(joint.offset) * stretch).astype(np.float32)
     return tracks
 
 
