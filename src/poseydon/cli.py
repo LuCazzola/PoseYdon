@@ -166,7 +166,7 @@ def _export(args: argparse.Namespace) -> int:
         out = export(args.input, args.corpus, args.rig, args.out, representation=args.representation,
                      format=args.format, facing_from=args.facing_from, layout=args.layout,
                      bare_skeleton=args.bare_skeleton)
-    except (LookupError, ValueError, RuntimeError, OSError) as error:
+    except (LookupError, ValueError, RuntimeError, OSError, ImportError) as error:
         print(str(error), file=sys.stderr)
         return 2
     print(f"wrote {out}")

@@ -134,7 +134,7 @@ and the BVH written from it, put them back.
 gives the reason. Blender's exporter converts rotations to float32 XYZ Euler with a
 "compatible Euler" step that, near gimbal lock, writes a different rotation (4.76° off on
 Flamingo's root). The SDK is licensed, x86-64 only, and fetched by each user
-(`scripts/fetch_third_party.sh --accept-fbx-license`, then `uv sync --group fbx`). Blender stays only for rendering (`scripts/render_fbx.py`) and as the
+(`scripts/fetch_third_party.sh --accept-fbx-license`, then `uv sync --group fbx`; outside a checkout, `pip install` of the SDK wheel). Blender stays only for rendering (`scripts/render_fbx.py`) and as the
 verifier's second reader.
 
 ## GLB back onto the rig's own file
