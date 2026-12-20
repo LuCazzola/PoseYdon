@@ -1,6 +1,6 @@
 # A corpus made in code (`tests/synthetic_glb.py`): skinned GLB rigs built byte by
-# byte, so the suite runs Objaverse's recipe where no licensed file is. Everything
-# it does not set is Objaverse's; its trim, keep and blacklist files name no clip here.
+# byte, so the suite runs Objaverse's recipe, with Truebones' reduction, where no licensed file
+# is. Everything it does not set is Objaverse's; its trim, keep and blacklist files name no clip here.
 <<: !include objaverse.yaml
 paths:
   raw: data/_raw/synthetic_glb
@@ -13,6 +13,12 @@ source:
   index: data/synthetic_glb/clips.csv
   cache: data/synthetic_glb/cache/fbx
   skin_meshes: largest
+# Truebones' reduction, not Objaverse's `reduce: []`: a mesh-sourced rig under these rules,
+# where a zero-length leaf that turns its skin must be kept (Critter's `HeadTwist`).
+reduce:
+  - {type: drop_still, degrees: 0.5}
+  - {type: drop_end_sites, tolerance: 1.0e-8}
+  - {type: fold_into_root, tolerance: 1.0e-8}
 filter:
   blacklist: {skeletons: [], clips: [], files: []}
 loader:
