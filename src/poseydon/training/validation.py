@@ -159,12 +159,12 @@ class RetargetValidation(L.Callback):
                         scalars.update(
                             self._one(pair, model, step, device, generator, trainer, artifact)
                         )
-                    except Exception as error:  # noqa: BLE001 -- see the class docstring
+                    except Exception as error:  # noqa: BLE001 - see the class docstring
                         self._warn(f"pair {pair.slug}", step, error)
             # Whatever survived is still worth logging and uploading.
             self._log(trainer, scalars, step)
             self._commit(trainer, artifact, step)
-        except Exception as error:  # noqa: BLE001 -- see the class docstring
+        except Exception as error:  # noqa: BLE001 - see the class docstring
             self._warn("the firing", step, error)
         finally:
             if was_training:
@@ -260,7 +260,7 @@ class RetargetValidation(L.Callback):
             # Marked only on success, so a failed render is retried next firing
             # rather than silently never appearing.
             self._source_pushed.add(pair.content)
-        except Exception as error:  # noqa: BLE001 -- see the class docstring
+        except Exception as error:  # noqa: BLE001 - see the class docstring
             self._warn(f"source clip {pair.content}", step, error)
 
     @staticmethod

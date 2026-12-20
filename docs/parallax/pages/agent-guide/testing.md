@@ -17,8 +17,8 @@ The rules (`[tool.ruff.lint]` in `pyproject.toml`) flag likely bugs: unused
 or undefined names, closures over a loop variable, blind `except`. The selection also takes
 modernisation and simplification rules (`UP`, `SIM`, `C4`, `PIE`, `PERF`). The code's dense
 one-liners are house style and stay allowed. Keep it green; a deliberate exception takes
-a `# noqa: <code> - <reason>`. Many `# noqa` lines in the tree carry no reason, and no check
-enforces the format (issue #66).
+a `# noqa: <code> - <reason>`, and `tests/test_rules.py` fails on one in a tracked Python file that lacks
+the code or the reason.
 
 ## Test suite
 
@@ -57,8 +57,9 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
 - `test_quickstart`, once per registered model, on `synthetic` only. The corpus has no joint-name cache,
   so `joint_names` must fail on the first clip and name the cache path in the corpus's own `cache_dir`.
   Then real clips are normalized, denormalized, rebuilt and
-  exported with `poseydon export` as a generated clip would be, and must match the raw source after
-  one rigid fit about the up axis. Then the model trains a few steps. A model with an `encode` blends
+  exported with `poseydon export` as a generated clip would be, and must match the raw source, its stretched
+  joints held at their offset (a generated clip has no record of a clip's own joint translation), after one
+  rigid fit about the up axis. Then the model trains a few steps. A model with an `encode` blends
   two clips of each rig with `Blend`, and the output must have the clip's shape and be finite; on a
   model with none, `Blend` must raise. The same model then blends through `poseydon sample`, with
   `operation: {type: blend, ...}` naming a clip of each rig and sampling on the second, and both samples
@@ -79,7 +80,7 @@ A known gap is reported as an expected failure, and the test requires the gap's 
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
 `generate` (`CANNOT_GENERATE`).
 
-`tests/test_rules.py` holds the written repo rules a scan can check (`.skills/meridian/RULES.md` names each one's test). Today it holds twelve:
+`tests/test_rules.py` holds the written repo rules a scan can check (`.skills/meridian/RULES.md` names each one's test). Today it holds thirteen:
 no tracked file under `src`, `configs`, `scripts`, `tools`, the docs pages or `README.md` sends the reader to a
 specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
 The site is public, so no tracked file under the docs pages or `README.md` holds a home path
@@ -132,6 +133,7 @@ mesh, array or weights file (`.fbx`, `.bvh`, `.glb`, `.gltf`, `.obj`, `.usd`, `.
 `third_party/`, `runs/`, `out/` or `artifacts/` (a `git add -f` gets past `.gitignore`, not this), and
 under `data/` only what the [map](map.md) lists as tracked. The scan reads `git ls-files`, so a staged
 file counts.
+Every `noqa` comment in a tracked Python file names its rule code and, after ` - `, its reason.
 A comment is at most three lines: no tracked Python file outside `third_party` and `data` holds a run of
 more than three consecutive comment-only lines (read with `tokenize`, so a `#` inside a string or after
 code does not count). A longer explanation is cut to the constraint itself or moved into the docstring it explains.

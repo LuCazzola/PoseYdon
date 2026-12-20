@@ -119,8 +119,12 @@ decimals put a rig two centimetres tall, whose root walks a metre away, 2e-5 of 
 `test_round_trip` also prepares each raw clip again with `RigRecord.prepare`, on a bind 1.5
 times the rig's, and checks it against the corpus clip in the root's frame.
 
-`test_up_axis` makes one clip's kept joints translate before preparing it, since no synthetic
-clip does, and checks that the inverted clip, and the BVH written from it, put them back.
+Each synthetic corpus has a joint that translates on purpose, so `test_round_trip` judges a
+clip's own joint translation through the files: the `synthetic` Biped's `Head` stretches
+along its bone through its position channels, and the `synthetic_glb` take `Reach` gives
+every skinned leaf (hands and feet) a translation track. `test_up_axis` makes every kept joint
+below the root of one clip translate before preparing it, and checks that the inverted clip,
+and the BVH written from it, put them back.
 
 ## FBX through the Autodesk SDK, not Blender
 

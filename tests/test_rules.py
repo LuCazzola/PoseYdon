@@ -3,7 +3,7 @@ under `tmp/`, so no tracked file may send a reader to one (`.skills/meridian/RUL
 docs hold no home path, email address, private IP, internal host name or credential; the library imports none of the tooling nor
 names it, one dataset's folder or one rig, in a string, and the docs tools import only the standard library; git tracks no vendor or derived data file; every
 third-party module the library imports is a declared dependency of the wheel, an opt-in group's only where guarded; process, models, sampling and ops import none of
-what the Generation page says each knows nothing about; every tracked rig manifest names its joints, never indexes them; no
+what the Generation page says each knows nothing about; every tracked rig manifest names its joints, never indexes them; every `noqa` names its rule and its reason; no
 comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; the docs map names every
 package, script and test file; `poseydon list` shows every registry the library defines; and the docs check passes."""
 
@@ -26,6 +26,7 @@ CITATION = re.compile(
     re.IGNORECASE,
 )
 SCANNED = ("src", "configs", "scripts", "tools", "docs/parallax/pages", "README.md")
+NOQA = re.compile(r"^#\s*noqa: [A-Z]+\d+(?:, ?[A-Z]+\d+)* - \S")
 
 
 def test_no_file_cites_a_working_note():
@@ -270,6 +271,21 @@ def test_no_vendor_or_derived_file_is_tracked():
         if HEAVY.search(p) or p.startswith(UNTRACKED) or (p.startswith("data/") and not DATA_TRACKED.fullmatch(p))
     ]
     assert not found, "tracked, but vendor-licensed or derived; `git rm --cached` it:\n" + "\n".join(found)
+
+
+def test_every_noqa_gives_its_reason():
+    """A deliberate lint exception names its rule code and, after ` - `, its reason."""
+    files = subprocess.run(["git", "ls-files", "-z", "--", "*.py"], capture_output=True, check=True, text=True)
+    found = []
+    for path in filter(None, files.stdout.split("\0")):
+        with tokenize.open(path) as source:
+            comments = [t for t in tokenize.generate_tokens(source.readline) if t.type == tokenize.COMMENT]
+        found += [
+            f"{path}:{t.start[0]}: {t.string}"
+            for t in comments
+            if re.search(r"\bnoqa\b", t.string, re.IGNORECASE) and not NOQA.search(t.string)
+        ]
+    assert not found, "a noqa names its rule code, then ' - ' and the reason:\n" + "\n".join(found)
 
 
 NOT_CODE = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING,

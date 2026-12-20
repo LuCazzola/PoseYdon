@@ -107,7 +107,7 @@ def c1_inventory(case: Case, tol: float, run: dict | None = None) -> list[Check]
             timing = replace(clip.inventory, frames=got.inventory.frames) if name == "file" else clip.inventory  # a `file` run has no clip to count against
             found = _differences(reference, got, timing, tol, case.window, name != ZERO)
             unsupported += got.inventory.unsupported
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:  # noqa: BLE001 - an unreadable file is a problem line, not a crash
             found = [f"unreadable: {error}"]
         problems += [f"{name} ({path.name}): {line}" for line in found]
     checks = [Check("C1", Status.FAIL if problems else Status.PASS, evidence,
@@ -243,7 +243,7 @@ def c2a_skin(case: Case, cfg: dict) -> list[Check]:
             inventory = scene.inventory()
         finally:
             scene.close()
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001 - an unreadable reference is NOT RUN, not a crash
         return [Check("C2a", Status.NOT_RUN, _evidence(case), note=f"unreadable reference: {error}")]
     if not inventory.meshes:
         return []
@@ -566,7 +566,7 @@ def _c3_stage(case: Case, cfg: dict, name: str, path: Path) -> list[Check]:
                  where | gap, "after one fitted similarity; " + "; ".join([_summary(gap), *run.skipped]))]
     try:
         space = recorded_space(case, name)
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001 - an unreadable record is NOT RUN, not a crash
         return [*out, Check("C3-placement", Status.NOT_RUN, Evidence.PIPELINE, where=where, note=f"unreadable record: {error}")]
     _placed_sheet(case, f"{name}-vs-expected", path, file, run.skins, expected.world, case.frames, space)
     return [*out, _placement(space, scale, rotation, shift, size, cfg, where)]
@@ -978,9 +978,9 @@ def rig_limits(data_name: str, rig: str, cfg: dict) -> dict:
     frames are sampled per clip. Cached at ``tmp/verify/limits/<data>/<rig>.json`` under a stamp of `LIMITS_VERSION`,
     ``n_frames``, the margin, the reference file and every clip's name, size and mtime: any change re-measures.
     A quantity no clip could measure is absent from ``limit``; a clip that cannot drive the skin is named in ``skipped``."""
-    from poseydon.build.sources import fbx_index  # noqa: PLC0415
-    from poseydon.config import load_data  # noqa: PLC0415
-    from poseydon.export import RigRecord  # noqa: PLC0415
+    from poseydon.build.sources import fbx_index  # noqa: PLC0415 - the pipeline loads only when this check runs
+    from poseydon.config import load_data  # noqa: PLC0415 - the pipeline loads only when this check runs
+    from poseydon.export import RigRecord  # noqa: PLC0415 - the pipeline loads only when this check runs
 
     data = load_data(data_name)
     reference = rig_skin(data, rig)
@@ -1109,11 +1109,11 @@ def c5_stability(file: Path, record, prepared, data, cfg: dict) -> Check:
     +Z, so the two agree only up to a similarity. `pipeline` evidence: the reference itself went through the pipeline.
     Blind spots: joint positions only (a rotation that leaves positions in place is unseen), and bone lengths, which
     reading restores from the rest asset."""
-    from poseydon.build.prepare import similarity  # noqa: PLC0415
-    from poseydon.build.sources import SOURCES  # noqa: PLC0415
-    from poseydon.core.skeleton import SkeletonManifest, resolve  # noqa: PLC0415
-    from poseydon.features.reduce import apply_reduction  # noqa: PLC0415
-    from scripts.build_fbx_cache import read  # noqa: PLC0415
+    from poseydon.build.prepare import similarity  # noqa: PLC0415 - the pipeline loads only when this check runs
+    from poseydon.build.sources import SOURCES  # noqa: PLC0415 - the pipeline loads only when this check runs
+    from poseydon.core.skeleton import SkeletonManifest, resolve  # noqa: PLC0415 - the pipeline loads only when this check runs
+    from poseydon.features.reduce import apply_reduction  # noqa: PLC0415 - the pipeline loads only when this check runs
+    from scripts.build_fbx_cache import read  # noqa: PLC0415 - the pipeline loads only when this check runs
 
     where = {"rig": record.rig, "file": file.name}
 
@@ -1134,7 +1134,7 @@ def c5_stability(file: Path, record, prepared, data, cfg: dict) -> Check:
         again, _ = record.chain.apply(clip, resolve(manifest, clip.names), record.params)
         model = tuple(prepared.names) == record._model_names
         want = record.expand(prepared if model else apply_reduction(prepared, record.reduction))
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001 - a file that cannot be prepared again is NOT RUN, not a crash
         return line(Status.NOT_RUN, f"could not prepare the file again: {type(error).__name__}: {error}")
     if again.n_frames != want.n_frames:
         return line(Status.FAIL, f"{again.n_frames} frames after preparing again, {want.n_frames} expected")
@@ -1228,7 +1228,7 @@ def c6_second_reader(case: Case, cfg: dict) -> list[Check]:
         try:
             got = _c6_gap(case.clip_fbx, case.source_frames, vendor)
             seen = got if isinstance(got, str) else f"{got[0]:.3g}"
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:  # noqa: BLE001 - the vendor file's reading is information only
             seen = f"unreadable ({error})"
         out[0].note += f"; vendor file 1_source, information only: {seen}. Blender's importer disagrees with the SDK on vendor files; see findings"
     for check in out:  # the owner's ruling: Blender's FBX reading is a second opinion, the source decides

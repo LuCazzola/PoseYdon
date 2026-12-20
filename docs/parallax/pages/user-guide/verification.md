@@ -65,7 +65,9 @@ reference is again a file the library did not produce.
   denormalized, rebuilt by forward kinematics on the rig's reference clip, saved, and exported with
   `poseydon export --representation source` and no `--facing-from`. The file must have the raw
   source's joint names, hierarchy, channels, offsets and frame time, and at most one frame fewer
-  (the source is cut to the file's length before the comparison). Its joint positions are fitted to the raw source's with one
+  (the source is cut to the file's length before the comparison). The joints the corpus stretches
+  (`Joint.stretch` in `tests/synthetic.py`, the Biped's `Head`) are first held at their offset in the raw
+  source, since a generated clip has no record of a clip's own joint translation. Its joint positions are fitted to the raw source's with one
   similarity transform, and must then lie within `TOL` (1e-5) of the rig's extent, with a scale
   within `TOL` of 1, the up axis left in place and no shift along it. A turn about the up axis and
   a horizontal shift therefore pass, each clip with its own: nothing records a heading or a place
