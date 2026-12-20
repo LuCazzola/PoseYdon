@@ -1,0 +1,4 @@
+description = "Read the human's answers and queue the next tasks, so the night starts with work ready."
+# The planner alone. An answer you write in the morning reaches the builder the same night.
+agents = ["planner"]
+# Off for now; restore to schedule it: schedule = "Mon..Fri *-*-* 13:00:00"

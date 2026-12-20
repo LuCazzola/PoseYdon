@@ -1,0 +1,15 @@
+# A constellation: agents that run one after another, in this order, on one schedule.
+# `pulsar restless` runs the same sequence pass after pass, with no idle time.
+description = "Turn milestones into merged pull requests."
+agents = ["planner", "builder", "reviewer"]
+# Agents that run again, round after round, while one of them still finds work. Here the
+# builder answers the reviewer's findings in the same pass, and takes the next task.
+loop = ["builder", "reviewer"]
+max_rounds = 3
+# A systemd calendar expression in the repository's time zone. Leave it out for a
+# constellation that only runs by hand or in a restless run.
+schedule = "*-*-* 22:30:00"
+# The branch this constellation merges into. Leave it out for the default branch.
+# A release line gets its own constellation: target = "release-1.1".
+# target = "main"
+# To pick a builder method for this constellation only: "builder:elephant-goldfish".

@@ -77,7 +77,7 @@ A known gap is reported as an expected failure, and the test requires the gap's 
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
 `generate` (`CANNOT_GENERATE`).
 
-`tests/test_rules.py` holds the written repo rules a scan can check (`.skills/meridian/RULES.md` names each one's test). Today it holds twelve:
+`tests/test_rules.py` holds the written repo rules a scan can check (`.skills/meridian/RULES.md` names each one's test). Today it holds thirteen:
 no tracked file under `src`, `configs`, `scripts`, `tools` or the docs pages sends the reader to a
 specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
 The site is public, so no tracked file under the docs pages or `README.md` holds a home path
@@ -124,6 +124,12 @@ A new motion-side package goes into `MOTION_SIDE`.
 A rig manifest names its joints and never indexes them: every tracked `data/*/rigs/<Rig>/manifest.yaml`
 loads with `SkeletonManifest.load`, which refuses a joint that YAML reads as anything but a string (an
 unquoted `3`, `yes`) in `facing`, `foot_joints` or `promote_root`. A joint whose name looks like a number is quoted.
+Vendor files are licensed and prepared data is derived, so neither is committed: git tracks no motion,
+mesh, array or weights file (`.fbx`, `.bvh`, `.glb`, `.gltf`, `.obj`, `.usd`, `.blend`, `.npz`, `.npy`,
+`.pkl`, `.pt`, `.pth`, `.ckpt`, `.safetensors`, `.onnx`, `.h5`) anywhere, nothing under `tmp/`,
+`third_party/`, `runs/`, `out/` or `artifacts/` (a `git add -f` gets past `.gitignore`, not this), and
+under `data/` only what the [map](map.md) lists as tracked. The scan reads `git ls-files`, so a staged
+file counts.
 Every `noqa` comment in a tracked Python file names its rule code and, after ` - `, its reason.
 A comment is at most three lines: no tracked Python file outside `third_party` and `data` holds a run of
 more than three consecutive comment-only lines (read with `tokenize`, so a `#` inside a string or after
@@ -151,30 +157,14 @@ formats, install it once (`scripts/fetch_third_party.sh --accept-fbx-license`, t
   which are licensed and not in git. `tests/test_verify.py` reads the Truebones and UniMate
   corpora whatever `--dataset` says.
 
-## Guard
+## What an agent may not change
 
-`.github/workflows/guard.yml` judges every pull request. It runs `.github/guard.py` as both files
-are on the base branch (`pull_request_target`), so a pull request cannot change its own guard, and it
-reads the pull request as data and runs none of it. The required check is its last job, `guard`.
-
-The scan flags a pull request that, against the commit it branched from:
-
-- touches a path listed in `.github/owner-only.txt`: the goals, the agent instructions, `.github`,
-  the verifier's limits, and the files that decide what the gates run (any `conftest.py`, any
-  pytest or ruff configuration file, any `.gitignore`, the docs tools), or adds a second
-  `pyproject.toml`;
-- changes the synthetic corpora in any way: `tests/synthetic.py`, `tests/synthetic_glb.py`,
-  `tests/test_cases.py` or their two files under `configs/data`. A new variation is flagged too;
-- holds fewer `def test_` functions in the files pytest collects;
-- holds more skips or expected failures under `tests/`, more `noqa` comments, or more imports of
-  pytest outside `tests/`;
-- changes ruff's settings (`pyproject.toml`) in any way but a tightening one: a rule added to
-  `select`, or an entry removed from an `ignore` or `exclude` list;
-- changes `[tool.pytest]`, the dependencies, the dependency groups, `[tool.uv]` or the build system.
-
-A pull request that is not flagged passes. A flagged one waits in the `owner-approval` environment,
-whose only reviewer is the owner: `guard` passes once the owner approves there, and fails if the
-owner rejects. The scan counts text and does not judge what a test asserts.
+No CI job holds a pull request for the owner. The scheduled agents (`.skills/pulsar/`) cannot
+change the files listed under `[protect]` in `.skills/pulsar/config.toml`: the hook
+`.skills/pulsar/hooks/guard.py` refuses the edit and the push. The list holds the steering files,
+the agent instructions, `.github`, the verifier's limits, the files that decide what the checks
+run, and `uv.lock`, so a new dependency is the owner's change. The pulsar reviewer sends back a
+pull request that weakens a check (`.skills/pulsar/RULES.md`, rule 7).
 
 ## Motion verifier
 
