@@ -15,7 +15,7 @@ Change this file through `/meridian:rule`. A rule moves up the list when somethi
 | ID | Rule | Why | Enforced by |
 |---|---|---|---|
 | T1 | Red before green, one slice at a time: write the failing test, then only enough code to pass it. | The test is proven able to fail, and the code stays the size of the requirement. | Judgement |
-| T2 | A test is never edited to make it pass. A test changes only when the requirement does, and the pull request says which requirement. | An edited test hides the regression it was there to catch. | Hook / CI: the `guard` check holds a pull request with fewer tests, new skips or expected failures for the owner; Review question |
+| T2 | A test is never edited to make it pass. A test changes only when the requirement does, and the pull request says which requirement. | An edited test hides the regression it was there to catch. | Review question; the pulsar reviewer compares the checks before and after (pulsar rule 7) |
 | T3 | Test behaviour through the public interface: what a caller observes, never private fields, call counts or log lines. | Such a test survives a refactor that leaves behaviour unchanged. | Judgement |
 | T4 | Expected values come from an independent source (a known-good literal, a worked example, the spec), never recomputed the way the code does. Break the code and watch the test go red before relying on it; a test that cannot go red gets deleted. | A test that cannot fail proves nothing. | Judgement |
 | T5 | A test file must earn its place: it is one of the kinds listed below. Write macro tests, and few of them: before adding a test, check whether an existing macro test can assert it in a line or two; a new one is one function. | Every test is run and maintained forever, and a red macro test already says a bug exists; finding which function causes it is debugging, not a test per fix, edge case or helper. | Review question |
@@ -42,7 +42,7 @@ Kinds of test file this repository accepts:
 | C1 | Work happens on a branch and reaches `main` through a pull request. | The default branch always passed the checks. | Hook / CI: branch protection on `main` |
 | C2 | A commit subject is `type(scope): <the behaviour that is now true>`. | The log reads as a list of what the system does. | Judgement |
 | C3 | A fix closes its issue with `Fixes #N: <what fixed it>`. | The issue records the cure, not only the symptom. | Judgement |
-| C4 | A pull request merges only with the full checks green. | A red merge becomes everyone's problem. | Hook / CI: branch protection requires `gate`, `build` and `guard` |
+| C4 | A pull request merges only with the full checks green. | A red merge becomes everyone's problem. | Hook / CI: branch protection requires `gate`, `build` and `pulsar/review` |
 | C5 | The fast checks run before every push. | A push should not spend a CI run on what a second finds. | Hook / CI |
 | C6 | Something noticed and left unfixed becomes a ticket (`.skills/meridian/tickets/README.md`). | Otherwise it is found again from scratch. | Judgement |
 
@@ -66,7 +66,7 @@ Kinds of test file this repository accepts:
 | P5 | Before changing motion, meshes, rest poses, reference frames or the round trip, and before calling such work done, run the `verify-motion` skill. An unattended session that cannot run it moves the issue to `ready-for-human`. | The synthetic corpora cannot show every way a real rig goes wrong. | Judgement |
 | P6 | Don't bloat `scripts/`: extend the existing entry point rather than adding a script for a one-off check. Probes go in gitignored `tmp/`. | Every script is maintained forever. | Judgement |
 | P7 | What a character or dataset needs lives in data and configs, not code. Keep the design modular. | New rigs, datasets, representations, models and processes keep arriving. | Test: `test_imports_stay_on_their_side` for names in library strings; the rest is Judgement |
-| P8 | A change to a path in `.github/owner-only.txt`, to the synthetic corpora, the dependencies or the pytest settings, or one that loosens a gate, waits for the owner and goes in a pull request of its own. | The owner decides what the gates run. | Hook / CI: the `guard` check and the `owner-approval` environment |
+| P8 | Agents leave the owner's files alone: the steering files, the agent instructions, CI, the verifier's limits, the files that decide what the checks run, and `uv.lock`. A new dependency is the owner's decision. | The owner decides what the gates run and what the wheel depends on. | Hook: `[protect]` in `.skills/pulsar/config.toml`, held by `.skills/pulsar/hooks/guard.py` |
 | P9 | Every third-party module the library imports is a declared dependency of the wheel; one from an opt-in group only behind a guard. | `pip install poseydon` must run with no checkout. | Test: `test_library_imports_only_what_the_wheel_declares` |
 | P10 | A rig manifest names its joints, never indexes them. | An index breaks silently when a joint is added or removed. | Test: `test_tracked_manifests_name_their_joints` |
 | P11 | Every numeric bound in `configs/verify/verify.yaml` names its unit. | A bound without a unit cannot be judged. | Test: `test_verifier_bounds_state_their_unit` |

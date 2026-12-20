@@ -1,0 +1,25 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.skills/pulsar/hooks/guard.py\""
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$PULSAR_CAN\" ] || [ ! -x \"$HOME/.local/share/pulsar/bin/pulsar\" ] || (cd \"$CLAUDE_PROJECT_DIR\" && \"$HOME/.local/share/pulsar/bin/pulsar\" sync . >/dev/null 2>&1 &)"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -149,30 +149,14 @@ formats, install it once (`scripts/fetch_third_party.sh --accept-fbx-license`, t
   which are licensed and not in git. `tests/test_verify.py` reads the Truebones and UniMate
   corpora whatever `--dataset` says.
 
-## Guard
+## What an agent may not change
 
-`.github/workflows/guard.yml` judges every pull request. It runs `.github/guard.py` as both files
-are on the base branch (`pull_request_target`), so a pull request cannot change its own guard, and it
-reads the pull request as data and runs none of it. The required check is its last job, `guard`.
-
-The scan flags a pull request that, against the commit it branched from:
-
-- touches a path listed in `.github/owner-only.txt`: the goals, the agent instructions, `.github`,
-  the verifier's limits, and the files that decide what the gates run (any `conftest.py`, any
-  pytest or ruff configuration file, any `.gitignore`, the docs tools), or adds a second
-  `pyproject.toml`;
-- changes the synthetic corpora in any way: `tests/synthetic.py`, `tests/synthetic_glb.py`,
-  `tests/test_cases.py` or their two files under `configs/data`. A new variation is flagged too;
-- holds fewer `def test_` functions in the files pytest collects;
-- holds more skips or expected failures under `tests/`, more `noqa` comments, or more imports of
-  pytest outside `tests/`;
-- changes ruff's settings (`pyproject.toml`) in any way but a tightening one: a rule added to
-  `select`, or an entry removed from an `ignore` or `exclude` list;
-- changes `[tool.pytest]`, the dependencies, the dependency groups, `[tool.uv]` or the build system.
-
-A pull request that is not flagged passes. A flagged one waits in the `owner-approval` environment,
-whose only reviewer is the owner: `guard` passes once the owner approves there, and fails if the
-owner rejects. The scan counts text and does not judge what a test asserts.
+No CI job holds a pull request for the owner. The scheduled agents (`.skills/pulsar/`) cannot
+change the files listed under `[protect]` in `.skills/pulsar/config.toml`: the hook
+`.skills/pulsar/hooks/guard.py` refuses the edit and the push. The list holds the steering files,
+the agent instructions, `.github`, the verifier's limits, the files that decide what the checks
+run, and `uv.lock`, so a new dependency is the owner's change. The pulsar reviewer sends back a
+pull request that weakens a check (`.skills/pulsar/RULES.md`, rule 7).
 
 ## Motion verifier
 
