@@ -22,7 +22,7 @@ allowed_domains = ["github.com", "api.github.com", "pypi.org", "files.pythonhost
 # Optional filesystem limits, in Claude Code's sandbox path syntax. Typical for a public
 # repository: hide the home folder and open only the package cache.
 deny_read = ["~"]
-allow_read = ["~/.cache/uv", "~/.local/share/uv", "~/.local/bin", "~/.gitconfig", "~/.config/git", "~/Desktop/PoseYdon/third_party", "~/Desktop/PoseYdon/data"]
+allow_read = ["~/.cache/uv", "~/.local/share/uv", "~/.local/bin", "~/.gitconfig", "~/.config/git", "~/Desktop/PoseYdon/third_party", "~/Desktop/PoseYdon/data", "~/.local/share/pulsar/repos/poseydon/base/.git/objects"]  # the last: the object store each fresh clone borrows from (`git clone --reference`)
 allow_write = ["~/.cache/uv"]
 # Filled in by /pulsar:init. `pulsar sync` refuses to schedule while this is empty.
 verified = "2026-12-20"
