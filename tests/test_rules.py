@@ -299,9 +299,11 @@ NOT_CODE = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, to
 
 def test_comment_blocks_stay_short():
     """A comment, when one is warranted, is at most three lines (`.skills/azimuth/RULES.md`, D3): no run of
-    more than three consecutive comment-only lines in a tracked Python file outside `third_party` and `data`."""
+    more than three consecutive comment-only lines in a tracked Python file outside `third_party`, `data` and
+    `.skills/pulsar` (the pulsar plugin's own files, copied from its templates)."""
     files = subprocess.run(
-        ["git", "ls-files", "-z", "--", "*.py", ":!third_party", ":!data"], capture_output=True, check=True, text=True
+        ["git", "ls-files", "-z", "--", "*.py", ":!third_party", ":!data", ":!.skills/pulsar"],
+        capture_output=True, check=True, text=True,
     )
     paths = [p for p in filter(None, files.stdout.split("\0")) if Path(p).exists()]
     assert len(paths) > 50, f"the scan found only {len(paths)} Python files"

@@ -142,7 +142,7 @@ mesh, array or weights file (`.fbx`, `.bvh`, `.glb`, `.gltf`, `.obj`, `.usd`, `.
 under `data/` only what the [map](map.md) lists as tracked. The scan reads `git ls-files`, so a staged
 file counts.
 Every `noqa` comment in a tracked Python file names its rule code and, after ` - `, its reason.
-A comment is at most three lines: no tracked Python file outside `third_party` and `data` holds a run of
+A comment is at most three lines: no tracked Python file outside `third_party`, `data` and `.skills/pulsar` (the pulsar plugin's own files) holds a run of
 more than three consecutive comment-only lines (read with `tokenize`, so a `#` inside a string or after
 code does not count). A longer explanation is cut to the constraint itself or moved into the docstring it explains.
 Every numeric key in `configs/verify/verify.yaml` names its unit (fraction of rig extent, degrees, ratio,
