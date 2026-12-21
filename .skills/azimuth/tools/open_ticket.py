@@ -1,6 +1,7 @@
 """Open a ticket and print its ID: an idea becomes a row in ideas.md (4-character ID),
 any other tier a GitHub issue labelled `Prio:<TIER>` and `needs-triage` (issue number).
-An issue is not opened when an open one looks the same: the script names it instead."""
+An issue is not opened when an open one looks the same: the script names it instead.
+It is not opened either when `[tickets] auto_file_issues` asks for a person's yes first."""
 
 from __future__ import annotations
 
@@ -126,9 +127,32 @@ def similar_issue(title: str, observed: str) -> dict | None:
     return None
 
 
+def must_ask() -> str | None:
+    """Why this repository wants a person's yes before an issue is opened; None when it does not.
+    `[tickets] auto_file_issues`: "always" never asks, "never" always asks, and "private" (the
+    default) asks unless the repository is private. A visibility that cannot be read counts as public."""
+    setting = config().get("tickets", {}).get("auto_file_issues", "private")
+    if setting == "always":
+        return None
+    if setting == "private":
+        try:
+            visibility = gh("repo", "view", "--json", "visibility", "--jq", ".visibility")
+        except subprocess.CalledProcessError:
+            visibility = ""
+        if visibility.upper() == "PRIVATE":
+            return None
+        return 'auto_file_issues is "private" and this repository is not private'
+    return f'auto_file_issues is "{setting}"'
+
+
 def open_issue(tier: str, issue: str, where: list[str] | str, title: str | None = None, extra: str = "",
-               repro: str | None = None, cause: str | None = None, new: bool = True) -> str:
+               repro: str | None = None, cause: str | None = None, new: bool = True, approved: bool = False) -> str:
     require_github()
+    reason = None if approved else must_ask()
+    if reason:
+        raise SystemExit(f"not opened: {reason}, so a person says yes before an issue is published.\n"
+                         "Show the draft and ask. After a yes, run this command again with --approved.\n"
+                         f"With nobody to ask, file an idea instead and name the tier ({tier}) in its text.")
     match = None if new else similar_issue(title or title_of(issue), issue)
     if match:
         raise SystemExit(f"not opened: #{match['number']} \"{match['title']}\" looks like the same issue.\n"
@@ -180,10 +204,10 @@ def open_idea(issue: str, where: list[str] | str, noticed: str | None = None) ->
 
 
 def open_ticket(tier: str, issue: str, where: list[str], title: str | None = None,
-                repro: str | None = None, cause: str | None = None, new: bool = False) -> str:
+                repro: str | None = None, cause: str | None = None, new: bool = False, approved: bool = False) -> str:
     if tier == "idea":
         return open_idea(issue, where)
-    return open_issue(tier, issue, where, title, repro=repro, cause=cause, new=new)
+    return open_issue(tier, issue, where, title, repro=repro, cause=cause, new=new, approved=approved)
 
 
 if __name__ == "__main__":
@@ -197,6 +221,8 @@ if __name__ == "__main__":
     p.add_argument("--cause", help="issue: the suspected cause, kept apart from what was observed")
     p.add_argument("--new", action="store_true",
                    help="issue: open it even when an open issue has a similar title or the same error text")
+    p.add_argument("--approved", action="store_true",
+                   help="issue: a person saw the draft and said yes (needed when `auto_file_issues` asks first)")
     a = p.parse_args()
     if a.tier == "idea" and (a.title or a.repro or a.cause):
         p.error("--title/--repro/--cause apply to issues only")

@@ -16,7 +16,7 @@ Open, edit and close tickets only with these scripts, run where `gh` is logged i
 
 ```bash
 python3 .skills/azimuth/tools/open_ticket.py <critical|high|wanted|minor|idea> "<issue>" <path> [<path> ...] \
-    [--title "<title>"] [--repro "<command>"] [--cause "<guess>"] [--new]
+    [--title "<title>"] [--repro "<command>"] [--cause "<guess>"] [--new] [--approved]
 python3 .skills/azimuth/tools/edit_ticket.py <ID|#N> [--tier <tier>] [--issue "<issue>"] [--where <path> ...] \
     [--repro "<command>"] [--cause "<guess>"] [--verified "<evidence>" [--state <state>] [--comment "<why>"]]
 python3 .skills/azimuth/tools/close_ticket.py <ID|#N> [...] [--reason completed] [--comment "<why>"]  # --comment required for issues
@@ -30,6 +30,9 @@ python3 .skills/azimuth/tools/set_state.py --unblock    # release what no longer
 - An issue keeps apart what was **Observed** (`<issue>`: facts only), how to **Reproduce** it
   (`--repro`: a command) and the **Suspected cause** (`--cause`), because the guessed cause is
   the part most often wrong.
+- `open_ticket.py` publishes no issue unasked when `[tickets] auto_file_issues` says to ask first
+  (the default on a repository that is not private). It stops and says so. Show the draft to a
+  person and pass `--approved` after a yes; with nobody to ask, file an idea and name the tier.
 - `open_ticket.py` opens no duplicate: when an open issue has a similar title or the same error
   text, it stops and names that issue. Comment there with what is new, or pass `--new` when the
   issue is a different one.

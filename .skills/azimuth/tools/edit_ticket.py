@@ -45,7 +45,7 @@ def edit_issue(number: str, tier: str | None, issue: str | None, where: list[str
     return f"#{n}"
 
 
-def edit_idea(tid: str, tier: str | None, issue: str | None, where: list[str] | None) -> str:
+def edit_idea(tid: str, tier: str | None, issue: str | None, where: list[str] | None, approved: bool = False) -> str:
     lines = IDEAS.read_text().splitlines()
     row = next((i for i, l in enumerate(lines) if l.startswith(f"| `{tid}` |")), None)
     if row is None:
@@ -57,7 +57,7 @@ def edit_idea(tid: str, tier: str | None, issue: str | None, where: list[str] | 
         cells[3] = issue.replace("|", r"\|")
     if tier in ISSUE_TIERS:
         text = cells[3].replace(r"\|", "|")
-        number = open_issue(tier, text, cells[2].replace(r"\|", "|"), extra=f"\n**From idea:** `{tid}`")
+        number = open_issue(tier, text, cells[2].replace(r"\|", "|"), extra=f"\n**From idea:** `{tid}`", approved=approved)
         close_ideas([tid])
         return number
     lines[row] = "| " + " | ".join(cells) + " |"
@@ -79,6 +79,8 @@ if __name__ == "__main__":
     p.add_argument("--state", choices=[s for s in STATES if s not in ("needs-triage", "blocked")],
                    help="with --verified: the work state the triage reached; without it the issue keeps its state")
     p.add_argument("--comment", help=f"with --state: why, required for {', '.join(NEEDS_COMMENT)}")
+    p.add_argument("--approved", action="store_true",
+                   help="an idea raised to an issue: a person said yes (needed when `auto_file_issues` asks first)")
     a = p.parse_args()
     if all(v is None for v in (a.tier, a.issue, a.where, a.verified, a.repro, a.cause)):
         p.error("nothing to change: pass --tier, --issue, --where, --repro, --cause and/or --verified")
@@ -95,4 +97,4 @@ if __name__ == "__main__":
     elif any(v is not None for v in (a.verified, a.repro, a.cause)):
         p.error("--verified/--repro/--cause apply to issues only")
     else:
-        print(edit_idea(a.tid, a.tier, a.issue, a.where))
+        print(edit_idea(a.tid, a.tier, a.issue, a.where, a.approved))
