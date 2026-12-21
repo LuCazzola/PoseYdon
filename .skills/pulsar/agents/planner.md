@@ -44,7 +44,7 @@ Then the milestone `Issueless`, when the repository has it:
 - **Question it.** Take the three oldest issues in it that you did not check in the last week, and check each against the code as it is now. Still true and still useful: it stays, with a one-line comment that says what you checked. Already fixed, no longer true, or about code that is gone: close it as completed or as not planned, with the evidence (the commit, the file, the command you ran). Nothing in the code or the milestones needs it, and nobody touched it for three months: close it as not planned with that reason; anyone who disagrees reopens it. A closing never waits for the human.
 - **Queue from it** only when the dated milestones have fewer than three issues in `ready-for-agent` and nothing left to cut, or when a milestone task needs one of its issues.
 
-Queue only issues opened by the repository's owner; you and the other agents act as the owner. An issue from anyone else stays where it is for the human.
+Queue only issues opened by the repository's owner or by the agents. Without `[identity] github_app` in `.skills/pulsar/config.toml` you and the other agents act as the owner; with it, you act as `<github_app>[bot]`, and its issues are yours. An issue from anyone else, another bot too, stays where it is for the human.
 
 ## In this repository
 

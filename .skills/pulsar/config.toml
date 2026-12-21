@@ -1,6 +1,6 @@
 # pulsar configuration for this repository
 
-version = "0.1.1"   # the plugin version that set up or last updated this repository
+version = "0.1.6"  # the plugin version that set up or last updated this repository
 
 [checks]
 # Used only when the repository has no .skills/azimuth/azimuth.toml, which otherwise defines the checks.
@@ -65,6 +65,13 @@ paths = [
     ".githooks/",
     "uv.lock",
 ]
+
+[identity]
+# The GitHub App the agents act as, by the name in its address (github.com/apps/<name>).
+# `pulsar app` makes it with you; /pulsar:init writes the name here. The owner's workflow
+# reads it, so a pull request of the agents never gets the status meant for yours. Empty: the
+# agents act as you, with the personal tokens in ~/.config/pulsar/.
+github_app = "pulsar-lucazzola-poseydon"
 
 [review]
 # Which pull requests the reviewer decides.

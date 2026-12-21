@@ -142,7 +142,7 @@ mesh, array or weights file (`.fbx`, `.bvh`, `.glb`, `.gltf`, `.obj`, `.usd`, `.
 under `data/` only what the [map](map.md) lists as tracked. The scan reads `git ls-files`, so a staged
 file counts.
 Every `noqa` comment in a tracked Python file names its rule code and, after ` - `, its reason.
-A comment is at most three lines: no tracked Python file outside `third_party` and `data` holds a run of
+A comment is at most three lines: no tracked Python file outside `third_party`, `data` and `.skills/pulsar` (the pulsar plugin's own files) holds a run of
 more than three consecutive comment-only lines (read with `tokenize`, so a `#` inside a string or after
 code does not count). A longer explanation is cut to the constraint itself or moved into the docstring it explains.
 Every numeric key in `configs/verify/verify.yaml` names its unit (fraction of rig extent, degrees, ratio,
@@ -182,7 +182,9 @@ change the files listed under `[protect]` in `.skills/pulsar/config.toml`: the h
 `.skills/pulsar/hooks/guard.py` refuses the edit and the push. In a session the owner starts, the hook
 only asks for a yes, and only for pulsar's own files and `pulsar approve`. The list holds the steering files,
 the agent instructions, `.github`, the verifier's limits, the files that decide what the checks
-run, and `uv.lock`, so a new dependency is the owner's change. The pulsar reviewer sends back a
+run, and `uv.lock`, so a new dependency is the owner's change. The guard also keeps agents off
+azimuth's rules, settings, tools and git hook, and off parallax's settings, tools and
+dependencies, whatever the list says. The pulsar reviewer sends back a
 pull request that weakens a check (`.skills/pulsar/RULES.md`, rule 7).
 
 ## Motion verifier
