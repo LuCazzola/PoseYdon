@@ -1,5 +1,5 @@
 """Commands the repo tells a reader to run: every tracked Markdown page and shell script
-runs Python through `uv run`, and only the docs tools and the plugin tools in `.skills/*/tools/` take a plain `python3` (`.skills/meridian/RULES.md`, P4)."""
+runs Python through `uv run`, and only the docs tools and the plugin tools in `.skills/*/tools/` take a plain `python3` (`.skills/azimuth/RULES.md`, P4)."""
 
 from __future__ import annotations
 

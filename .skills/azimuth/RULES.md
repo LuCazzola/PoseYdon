@@ -8,7 +8,7 @@ How this repository is developed. Every rule says what enforces it, strongest fi
 4. **Review question**: a line of the pull-request template the author answers.
 5. **Judgement**: nothing enforces it. It is still the rule; nobody should take it for a guarantee.
 
-Change this file through `/meridian:rule`. A rule moves up the list when something is built to enforce it.
+Change this file through `/azimuth:rule`. A rule moves up the list when something is built to enforce it.
 
 ## Testing
 
@@ -31,7 +31,7 @@ Kinds of test file this repository accepts:
 | ID | Rule | Why | Enforced by |
 |---|---|---|---|
 | L1 | Lint is a short, chosen list of rules, each with its reason written beside it, at a pinned linter version. `uv run ruff check` stays green; the rules flag likely bugs, not style. | A rule nobody can explain gets disabled; an unpinned linter fails on a day nothing changed. | Hook / CI: `uv.lock` pins ruff and CI syncs with `--locked`; reasons sit beside `[tool.ruff.lint]` in `pyproject.toml` |
-| L2 | The pre-push hook and CI run the same commands. The hook runs them through `.skills/meridian/tools/check.py`; CI runs them as steps of `tests.yml` and `docs.yml`, which must list the commands of `[checks]` in `meridian.toml`. | One definition of "the checks pass". | Hook / CI |
+| L2 | The pre-push hook and CI run the same commands. The hook runs them through `.skills/azimuth/tools/check.py`; CI runs them as steps of `tests.yml` and `docs.yml`, which must list the commands of `[checks]` in `azimuth.toml`. | One definition of "the checks pass". | Hook / CI |
 | L3 | An architecture rule (import layers, file layout, naming) is a test. | Prose about structure drifts; a test does not. | Test: `test_imports_stay_on_their_side`, `test_layers_know_nothing_of_what_they_ignore` |
 | L4 | An API that was removed is banned by lint, with a message naming what replaced it. | It otherwise returns through old habits and old examples. | Judgement: no lint rule can tell which API a change removed; a `TID251` `banned-api` entry holds each one once added, and none exists today. |
 | L5 | A `# noqa` comment names its rule code and, after ` - `, its reason. | A lint exception nobody can explain is never removed. | Test: `test_every_noqa_gives_its_reason` |
@@ -46,7 +46,7 @@ Kinds of test file this repository accepts:
 | C3 | A fix closes its issue with `Fixes #N: <what fixed it>`. | The issue records the cure, not only the symptom. | Judgement: milestone 1 keeps it a review question; which issue a change cures is a reading. |
 | C4 | A pull request merges only with the full checks green. | A red merge becomes everyone's problem. | Hook / CI: branch protection requires `gate`, `build` and `pulsar/review` |
 | C5 | The fast checks run before every push. | A push should not spend a CI run on what a second finds. | Hook / CI |
-| C6 | Something noticed and left unfixed becomes a ticket (`.skills/meridian/tickets/README.md`). | Otherwise it is found again from scratch. | Judgement: no check sees what a session noticed and did not write down. |
+| C6 | Something noticed and left unfixed becomes a ticket (`.skills/azimuth/tickets/README.md`). | Otherwise it is found again from scratch. | Judgement: no check sees what a session noticed and did not write down. |
 
 ## Design
 
@@ -55,7 +55,7 @@ Kinds of test file this repository accepts:
 | D1 | Question whether new code is needed at all; prefer reuse or the smallest change that solves the actual problem. | Code that is not written has no bugs. | Judgement: whether new code was needed at all is a reading of the problem, not of the diff. |
 | D2 | Before building anything bigger than a helper, look for an existing tool in the libraries already in use and in well-known open source. Report what was found and why it fits or does not. | The subsystem often exists. | Judgement: no check knows which existing tools could have served. |
 | D3 | A comment states a non-obvious constraint in one to three lines. | A wall of text is skipped as fast as no comment. | Test: `test_comment_blocks_stay_short` |
-| D4 | Ask the owner only for what only the owner can give: an account, a payment, a licence or licensed files, a new dependency, or a change to `GOALS.md`. An unattended session moves such an issue to `ready-for-human` with the question. Any other unclear requirement, scope or design choice is decided by the session: it takes the option easiest to undo (a switch whose default keeps today's behaviour when the change reaches every rig or every clip), and the pull request states the choice and the reason. | The owner's time is the scarcest resource; a stated choice that is easy to undo costs less than a question that waits a day. | Judgement: whether only the owner could answer a question is a reading of the question. |
+| D4 | Ask the owner only for what only the owner can give: an account, a payment, a licence or licensed files, a new dependency, or a change to `GOALS.md`. An unattended session moves such an issue to `ready-for-human` with the question. Any other unclear requirement, scope or design choice is decided by the session: it takes the option easiest to undo (a switch whose default keeps today's behaviour when the change reaches every rig or every clip), and the pull request states the choice and the reason. What another issue can deliver (a missing tool, missing data, a failing check) is a blocker, not a question: the issue becomes `blocked` on that issue. | The owner's time is the scarcest resource; a stated choice that is easy to undo costs less than a question that waits a day. | Judgement: whether only the owner could answer a question is a reading of the question. |
 
 ## Project rules
 
@@ -65,7 +65,7 @@ Kinds of test file this repository accepts:
 | P2 | Design specs and implementation plans are working notes: they stay under `tmp/` (gitignored), never in `docs/`, and nothing cites them. Reasoning that matters goes into docstrings, commit messages and the docs pages. | Nobody else can read a working note. | Test: `test_no_file_cites_a_working_note` |
 | P3 | The docs site is public: nothing private goes in `docs/` (no host names, credentials, home paths, emails, private IPs, licensed vendor data). | Everything in `docs/` is published. | Test: `test_public_docs_hold_nothing_private` |
 | P4 | Python runs only through `uv run`, never a bare host `python`. The docs tools and the ticket scripts are the exception: standard library, plain `python3`. | `uv run` syncs `.venv` from `uv.lock` first, so every run sees the locked environment. | Test: `test_python_runs_only_through_uv` |
-| P5 | Before changing motion, meshes, rest poses, reference frames or the round trip, and before calling such work done, run the `verify-motion` skill. An unattended session that cannot run it (no FBX SDK, no fitting corpus) comments `Blocked by #<issue>` on the issue, naming the open issue for what is missing (opening it if there is none), and removes the work state; the issue is not the owner's. | The synthetic corpora cannot show every way a real rig goes wrong. | Judgement: no check tells which change touches motion, and the skill needs the FBX SDK and corpora CI lacks. |
+| P5 | Before changing motion, meshes, rest poses, reference frames or the round trip, and before calling such work done, run the `verify-motion` skill. An unattended session that cannot run it (no FBX SDK, no fitting corpus) moves the issue to `blocked` on the open issue for what is missing (opening it if there is none); the issue is not the owner's. | The synthetic corpora cannot show every way a real rig goes wrong. | Judgement: no check tells which change touches motion, and the skill needs the FBX SDK and corpora CI lacks. |
 | P6 | Don't bloat `scripts/`: extend the existing entry point rather than adding a script for a one-off check. Probes go in gitignored `tmp/`. | Every script is maintained forever. | Test: `test_map_names_every_package_script_and_test` (a new file in `scripts/` that the map does not name fails); whether the script was needed at all is Judgement: a reading of the problem. |
 | P7 | What a character or dataset needs lives in data and configs, not code. Keep the design modular. | New rigs, datasets, representations, models and processes keep arriving. | Test: `test_imports_stay_on_their_side` for names in library strings; the rest is Judgement: whether a design is modular is not a pattern a scan can match. |
 | P8 | Agents leave the owner's files alone: the steering files, the agent instructions, CI, the verifier's limits, the files that decide what the checks run, and `uv.lock`. A new dependency is the owner's decision. | The owner decides what the gates run and what the wheel depends on. | Hook: `[protect]` in `.skills/pulsar/config.toml`, held by `.skills/pulsar/hooks/guard.py` |

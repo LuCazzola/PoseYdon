@@ -1,6 +1,6 @@
 # Rules
 
-These rules bind every agent session: they are what an unattended agent may not do. Each one names what enforces it. How code is developed is not here; it is in `.skills/meridian/RULES.md` when the repository uses meridian.
+These rules bind every agent session: they are what an unattended agent may not do. Each one names what enforces it. How code is developed is not here; it is in `.skills/azimuth/RULES.md` when the repository uses meridian.
 
 | # | Rule | Enforced by |
 |---|---|---|

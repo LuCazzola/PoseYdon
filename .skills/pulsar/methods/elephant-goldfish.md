@@ -38,7 +38,7 @@ Fix every blocker and major in the brief. A changed brief gets a new readiness g
 
 ## 3. Builder goldfish
 
-Start one goldfish. Its whole task: "Implement `tmp/brief-<issue>.md` exactly. Write each test first and watch it fail. Follow `.skills/pulsar/RULES.md` and `.skills/meridian/RULES.md` when it exists. Run the checks. Commit nothing. Report what you changed, each command you ran and its result, and anything in the brief you could not do as written."
+Start one goldfish. Its whole task: "Implement `tmp/brief-<issue>.md` exactly. Write each test first and watch it fail. Follow `.skills/pulsar/RULES.md` and `.skills/azimuth/RULES.md` when it exists. Run the checks. Commit nothing. Report what you changed, each command you ran and its result, and anything in the brief you could not do as written."
 
 A brief with parts that touch different files may go to several goldfish, one part each, one after another.
 

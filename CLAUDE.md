@@ -23,11 +23,11 @@ follow, and neither implies correctness: treat a doc claim as a lead and check i
 code. Update the docs in the same change as the code, and never change code to match a doc.
 <!-- parallax:end -->
 
-<!-- meridian:start -->
+<!-- azimuth:start -->
 ## Development
 
-`.skills/meridian/RULES.md` is how this repository is developed; read it before changing code, and say which rule you bend and why when you bend one. Run `python3 .skills/meridian/tools/check.py` before a push and add `--full` before a pull request. Park what you notice and do not fix as a ticket: `.skills/meridian/tickets/README.md`.
-<!-- meridian:end -->
+`.skills/azimuth/RULES.md` is how this repository is developed; read it before changing code, and say which rule you bend and why when you bend one. Run `python3 .skills/azimuth/tools/check.py` before a push and add `--full` before a pull request. Park what you notice and do not fix as a ticket: `.skills/azimuth/tickets/README.md`.
+<!-- azimuth:end -->
 
 ## Running things
 

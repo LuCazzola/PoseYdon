@@ -1,6 +1,6 @@
 ---
 name: Bug
-about: Something noticed but not fixed. Add one priority label - Prio:CRITICAL, Prio:WANTED or Prio:MINOR.
+about: Something noticed but not fixed. Add one priority label - Prio:CRITICAL, Prio:HIGH, Prio:WANTED or Prio:MINOR.
 labels: needs-triage
 ---
 

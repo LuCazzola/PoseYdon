@@ -1,10 +1,12 @@
 """Open a ticket and print its ID: an idea becomes a row in ideas.md (4-character ID),
-any other tier a GitHub issue labelled `Prio:<TIER>` and `needs-triage` (issue number)."""
+any other tier a GitHub issue labelled `Prio:<TIER>` and `needs-triage` (issue number).
+An issue is not opened when an open one looks the same: the script names it instead."""
 
 from __future__ import annotations
 
 import argparse
 import datetime
+import difflib
 import json
 import re
 import secrets
@@ -13,22 +15,27 @@ import subprocess
 import tomllib
 from pathlib import Path
 
-MERIDIAN = Path(__file__).resolve().parents[1]
-REPO = MERIDIAN.parents[1]  # the folder is <repo>/.skills/meridian
-IDEAS = MERIDIAN / "tickets/ideas.md"
+AZIMUTH = Path(__file__).resolve().parents[1]
+REPO = AZIMUTH.parents[1]  # the folder is <repo>/.skills/azimuth
+IDEAS = AZIMUTH / "tickets/ideas.md"
 ALPHABET = string.ascii_lowercase + string.digits
-ISSUE_TIERS = ["critical", "wanted", "minor"]
+ISSUE_TIERS = ["critical", "high", "wanted", "minor"]  # the order work is taken in
 TIERS = ISSUE_TIERS + ["idea"]
 
 
 def config() -> dict:
-    with (MERIDIAN / "meridian.toml").open("rb") as f:
+    with (AZIMUTH / "azimuth.toml").open("rb") as f:
         return tomllib.load(f)
 
 
+# A state whose default label is not its own name. `ready-for-human` means a person must act
+# or decide, and the label says so to someone who reads the issue list.
+DEFAULT_LABELS = {"ready-for-human": "needs-human"}
+
+
 def label(state: str) -> str:
-    """The label this repository uses for a work state (`[labels]` in meridian.toml)."""
-    return config().get("labels", {}).get(state, state)
+    """The label this repository uses for a work state: `[labels]` in azimuth.toml, else the default."""
+    return config().get("labels", {}).get(state) or DEFAULT_LABELS.get(state, state)
 
 
 TRIAGE = label("needs-triage")
@@ -97,9 +104,36 @@ def title_of(issue: str) -> str:
     return first if len(first) <= 80 else first[:79].rsplit(" ", 1)[0] + "…"
 
 
+def words(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9_./-]+", text.lower()))
+
+
+def similar_issue(title: str, observed: str) -> dict | None:
+    """An open issue that looks like this one: a similar title, or the same observed text or
+    error line in its body. None when there is none, or when the list cannot be read."""
+    try:
+        listed = json.loads(gh("issue", "list", "--state", "open", "--limit", "300", "--json", "number,title,body") or "[]")
+    except (subprocess.CalledProcessError, ValueError):
+        return None
+    mine = words(title)
+    # The same error text: a line of what was observed, long enough not to match by chance.
+    lines = [words(line) for line in observed.splitlines() or [observed]]
+    lines = [line for line in lines if len(line) >= 30]
+    for other in listed:
+        body = words(other.get("body") or "")
+        if difflib.SequenceMatcher(None, mine, words(other["title"])).ratio() >= 0.85 or any(line in body for line in lines):
+            return other
+    return None
+
+
 def open_issue(tier: str, issue: str, where: list[str] | str, title: str | None = None, extra: str = "",
-               repro: str | None = None, cause: str | None = None) -> str:
+               repro: str | None = None, cause: str | None = None, new: bool = True) -> str:
     require_github()
+    match = None if new else similar_issue(title or title_of(issue), issue)
+    if match:
+        raise SystemExit(f"not opened: #{match['number']} \"{match['title']}\" looks like the same issue.\n"
+                         f"Add what is new there: gh issue comment {match['number']} --body \"<what you saw>\"\n"
+                         "If it is a different issue, run this command again with --new.")
     url = gh("issue", "create", "--title", title or title_of(issue),
              "--body", issue_body(issue, where, extra, repro, cause), "--label", f"{prio_label(tier)},{TRIAGE}")
     return "#" + url.rsplit("/", 1)[1]
@@ -146,8 +180,10 @@ def open_idea(issue: str, where: list[str] | str, noticed: str | None = None) ->
 
 
 def open_ticket(tier: str, issue: str, where: list[str], title: str | None = None,
-                repro: str | None = None, cause: str | None = None) -> str:
-    return open_idea(issue, where) if tier == "idea" else open_issue(tier, issue, where, title, repro=repro, cause=cause)
+                repro: str | None = None, cause: str | None = None, new: bool = False) -> str:
+    if tier == "idea":
+        return open_idea(issue, where)
+    return open_issue(tier, issue, where, title, repro=repro, cause=cause, new=new)
 
 
 if __name__ == "__main__":
@@ -159,6 +195,8 @@ if __name__ == "__main__":
     p.add_argument("--title", help="issue title (default: the issue's first sentence)")
     p.add_argument("--repro", help="issue: command(s) that show it again with the exact options used")
     p.add_argument("--cause", help="issue: the suspected cause, kept apart from what was observed")
+    p.add_argument("--new", action="store_true",
+                   help="issue: open it even when an open issue has a similar title or the same error text")
     a = p.parse_args()
     if a.tier == "idea" and (a.title or a.repro or a.cause):
         p.error("--title/--repro/--cause apply to issues only")

@@ -1,7 +1,7 @@
 # pulsar configuration for this repository
 
 [checks]
-# Used only when the repository has no .skills/meridian/meridian.toml, which otherwise defines the checks.
+# Used only when the repository has no .skills/azimuth/azimuth.toml, which otherwise defines the checks.
 # Commands that must pass before a pull request is opened and before it is merged.
 # test = "pytest -q"
 
@@ -57,7 +57,7 @@ paths = [
     "docs/parallax/tools/",
     "docs/parallax/parallax.toml",
     "docs/parallax/mkdocs.yml",
-    ".skills/meridian/meridian.toml",
+    ".skills/azimuth/azimuth.toml",
     ".githooks/",
     "uv.lock",
 ]

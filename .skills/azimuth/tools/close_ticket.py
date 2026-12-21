@@ -1,5 +1,6 @@
-"""Close tickets: remove ideas from ideas.md by ID, close issues by number. An issue fixed
-by a commit is better closed by `Fixes #N: <what fixed it>` in its message or PR."""
+"""Close tickets: remove ideas from ideas.md by ID, close issues by number as not planned.
+An issue fixed by a commit is closed by `Fixes #N: <what fixed it>` in its message or PR;
+`--reason completed` is for one that was fixed with no such line."""
 
 from __future__ import annotations
 
@@ -20,8 +21,9 @@ def close_ideas(ids: list[str]) -> None:
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("ids", nargs="+", help="idea IDs and/or issue numbers (#12 or 12)")
-    p.add_argument("--reason", choices=["completed", "not planned"], default="completed", help="issues only")
-    p.add_argument("--comment", help="required for issues: why it is closed (what fixed it, or why it was wrong)")
+    p.add_argument("--reason", choices=["completed", "not planned"], default="not planned",
+                   help="issues only (default: not planned)")
+    p.add_argument("--comment", help="required for issues: why it is closed (why it was wrong or is not planned, or what fixed it)")
     a = p.parse_args()
     if any(is_issue(t) for t in a.ids) and not a.comment:
         p.error("closing an issue needs --comment: what fixed it, or why it was wrong")

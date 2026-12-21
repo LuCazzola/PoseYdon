@@ -13,7 +13,7 @@ layouts of the FBX cache and the rest assets, which tooling writes
 **tooling** around it (`scripts/`, `tools/`, `configs/`, `tests/`, `data/`) prepares
 the data, runs the library and checks its output. Around both sit the repo's infrastructure:
 `.github/` (CI and the guard on pull requests), `.githooks/` (the pre-push checks) and
-`.skills/` (the meridian development rules and ticket tools; the pulsar agents later).
+`.skills/` (the azimuth development rules and ticket tools; the pulsar agents later).
 
 **The code is the oracle, docs follow, and neither implies correctness.** These docs
 describe what the code does. They make wrong behaviour easier to spot; they do not

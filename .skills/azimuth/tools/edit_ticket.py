@@ -1,18 +1,22 @@
-"""Change a ticket's tier, text or paths, or mark an issue verified. Moving between an idea
-and an issue opens it in the new place and closes it in the old one."""
+"""Change a ticket's tier, text or paths, or record that an issue is verified and move it to the
+work state the triage reached. Moving between an idea and an issue opens it in the new place and
+closes it in the old one."""
 
 from __future__ import annotations
 
 import argparse
 import re
+import sys
 
-from open_ticket import (IDEAS, ISSUE_TIERS, TIERS, TRIAGE, append_row, existing_path, format_paths, gh,
+from open_ticket import (IDEAS, ISSUE_TIERS, TIERS, append_row, existing_path, format_paths, gh,
                          is_issue, prio_label, issue_body, issue_json, open_idea, open_issue, parse_issue_body)
 from close_ticket import close_ideas
+from set_state import NEEDS_COMMENT, STATES, set_state
 
 
 def edit_issue(number: str, tier: str | None, issue: str | None, where: list[str] | None,
-               verified: str | None, repro: str | None, cause: str | None) -> str:
+               verified: str | None, repro: str | None, cause: str | None,
+               state: str | None = None, comment: str | None = None) -> str:
     n = number.lstrip("#")
     data = issue_json(n, "body,labels,title")
     body = parse_issue_body(data["body"])
@@ -31,10 +35,13 @@ def edit_issue(number: str, tier: str | None, issue: str | None, where: list[str
         stale = [label["name"] for label in data["labels"] if label["name"] in prios and label["name"] != prio_label(tier)]
         args += ["--add-label", prio_label(tier)] + [a for s in stale for a in ("--remove-label", s)]
     if verified is not None:
-        args += ["--remove-label", TRIAGE]
         gh("issue", "comment", n, "--body", f"**Verified:** {verified}")
     if args:
         gh("issue", "edit", n, *args)
+    if verified is not None and state:
+        set_state(n, state, comment)  # one state at a time: the move drops needs-triage
+    elif verified is not None:
+        print(f"#{n}: evidence recorded, work state unchanged; pass --state to move it", file=sys.stderr)
     return f"#{n}"
 
 
@@ -68,12 +75,23 @@ if __name__ == "__main__":
     p.add_argument("--repro", help="issues only: replaces the Reproduce command(s)")
     p.add_argument("--cause", help="issues only: replaces the Suspected cause")
     p.add_argument("--verified", metavar="EVIDENCE",
-                   help="issues only: drops needs-triage and comments the evidence (red test, command + output)")
+                   help="issues only: comments the evidence (red test, command + output)")
+    p.add_argument("--state", choices=[s for s in STATES if s not in ("needs-triage", "blocked")],
+                   help="with --verified: the work state the triage reached; without it the issue keeps its state")
+    p.add_argument("--comment", help=f"with --state: why, required for {', '.join(NEEDS_COMMENT)}")
     a = p.parse_args()
     if all(v is None for v in (a.tier, a.issue, a.where, a.verified, a.repro, a.cause)):
         p.error("nothing to change: pass --tier, --issue, --where, --repro, --cause and/or --verified")
+    if a.state and a.verified is None:
+        p.error("--state goes with --verified; to move an issue without new evidence use set_state.py")
+    if a.comment and not a.state:
+        p.error("--comment goes with --state")
+    if a.state in NEEDS_COMMENT and not a.comment:
+        p.error(f"moving to {a.state} needs --comment: the question, the blocker, or the reason")
+    if a.verified is not None and a.tier == "idea":
+        p.error("--verified would be ignored: an issue moved to the ideas table is closed. Drop one of the two")
     if is_issue(a.tid):
-        print(edit_issue(a.tid, a.tier, a.issue, a.where, a.verified, a.repro, a.cause))
+        print(edit_issue(a.tid, a.tier, a.issue, a.where, a.verified, a.repro, a.cause, a.state, a.comment))
     elif any(v is not None for v in (a.verified, a.repro, a.cause)):
         p.error("--verified/--repro/--cause apply to issues only")
     else:
