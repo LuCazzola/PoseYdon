@@ -97,7 +97,7 @@ owner_branches = []
 # constellations, last runs. After each constellation pass the runner writes the state
 # the page reads to a Claude Sheet in your account: put its link here. /pulsar:init
 # creates the sheet and the page. Each write is one short session. Empty means no page.
-sheet = "https://claude.ai/artifact/9BAVtzHsvKRLMnNDRcL9Yj"
+sheet = "https://claude.ai/artifact/C8JJ9vzdE32ETuW4kuwZsb"
 
 [notify]
 # A push notification to your phone, through the Claude app, when something newly waits for
