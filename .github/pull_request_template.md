@@ -1,4 +1,4 @@
-- [ ] Full checks (`python3 .skills/meridian/tools/check.py --full`) — result:
+- [ ] Full checks (`python3 .skills/azimuth/tools/check.py --full`) — result:
 - [ ] Tests this pull request edited, removed, loosened or marked as expected failures, and the requirement that changed (or "none"):
-- [ ] Rules in `.skills/meridian/RULES.md` this change bends, and why (or "none"):
-- [ ] CI (`tests.yml`, `docs.yml`) and `[checks]` in `.skills/meridian/meridian.toml` still run the same commands, or this pull request changes both (or "unchanged"):
+- [ ] Rules in `.skills/azimuth/RULES.md` this change bends, and why (or "none"):
+- [ ] CI (`tests.yml`, `docs.yml`) and `[checks]` in `.skills/azimuth/azimuth.toml` still run the same commands, or this pull request changes both (or "unchanged"):

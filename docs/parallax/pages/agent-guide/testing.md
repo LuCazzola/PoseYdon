@@ -5,7 +5,7 @@ first (Linux x86-64, Python 3.11). The docs site and the ticket scripts are the 
 exceptions: they need nothing from `poseydon` and run with plain `python3`.
 `tests/test_commands.py` keeps it so: it fails on a line of a tracked Markdown page or shell
 script that starts a bare `python` or `python3` on anything but a file under `docs/parallax/tools/`
-or `.skills/<plugin>/tools/` (where the ticket scripts live, `.skills/meridian/tools/`).
+or `.skills/<plugin>/tools/` (where the ticket scripts live, `.skills/azimuth/tools/`).
 
 ## Lint
 
@@ -85,7 +85,7 @@ A known gap is reported as an expected failure, and the test requires the gap's 
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
 `generate` or in-between (`CANNOT_GENERATE`).
 
-`tests/test_rules.py` holds the written repo rules a scan can check (`.skills/meridian/RULES.md` names each one's test). Today it holds fifteen:
+`tests/test_rules.py` holds the written repo rules a scan can check (`.skills/azimuth/RULES.md` names each one's test). Today it holds fifteen:
 no tracked file under `src`, `configs`, `scripts`, `tools`, the docs pages or `README.md` sends the reader to a
 specification or an implementation plan. Those are gitignored notes, so put the reasoning in the comment itself.
 The site is public, so no tracked file under the docs pages or `README.md` holds a home path
@@ -150,7 +150,7 @@ matrix-element difference, or frames for `n_frames`) in its own comment or the c
 Every module-level `Registry(...)` under `src/poseydon/` is in `registries()` (`src/poseydon/cli.py`),
 so `poseydon list` prints it with its names; `poseydon list` with a kind it does not have exits 2.
 Every package `__init__.py` under `src/poseydon/` declares `__all__`, its public names, and each name it lists is an attribute of the package or a submodule found by `importlib.util.find_spec` (`poseydon.io` lists `fbx` only when the FBX SDK is installed, so the star import holds without it); a star import of each package succeeds.
-The rule table and the rule tests agree: every row of `.skills/meridian/RULES.md` begins its
+The rule table and the rule tests agree: every row of `.skills/azimuth/RULES.md` begins its
 "Enforced by" column with `Lint`, `Test`, `Hook`, `Review question` or `Judgement:` and a reason, a
 `Test` row cites a test, every backticked `test_*` name the "Enforced by" column cites is defined in some
 `tests/test_*.py`, and every test in `tests/test_rules.py` is cited by a row. A new rule test
@@ -208,11 +208,11 @@ See [Verification](../user-guide/verification.md). Agents follow the `verify-mot
 ## All checks at once
 
 ```bash
-python3 .skills/meridian/tools/check.py          # fast: ruff and the docs check
-python3 .skills/meridian/tools/check.py --full   # then the suite on both corpora and the strict build
+python3 .skills/azimuth/tools/check.py          # fast: ruff and the docs check
+python3 .skills/azimuth/tools/check.py --full   # then the suite on both corpora and the strict build
 ```
 
-The commands are `[checks]` in `.skills/meridian/meridian.toml`, the same ones CI runs as steps of
+The commands are `[checks]` in `.skills/azimuth/azimuth.toml`, the same ones CI runs as steps of
 `.github/workflows/tests.yml` and `.github/workflows/docs.yml`. `.githooks/pre-push` runs the fast ones before a push, once
 `git config core.hooksPath .githooks` is set in the clone.
 

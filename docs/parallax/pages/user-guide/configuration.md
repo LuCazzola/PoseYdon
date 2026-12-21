@@ -84,7 +84,7 @@ which vendor file is authoritative for skeleton, motion and surface (`authority:
 `artifacts:`).
 
 Adding a character is therefore a data change, which matches the owner's rule in
-`.skills/meridian/RULES.md` (P7) to keep what a character or dataset needs in data and configs.
+`.skills/azimuth/RULES.md` (P7) to keep what a character or dataset needs in data and configs.
 
 ## A blacklist that matches nothing is an error
 

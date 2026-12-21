@@ -1,5 +1,5 @@
 """Written repo rules that a text scan can hold: design specs and plans are gitignored working notes
-under `tmp/`, so no tracked file may send a reader to one (`.skills/meridian/RULES.md`, P2); the public
+under `tmp/`, so no tracked file may send a reader to one (`.skills/azimuth/RULES.md`, P2); the public
 docs hold no home path, email address, private IP, internal host name or credential; the library imports none of the tooling nor
 names it, a dataset or one rig, in a string, and the docs tools import only the standard library; git tracks no vendor or derived data file; every
 third-party module the library imports is a declared dependency of the wheel, an opt-in group's only where guarded; process, models, sampling and ops import none of
@@ -56,7 +56,7 @@ PRIVATE = re.compile(
 
 
 def test_public_docs_hold_nothing_private():
-    """The site is public (`.skills/meridian/RULES.md`, P3): no home path, email address, private IPv4, ssh `user@host:` target,
+    """The site is public (`.skills/azimuth/RULES.md`, P3): no home path, email address, private IPv4, ssh `user@host:` target,
     `.local`/`.lan`/`.internal` host name or credential-shaped token in its pages."""
     files = subprocess.run(
         ["git", "ls-files", "-z", "--", "docs/parallax/pages", "README.md"], capture_output=True, check=True, text=True
@@ -298,7 +298,7 @@ NOT_CODE = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, to
 
 
 def test_comment_blocks_stay_short():
-    """A comment, when one is warranted, is at most three lines (`.skills/meridian/RULES.md`, D3): no run of
+    """A comment, when one is warranted, is at most three lines (`.skills/azimuth/RULES.md`, D3): no run of
     more than three consecutive comment-only lines in a tracked Python file outside `third_party` and `data`."""
     files = subprocess.run(
         ["git", "ls-files", "-z", "--", "*.py", ":!third_party", ":!data"], capture_output=True, check=True, text=True
@@ -434,10 +434,10 @@ CHECK_KINDS = ("Lint", "Test", "Hook", "Review question", "Judgement:")
 
 
 def test_every_rule_names_its_check():
-    """Every row of `.skills/meridian/RULES.md` names its check in its "Enforced by" column, every `test_*`
+    """Every row of `.skills/azimuth/RULES.md` names its check in its "Enforced by" column, every `test_*`
     a row cites is defined in a `tests/test_*.py`, and every test here is cited by a row (L6)."""
     root = Path(__file__).resolve().parents[1]
-    text = (root / ".skills/meridian/RULES.md").read_text(encoding="utf-8")
+    text = (root / ".skills/azimuth/RULES.md").read_text(encoding="utf-8")
     rows = []
     for line in text.splitlines():
         match = re.match(r"^\| ([A-Z]\d+) \|", line)
@@ -474,4 +474,4 @@ def test_every_rule_names_its_check():
                 undefined.append(f"{rule_id}: cites `{name}`, which no tests/test_*.py defines")
     uncited = [f"tests/test_rules.py: `{name}` is cited by no row of RULES.md" for name in sorted(in_rules) if name not in citing]
     found = names_check + no_reason + no_test + undefined + uncited
-    assert not found, "the rule table (.skills/meridian/RULES.md) and the rule tests disagree:\n" + "\n".join(found)
+    assert not found, "the rule table (.skills/azimuth/RULES.md) and the rule tests disagree:\n" + "\n".join(found)

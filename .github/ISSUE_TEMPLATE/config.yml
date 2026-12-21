@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Idea
-    url: https://github.com/LuCazzola/PoseYdon/blob/main/.skills/meridian/tickets/ideas.md
-    about: Proposed changes live in .skills/meridian/tickets/ideas.md (python3 .skills/meridian/tools/open_ticket.py idea ...), not in issues.
+    url: https://github.com/LuCazzola/PoseYdon/blob/main/.skills/azimuth/tickets/ideas.md
+    about: Proposed changes live in .skills/azimuth/tickets/ideas.md (python3 .skills/azimuth/tools/open_ticket.py idea ...), not in issues.

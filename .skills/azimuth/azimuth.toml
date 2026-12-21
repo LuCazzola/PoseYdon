@@ -1,4 +1,6 @@
-# meridian: how this repository is developed. Rules are in RULES.md, tickets in tickets/.
+# azimuth: how this repository is developed. Rules are in RULES.md, tickets in tickets/.
+
+version = "0.1.0"   # the plugin version that set up or last updated this repository
 
 source_roots = ["src"]   # where packages live, so ticket paths may be given relative to them
 
@@ -15,14 +17,15 @@ full = [     # the test suite as CI runs it (tests.yml, docs.yml); run before a 
 ]
 
 [tickets]
-auto_file_issues = "private"         # "always" | "private" | "never"
+auto_file_issues = "always"          # "always" | "private" | "never"
 
 [labels]
 # work state = the label this repository uses for it
 needs-triage = "needs-triage"
 needs-info = "needs-info"
 ready-for-agent = "ready-for-agent"
-ready-for-human = "needs-owner"
+ready-for-human = "needs-human"
+blocked = "blocked"
 in-progress = "in-progress"
 in-review = "in-review"
 changes-requested = "changes-requested"

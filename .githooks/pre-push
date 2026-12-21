@@ -2,4 +2,4 @@
 # The checks that take seconds, before a push spends a CI run. Enable once: git config core.hooksPath .githooks
 set -e
 cd "$(git rev-parse --show-toplevel)"
-python3 .skills/meridian/tools/check.py
+python3 .skills/azimuth/tools/check.py

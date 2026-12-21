@@ -20,14 +20,14 @@ Loop, for the first open milestone in priority order:
 
 **The size of a task.** Each task costs a builder session and a reviewer session, and often a second round of both. Ten small tasks cost ten times that and deliver what three would. So do not cut a behaviour into its steps ("add the flag", "parse the flag", "test the flag" is one task). Cut where the parts are useful apart, or where one session cannot hold the whole. One exception, by your judgement: a part that is small but hard (a subtle algorithm, concurrency, a format with many edge cases) may be its own task, so that it gets a session's full attention and a review of that part alone. Say in the issue's "Context" why it stands alone.
 
-Then triage, as `.skills/meridian/tickets/README.md` describes when it exists:
+Then triage, as `.skills/azimuth/tickets/README.md` describes when it exists:
 
 - A verified `Prio:CRITICAL` issue (no `needs-triage`) moves to `ready-for-agent` now, once it has acceptance checks.
 - A verified `Prio:WANTED` or `Prio:MINOR` issue moves to `ready-for-agent` when it serves an open milestone.
 - An issue in `needs-info` whose question was answered goes back through triage.
 - An issue in `ready-for-human` is answered when a comment newer than the agent's question does not start with an agent's header line (`.skills/pulsar/RECORD.md`): the human wrote it. Write the decision into the issue's "Context" and "Acceptance checks", then move the issue to `ready-for-agent`. When the answer does not settle the question, ask the one thing still open and leave the issue where it is. An answer that says to drop the task closes the issue as `wontfix`.
 
-A milestone whose description does not settle what to build becomes an issue in `ready-for-human` asking the one question that blocks you, only when rule D4 in `.skills/meridian/RULES.md` makes the answer the owner's. Otherwise write the task on the reading easiest to undo, and state that reading in it.
+A milestone whose description does not settle what to build becomes an issue in `ready-for-human` asking the one question that blocks you, only when rule D4 in `.skills/azimuth/RULES.md` makes the answer the owner's. Otherwise write the task on the reading easiest to undo, and state that reading in it.
 
 Queue only issues opened by the repository's owner; you and the other agents act as the owner. An issue from anyone else stays where it is for the human.
 

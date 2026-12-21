@@ -4,7 +4,7 @@ You are one session of a pulsar agent. Sessions are disposable: everything the n
 
 ## Every session
 
-1. **Orient.** Read your agent file and `.skills/pulsar/RULES.md`. Read `.skills/meridian/RULES.md` and `docs/parallax/pages/index.md` when they exist. List open milestones, open issues with their labels, and open pull requests with `gh api`. Note the start time with `date`; your agent file sets `max_minutes` and `max_tasks`.
+1. **Orient.** Read your agent file and `.skills/pulsar/RULES.md`. Read `.skills/azimuth/RULES.md` and `docs/parallax/pages/index.md` when they exist. List open milestones, open issues with their labels, and open pull requests with `gh api`. Note the start time with `date`; your agent file sets `max_minutes` and `max_tasks`.
    Done when you can name the work you will take and why it is next.
 2. **Work.** Follow the loop in your agent file, one task at a time.
 3. **Record.** On every issue or pull request you touched, post a comment in the format of `.skills/pulsar/RECORD.md`.
@@ -14,7 +14,7 @@ You are one session of a pulsar agent. Sessions are disposable: everything the n
 
 **Priority.** Milestones are ordered by due date, earliest first, then by number. Within a milestone, lowest issue number first. A verified `Prio:CRITICAL` issue comes before all milestone work.
 
-**Development rules.** When `.skills/meridian/meridian.toml` exists, `.skills/meridian/RULES.md` is how this repository is developed and `.skills/meridian/tickets/README.md` is how issues are tracked; both bind you. Pulsar adds only what an unattended session needs on top.
+**Development rules.** When `.skills/azimuth/azimuth.toml` exists, `.skills/azimuth/RULES.md` is how this repository is developed and `.skills/azimuth/tickets/README.md` is how issues are tracked; both bind you. Pulsar adds only what an unattended session needs on top.
 
 **Work states.** An issue carries one state at a time, as a label:
 
@@ -26,9 +26,9 @@ You are one session of a pulsar agent. Sessions are disposable: everything the n
 | `changes-requested` | Review found problems | a `code` agent reworks the same branch |
 | `ready-for-human` | Agents are stuck, or a person must decide | the human |
 
-Move an issue with `python3 .skills/meridian/tools/set_state.py <n> <state>`, which also applies the repository's own label names. Without meridian, set the label named after the state with `gh api` and remove the previous state's label.
+Move an issue with `python3 .skills/azimuth/tools/set_state.py <n> <state>`, which also applies the repository's own label names. Without meridian, set the label named after the state with `gh api` and remove the previous state's label.
 
-**The checks.** `python3 .skills/meridian/tools/check.py --full`. Without meridian, every command under `[checks]` in `.skills/pulsar/config.toml`.
+**The checks.** `python3 .skills/azimuth/tools/check.py --full`. Without meridian, every command under `[checks]` in `.skills/pulsar/config.toml`.
 
 **The target branch.** The prompt that started you names it: your constellation merges there. It is the default branch unless the constellation says otherwise (a release line such as `release-1.1`). Where this file says "the default branch" for work, read "the target branch".
 
@@ -38,9 +38,9 @@ Move an issue with `python3 .skills/meridian/tools/set_state.py <n> <state>`, wh
 
 **Checkpoints.** A session can be cut at any moment: a spent usage limit, a timeout. The runner then continues the same session in the same working copy when usage returns. That can fail, so do not depend on it: commit and push after each step that leaves the tests green, and say in the issue what is done and what is next. A later session must be able to go on from GitHub alone.
 
-**Pull requests.** One issue per pull request, with the target branch as its base, opened only after the checks pass, with the repository's pull-request template answered from what you ran. The body starts with `Fixes #<n>: <what fixed it>`. A change to CI workflows, to the check commands or to `.skills/meridian/RULES.md` goes alone in its own pull request with the label `ci`.
+**Pull requests.** One issue per pull request, with the target branch as its base, opened only after the checks pass, with the repository's pull-request template answered from what you ran. The body starts with `Fixes #<n>: <what fixed it>`. A change to CI workflows, to the check commands or to `.skills/azimuth/RULES.md` goes alone in its own pull request with the label `ci`.
 
-**Something noticed and left unfixed** becomes a ticket as `.skills/meridian/tickets/README.md` describes. Nobody can answer a question during your session: where the ticket rules say to ask before filing an issue, file an `idea` instead and name the tier you would have chosen. Without meridian, open an issue labelled `idea`.
+**Something noticed and left unfixed** becomes a ticket as `.skills/azimuth/tickets/README.md` describes. Nobody can answer a question during your session: where the ticket rules say to ask before filing an issue, file an `idea` instead and name the tier you would have chosen. Without meridian, open an issue labelled `idea`.
 
 **Docs.** When `docs/parallax/parallax.toml` exists, start from `docs/parallax/pages/index.md`, and update the docs in the same pull request as the code.
 
@@ -56,7 +56,7 @@ Move an issue with `python3 .skills/meridian/tools/set_state.py <n> <state>`, wh
 
 ## Stuck
 
-A decision the milestone does not settle is yours, unless rule D4 in `.skills/meridian/RULES.md` makes it the owner's: take the option easiest to undo, and say in the pull request which you took and why.
+A decision the milestone does not settle is yours, unless rule D4 in `.skills/azimuth/RULES.md` makes it the owner's: take the option easiest to undo, and say in the pull request which you took and why.
 
 After three failed attempts at one task, when the session's stop time is near and the task is not done, or when a task needs something outside the sandbox (a secret, a host the network blocks, a write outside the working copy, a missing tool or corpus, a change to a protected file), stop working on it:
 
