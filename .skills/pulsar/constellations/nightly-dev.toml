@@ -9,7 +9,16 @@ max_rounds = 3
 # A systemd calendar expression in the repository's time zone. Leave it out for a
 # constellation that only runs by hand or in a restless run.
 schedule = "*-*-* 22:30:00"
-# The branch this constellation merges into. Leave it out for the default branch.
-# A release line gets its own constellation: target = "release-1.1".
-# target = "main"
+# How many runs follow one another at each start (by the timer or by hand). With 2, the second
+# run starts when the first ends, with a fresh planner. A run that finds nothing to do ends the row.
+# runs = 1
+# Milestones you would like this constellation to move first, by title. A preference, not a
+# rule: when they are done or have nothing ready, the agents take other work as usual.
+# `pulsar restless <constellation> --prefer "<milestone>"` sets it for one run.
+# prefer = ["Login works end to end"]
+# The collection branch this constellation's pull requests merge into. Leave it out for
+# `agents/pulsar/main`. The runner creates it, keeps it in step with the default branch, and
+# opens the pull request that brings it into the default branch, which you approve.
+# A release line gets its own: target = "agents/pulsar/release-1.1".
+# target = "agents/pulsar/main"
 # To pick a builder method for this constellation only: "builder:elephant-goldfish".

@@ -179,7 +179,8 @@ formats, install it once (`scripts/fetch_third_party.sh --accept-fbx-license`, t
 
 No CI job holds a pull request for the owner. The scheduled agents (`.skills/pulsar/`) cannot
 change the files listed under `[protect]` in `.skills/pulsar/config.toml`: the hook
-`.skills/pulsar/hooks/guard.py` refuses the edit and the push. The list holds the steering files,
+`.skills/pulsar/hooks/guard.py` refuses the edit and the push. In a session the owner starts, the hook
+only asks for a yes, and only for pulsar's own files and `pulsar approve`. The list holds the steering files,
 the agent instructions, `.github`, the verifier's limits, the files that decide what the checks
 run, and `uv.lock`, so a new dependency is the owner's change. The pulsar reviewer sends back a
 pull request that weakens a check (`.skills/pulsar/RULES.md`, rule 7).
