@@ -1,0 +1,40 @@
+# pulsar: the owner's pull requests merge without the reviewer.
+#
+# The default branch accepts a merge only with the status `pulsar/review`. The reviewer posts
+# it on the agents' pull requests, whose branches are under `agents/pulsar/`. This workflow
+# posts it on every other pull request, so pulsar stays out of the owner's own work.
+# The pull request that brings a collection branch (`agents/pulsar/main`) into the default
+# branch gets no status here: the owner approves it with `pulsar approve <pr>`.
+# It does nothing when `[review] scope = "all"` in `.skills/pulsar/config.toml`: the reviewer
+# then decides every pull request.
+#
+# `pull_request_target` runs this file as it is on the base branch, so a pull request cannot
+# change the rule that judges it. The job checks out no code.
+name: pulsar owner
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+permissions:
+  statuses: write
+  contents: read
+jobs:
+  owner:
+    # A branch under agents/pulsar/ is pulsar's (claude/ in installs made before). A pull
+    # request from a fork is nobody's here.
+    if: ${{ !startsWith(github.head_ref, 'agents/pulsar/') && !startsWith(github.head_ref, 'claude/') && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post the status on the owner's pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          config="$(gh api "repos/$REPO/contents/.skills/pulsar/config.toml?ref=$BASE" -H "Accept: application/vnd.github.raw" || true)"
+          if printf '%s\n' "$config" | grep -Eq '^[[:space:]]*scope[[:space:]]*=[[:space:]]*"all"'; then
+            echo "[review] scope is \"all\": the reviewer decides this pull request."
+            exit 0
+          fi
+          gh api "repos/$REPO/statuses/$SHA" -f state=success -f context=pulsar/review \
+            -f description="The owner's pull request: pulsar does not review it"
