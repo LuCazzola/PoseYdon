@@ -20,6 +20,7 @@ import tomllib
 import zipfile
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -34,6 +35,7 @@ from poseydon.build.index import CorpusIndex
 from poseydon.build.prepare import PREPARE as PREPARE_STAGES
 from poseydon.build.prepare import similarity
 from poseydon.cli import main
+from poseydon.conditioners.skeleton import JOINT_NAME_CACHE, JointNames
 from poseydon.config import SampleConfig, TrainConfig, load, load_data
 from poseydon.core.batch import Masks
 from poseydon.core.registry import entry_of
@@ -45,6 +47,7 @@ from poseydon.models import MODELS
 from poseydon.ops import Blend
 from poseydon.ops.retarget_run import _whole_clip, find_clip, find_clip_of_rig
 from poseydon.sampling.base import SAMPLERS
+from poseydon.sampling.diffusion import DDIM
 from poseydon.training.build import build_dataset, build_logger, build_model, build_process
 from poseydon.training.recipe import read_recipe
 
@@ -55,6 +58,8 @@ FRAMES = 16
 KEEP = 4
 HELD = 4e-2
 TOL = 1e-5
+# `poseydon sample` against `MotionPipeline.generate`: joint positions, as a fraction of the clip's extent.
+SAME = 1e-5
 MAIN = "import sys; from poseydon.cli import main; sys.exit(main(sys.argv[1:]))"
 # The line `train` prints when a wandb key is set and `wandb` is missing.
 UNLOGGED = "training unlogged: a wandb key is set, but wandb is not installed (pip install wandb)"
@@ -602,13 +607,157 @@ def test_rig_matches_the_dataset(request):
         Rig.from_files(source / "rest.bvh", [], manifest)
 
 
+@pytest.fixture(scope="module")
+def anytop_run(tmp_path_factory, request):
+    """The last checkpoint of a short AnyTop run on the synthetic corpus, in `<run>/checkpoints/`."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        synthetic.build()
+    folder = tmp_path_factory.mktemp("anytop_run")
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("WANDB_MODE", "disabled")
+        env.delenv("WANDB_API_KEY", raising=False)
+        assert main(["train", *TRAIN, "--out", str(folder), "--quiet"]) == 0
+    return next(folder.glob("*/checkpoints/last.ckpt"))
+
+
+def _raw(rig: str) -> tuple[Path, list[Path], Path]:
+    """One rig's rest pose, clips and manifest: what `Rig.from_files` takes."""
+    source = synthetic.RAW / "source" / rig
+    return source / "rest.bvh", sorted(source.glob("*.bvh")), synthetic.ROOT / "rigs" / rig / "manifest.yaml"
+
+
+def test_pipeline_matches_sample(anytop_run, tmp_path, request, capsys):
+    """`MotionPipeline.generate` gives the clip `poseydon sample` writes for one checkpoint, rig and seed."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the pipeline is compared with `sample` on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
+    from poseydon.core.animation import Animation  # noqa: PLC0415 - only the pipeline's tests read a saved clip
+
+    recorded = read_recipe(anytop_run.parents[1])["data"]["prepare"]
+    assert recorded == [entry_of(e) for e in DATA.prepare], "the recipe does not record the prepare chain"
+    dataset = build_dataset(load(SampleConfig, "sample", RUN))
+    for rig in (r.name for r in synthetic.RIGS):
+        assert main(["sample", *RUN, *ANYTOP, *MAX_PATH, "--checkpoint", str(anytop_run), "--skeleton", rig,
+                     "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1", "--seed", "3",
+                     "--out", str(tmp_path)]) == 0
+        want = Animation.load(tmp_path / f"{rig}__sample_000.anim.npz")
+        place = want.global_positions()
+        extent = np.ptp(place[0], axis=0).max()
+        pipe = MotionPipeline.from_checkpoint(anytop_run)
+        pipe.sampler = DDIM(steps=4)
+        for how, one in (("loaded from the corpus", Rig.load(synthetic.ROOT, rig)), ("made by the pipeline", pipe.rig(*_raw(rig)))):
+            what = f"{rig}, the rig {how}"
+            np.testing.assert_allclose(one.rest_frame(), dataset._rest_frame_of(rig), rtol=0, atol=1e-6, err_msg=what)
+            state = torch.random.get_rng_state()
+            got = pipe.generate(one, frames=FRAMES, seed=3)
+            assert torch.equal(torch.random.get_rng_state(), state), f"{what}: `generate` changed torch's random state"
+            assert got.names == want.names, f"{what}: joint names differ"
+            np.testing.assert_array_equal(got.parents, want.parents, f"{what}: hierarchy differs")
+            assert got.fps == want.fps, f"{what}: {got.fps} fps, `sample` wrote {want.fps}"
+            miss = np.abs(got.global_positions() - place).max() / extent
+            other = np.abs(pipe.generate(one, frames=FRAMES, seed=4).global_positions() - place).max() / extent
+            with capsys.disabled():
+                print(f"\n{what}: {miss:.2e} of extent off `sample` at its seed, {other:.2e} at another seed")
+            assert miss <= SAME, f"{what}: {miss:.2e} of extent off `sample`"
+            assert other > 100 * SAME, f"{what}: another seed gives the same clip, {other:.2e} of extent off"
+
+
+def test_pipeline_refusals(anytop_run, tmp_path, request):
+    """What a `MotionPipeline` refuses, and what it takes in place of what a checkpoint or a corpus lacks."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the pipeline is probed on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
+
+    name = synthetic.RIGS[0].name
+    chain = [entry_of(e) for e in DATA.prepare]
+
+    def edited(file: str, change) -> Path:
+        """A copy of the checkpoint with its recipe changed, in a folder with no `recipe.yaml`."""
+        state = torch.load(anytop_run, map_location="cpu", weights_only=True)
+        change(state["hyper_parameters"])
+        torch.save(state, tmp_path / file)
+        return tmp_path / file
+
+    pipe = MotionPipeline.from_checkpoint(anytop_run)
+    pipe.sampler = DDIM(steps=4)
+    rig = Rig.load(synthetic.ROOT, name)
+    want = pipe.generate(rig, frames=FRAMES, seed=3).global_positions()
+
+    old = edited("old.ckpt", lambda saved: saved["recipe"]["data"].pop("prepare"))
+    with pytest.raises(ValueError, match="prepare="):
+        MotionPipeline.from_checkpoint(old)
+    passed = MotionPipeline.from_checkpoint(old, prepare=chain)
+    passed.sampler = DDIM(steps=4)
+    np.testing.assert_array_equal(passed.generate(rig, frames=FRAMES, seed=3).global_positions(), want)
+    with pytest.raises(ValueError, match="records another"):
+        MotionPipeline.from_checkpoint(anytop_run, prepare=["up_axis"])
+    with pytest.raises(ValueError, match="`prepare` differs"):
+        pipe.generate(Rig.from_files(*_raw(name)), frames=FRAMES)
+
+    named = edited("named.ckpt", lambda saved: saved["recipe"]["conditioners"].append("joint_names"))
+    with pytest.raises(FileNotFoundError) as missing:
+        MotionPipeline.from_checkpoint(named).generate(rig, frames=FRAMES)
+    for joint in rig.template.names:
+        assert joint in str(missing.value), f"the error does not name the joint {joint}: {missing.value}"
+    table = tmp_path / "names.npz"
+    np.savez(table, names=np.array(rig.template.names), embeddings=np.random.default_rng(0).random((len(rig.template.names), 768)))
+    with_names = MotionPipeline.from_checkpoint(named, joint_names=table)
+    with_names.sampler = DDIM(steps=4)
+    assert with_names.generate(rig, frames=FRAMES).n_frames == FRAMES
+
+    with pytest.raises(ValueError, match="frames"):
+        pipe.generate(rig, frames=0)
+    with pytest.raises(ValueError, match="joint names"):
+        MotionPipeline.from_checkpoint(anytop_run, joint_names=table)
+    with pytest.raises(ValueError, match="`reduce` differs"):
+        pipe.generate(Rig.from_files(*_raw(name), prepare=pipe.prepare, reduce=[]), frames=FRAMES)
+    with pytest.raises(ValueError, match="`features` differs"):
+        pipe.generate(Rig.from_files(*_raw(name), prepare=pipe.prepare, blocks=pipe.blocks[::-1]), frames=FRAMES)
+
+    def drop(saved: dict) -> None:
+        del saved["recipe"]
+
+    with pytest.raises(ValueError, match="no recipe"):
+        MotionPipeline.from_checkpoint(edited("bare.ckpt", drop))
+    nope = edited("nope.ckpt", lambda saved: saved["recipe"].update(model={"type": "nope"}))
+    with pytest.raises(ValueError, match="does not decode"):
+        MotionPipeline.from_checkpoint(nope)
+    pipe.reconstruct = "positions"
+    with pytest.raises(ValueError, match="positions"):
+        pipe.generate(rig, frames=FRAMES)
+    autoencoder = MODELS.get("modiffae")
+    pipe.model = autoencoder(feature_dim=rig.normalizer.spec.dim)
+    with pytest.raises(ValueError, match=autoencoder.__name__):
+        pipe.generate(rig, frames=FRAMES)
+
+    # One `JointNames` used on rigs of two corpora reads each corpus's own file.
+    shared = JointNames()
+    for number, value in (("one", 1.0), ("two", 2.0)):
+        file = cache_dir(tmp_path / number) / JOINT_NAME_CACHE
+        file.parent.mkdir(parents=True)
+        np.savez(file, names=np.array(rig.template.names), embeddings=np.full((len(rig.template.names), 4), value))
+        row = shared.extract(SimpleNamespace(root=tmp_path / number, anim=rig.template))
+        assert torch.all(row == value), f"corpus {number} got the embeddings of another corpus"
+
+
 GUIDE = Path("docs/parallax/pages/user-guide/index.md")
 SNIPPET_LINES = 15
+# Run after the block that holds `MotionPipeline`, to check its results and save them outside the empty folder.
+CHECK_PIPELINE = """
+import numpy
+from poseydon.core.animation import Animation
+assert isinstance(motion, Animation) and isinstance(clip, Animation)
+motion.save({motion!r})
+clip.save({clip!r})
+numpy.savez({template!r}, names=rig.template.names, parents=rig.template.parents)
+"""
 
 
-def test_guide_snippets(tmp_path, monkeypatch):
+def test_guide_snippets(tmp_path, monkeypatch, anytop_run):
     """Every Python block of the User Guide's `#own-python` section, run from the built wheel in an empty folder."""
     import dataclasses  # noqa: PLC0415 - only this test edits a parsed BVH
+
+    from poseydon.core.animation import Animation  # noqa: PLC0415 - only this test and the pipeline's read a clip
 
     page = GUIDE.read_text(encoding="utf-8")
     heading = re.search(r"^## .*#own-python.*$", page, re.MULTILINE)
@@ -616,6 +765,10 @@ def test_guide_snippets(tmp_path, monkeypatch):
     section = re.split(r"^## ", page[heading.end():], flags=re.MULTILINE)[0]
     blocks = re.findall(r"^```python\n(.*?)^```$", section, re.MULTILINE | re.DOTALL)
     assert blocks, f"{GUIDE}: the `#own-python` section has no Python block"
+    generating = [block for block in blocks if "MotionPipeline" in block]
+    assert len(generating) == 1, f"{GUIDE}: {len(generating)} blocks of `#own-python` use `MotionPipeline`, not one"
+    assert "poseydon.config" not in generating[0] and "yaml" not in generating[0].replace("manifest.yaml", "")
+    asked = int(re.search(r"frames=(\d+)", generating[0])[1])
     for number, block in enumerate(blocks, 1):
         count = sum(1 for line in block.splitlines() if line.strip())
         assert count <= SNIPPET_LINES, f"snippet {number} has {count} lines, {SNIPPET_LINES} at most"
@@ -631,6 +784,10 @@ def test_guide_snippets(tmp_path, monkeypatch):
     where = subprocess.run([python, "-c", "import poseydon; print(poseydon.__file__)"], cwd=tmp_path, env=env,
                            capture_output=True, text=True, check=True).stdout
     assert str(tmp_path) in where, f"poseydon was imported from {where.strip()}, not from the wheel"
+    for lazy in ('import sys, poseydon; assert "torch" not in sys.modules',
+                 'import sys; from poseydon import MotionPipeline; assert "lightning" not in sys.modules'):
+        probe = subprocess.run([python, "-c", lazy], cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+        assert probe.returncode == 0, f"`{lazy}` from the wheel: {probe.stderr[-500:]}"
 
     scratch = tmp_path / "scratch"
     scratch.mkdir()
@@ -650,9 +807,28 @@ def test_guide_snippets(tmp_path, monkeypatch):
         for axis in {0, 1, 2} - {rig.up}:
             moved[:, walk.names.index(rig.mover), axis] += 25.0
         dataclasses.replace(walk, translations=moved).write(folder / "walk.bvh")
+        shutil.copy(anytop_run, empty / "model.ckpt")
+        saved = {what: str(tmp_path / f"{rig.name}_{what}.{kind}")
+                 for what, kind in (("motion", "anim.npz"), ("clip", "anim.npz"), ("template", "npz"))}
         for number, block in enumerate(blocks, 1):
-            run = subprocess.run([python, "-c", block], cwd=empty, env=env, capture_output=True, text=True, check=False)
+            code = block + CHECK_PIPELINE.format(**saved) if block in generating else block
+            before = {p for p in empty.rglob("*") if p.is_file()}
+            run = subprocess.run([python, "-c", code], cwd=empty, env=env, capture_output=True, text=True, check=False)
             assert run.returncode == 0, f"snippet {number} on {rig.name}: {run.stderr[-500:]}"
+            if block in generating:
+                new = {p for p in empty.rglob("*") if p.is_file()} ^ before
+                assert not new, f"snippet {number} on {rig.name} wrote or removed {sorted(new)}"
+
+        rest = BVH.read(folder / "rest.bvh")
+        with np.load(saved["template"]) as template:
+            joints = {"motion": (tuple(template["names"]), template["parents"]), "clip": (rest.names, rest.parents)}
+        for what, (names, parents) in joints.items():
+            got = Animation.load(saved[what])
+            told = f"snippet 2 on {rig.name}, `{what}`"
+            assert got.names == tuple(names), f"{told}: joint names differ"
+            np.testing.assert_array_equal(got.parents, parents, f"{told}: hierarchy differs")
+            assert got.n_frames == asked, f"{told}: {got.n_frames} frames, asked for {asked}"
+            assert np.isfinite(got.rotations).all() and np.isfinite(got.translations).all(), f"{told}: not finite"
 
         source, back = BVH.read(folder / "walk.bvh"), BVH.read(empty / "restored.bvh")
         what = f"snippet 1 on {rig.name}"

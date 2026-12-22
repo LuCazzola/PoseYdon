@@ -52,7 +52,7 @@ part of the library, break that part and watch a synthetic run go red; where rea
 machine, the same break must go red there too. Neither corpus reads an FBX file, grounds on a mesh
 (`ground: mesh`) or builds a Truebones rest asset: those run only on the real corpora.
 
-`tests/test_quickstart.py` holds five tests ([what they assert](../user-guide/verification.md)):
+`tests/test_quickstart.py` holds seven tests ([what they assert](../user-guide/verification.md)):
 
 - `test_quickstart`, once per registered model, on `synthetic` only. The corpus has no joint-name cache,
   so `joint_names` must fail on the first clip and name the cache path in the corpus's own `cache_dir`.
@@ -74,7 +74,13 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   each prepared clip back onto the source rig, and each joint that `prune_unskinned` keeps must be where the source has
   it. A `Rig` with no clip is refused.
 - `test_guide_snippets`: every Python block of the User Guide's `#own-python` section, at most 15 lines each, runs from
-  the built wheel in an empty folder, and the clip the first one restores is compared with its source.
+  the built wheel in an empty folder, and the clip the first one restores is compared with its source. The block
+  that holds `MotionPipeline` must give an `Animation` on the rig and one on the source rig, with the asked frames,
+  and leave no new file in the folder.
+- `test_pipeline_matches_sample`, on `synthetic` only: `MotionPipeline.generate` gives the clip `poseydon sample`
+  writes, on both rigs, and another seed gives another clip.
+- `test_pipeline_refusals`, on `synthetic` only: what a `MotionPipeline` refuses, a checkpoint with no recorded chain,
+  and one trained with joint names.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
   once per command and through the whole quickstart (prepare, train, sample, export), once as
   commands, once as Python through `poseydon.api`, and once as commands on a model, a prepare stage and a clip op the user
