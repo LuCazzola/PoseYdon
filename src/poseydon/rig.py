@@ -18,7 +18,7 @@ from poseydon.build.prepare import RigEvidence
 from poseydon.build.run import chain_for
 from poseydon.core.animation import Animation, RigidBodyAnimation
 from poseydon.core.rotations import QUAT_IDENTITY
-from poseydon.core.skeleton import SkeletonManifest, contact_defaults, resolve
+from poseydon.core.skeleton import DEFAULT_CONTACT, SkeletonManifest, contact_defaults, resolve
 from poseydon.data.normalize import BlockPolicy, Normalizer
 from poseydon.export.rig import RigRecord
 from poseydon.features import DEFAULT_FEATURES, extract_features
@@ -38,11 +38,10 @@ from poseydon.io.bvh import BVH
 
 __all__ = ["PreparedClip", "Rig"]
 
-#: The chain, contact thresholds and normalization of `configs/build.yaml`, with one difference: `ground` stands the
+#: The chain and normalization of `configs/build.yaml`, with one difference: `ground` stands the
 #: rig on its lowest joint, not on its mesh, which only a prepared corpus caches.
 DEFAULT_PREPARE = ("up_axis", "rest_relative", "promote_root", "enforce_rigid", "face_rest_axis", "face_axis",
                    "centre_xz", "scale", "ground")
-DEFAULT_CONTACT = {"max_height": 0.30, "max_speed": 0.044721359549995794}
 DEFAULT_NORMALIZE = (BlockPolicy("foot_contact", center=False, scale="none"),)
 
 _NO_CLIPS = "a Rig fits its normalization statistics from its clips: give at least one clip of two frames or more"

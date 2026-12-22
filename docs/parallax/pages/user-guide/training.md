@@ -107,6 +107,8 @@ steps:
     note: MotionTask.compute_losses
 ```
 
+The same loop runs in your own Python. [Train in your own loop](index.md#own-python) shows it.
+
 ## A folder you can read { data-kicker="3 · What a run leaves" data-figure="right" }
 
 The raw loss swings with the noise level drawn at each step. So the run also logs the loss split
