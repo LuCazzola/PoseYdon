@@ -33,7 +33,7 @@ stages and reduce rules.
 
 1. Put the vendor files under `<paths.raw>/source/<Rig>/`, where `paths.raw` is set in the
    dataset config (`truebones`, `truebones_bone` and `unimate` set `raw: data/_raw/truebones`;
-   `objaverse` sets `data/_raw/objaverse`, its GLBs under `source/glb`; the two synthetic
+   `objaverse` sets `raw: data/_raw/objaverse`, its GLBs under `source/glb`; the two synthetic
    corpora set their own). An `fbx_cache` source takes each file's path from the clip CSV,
    relative to `<paths.raw>/source` (`fbx_index` in `src/poseydon/build/sources.py`). They are
    licensed: never commit them.

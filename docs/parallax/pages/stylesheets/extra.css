@@ -18,3 +18,100 @@
 .md-nav__link:hover { text-decoration: underline; }
 .md-nav__item .md-nav__link--active,
 .md-nav__item .md-nav__link--active:hover { color: #c8891b; }
+
+/* Inline SVG sketches in the guides: <svg class="parallax-fig">. Text and axes take the page
+   colour; s1-s6 stroke and f1-f6 fill use the palette of javascripts/mermaid.js. */
+.parallax-fig { --c1: #2f6db3; --c2: #2e8b57; --c3: #b8860b; --c4: #7b4fa0; --c5: #c0504d; --c6: #8a8a8a; }
+[data-md-color-scheme="slate"] .parallax-fig { --c1: #6ea8fe; --c2: #5cc98a; --c3: #e0b44c; --c4: #b48ce0; --c5: #ff8a80; --c6: #9a9a9a; }
+.parallax-fig text { font-size: 15px; fill: currentColor; }
+.parallax-fig .note { font-size: 13.5px; opacity: .7; }
+.parallax-fig .grid { stroke: currentColor; stroke-width: 1; opacity: .12; fill: none; }
+.parallax-fig .axis { stroke: currentColor; stroke-width: 1.2; opacity: .7; fill: none; }
+.parallax-fig .s1 { stroke: var(--c1); } .parallax-fig .f1 { fill: var(--c1); }
+.parallax-fig .s2 { stroke: var(--c2); } .parallax-fig .f2 { fill: var(--c2); }
+.parallax-fig .s3 { stroke: var(--c3); } .parallax-fig .f3 { fill: var(--c3); }
+.parallax-fig .s4 { stroke: var(--c4); } .parallax-fig .f4 { fill: var(--c4); }
+.parallax-fig .s5 { stroke: var(--c5); } .parallax-fig .f5 { fill: var(--c5); }
+.parallax-fig .s6 { stroke: var(--c6); } .parallax-fig .f6 { fill: var(--c6); }
+.parallax-fig :is(.s1, .s2, .s3, .s4, .s5, .s6) { fill: none; stroke-width: 3; }
+.parallax-fig .faint { opacity: .3; }
+.parallax-fig .dash { stroke-dasharray: 5 4; }
+
+/* ---- The ```parallax blocks of the User Guide, drawn by javascripts/parallax.js. ---------- */
+.md-typeset pre.parallax-block { border-left: 3px solid var(--md-typeset-a-color); padding-left: .8em; }  /* shown as text until drawn, and without JavaScript */
+.md-typeset figure.px { display: block; width: 100%; margin: 24px 0; text-align: left; }
+.md-typeset figure.px figcaption { max-width: none; margin: 8px 0 0; font-size: .7rem; opacity: .75; text-align: center; }
+.px button { font: inherit; color: inherit; cursor: pointer; }
+.px .px-code { margin: 4px 0 0; font-size: .68rem; opacity: .8; }
+
+/* A chain of parts: the steps of a flow, the states of a state picture. */
+.md-typeset .px ol.px-chain { display: flex; flex-wrap: wrap; gap: 8px 6px; align-items: center; justify-content: center; margin: 0; padding: 0; list-style: none; }
+.md-typeset .px .px-chain li { display: flex; align-items: center; gap: 6px; margin: 0; }
+.md-typeset .px .px-chain li[hidden] { display: none; }
+.px-chain li + li::before { content: "→"; opacity: .45; }
+.px[data-direction="down"] .px-chain { flex-direction: column; }
+.px[data-direction="down"] .px-chain li { flex-direction: column; }
+.px[data-direction="down"] .px-chain li + li::before { content: "↓"; }
+.px-states .px-chain li + li::before { content: none; }
+.px .px-part { padding: 6px 12px; border: 1.5px solid var(--md-default-fg-color--lighter); border-radius: 6px; background: var(--md-default-bg-color); font-size: .72rem; line-height: 1.3; transition: background-color .15s, border-color .15s, color .15s; }
+.px-part:hover { border-color: var(--md-typeset-a-color); }
+.px-part.is-active { border-color: #c8891b; background: #c8891b; color: #fff; font-weight: 700; }
+.px-detail { min-height: 3.2em; margin-top: 12px; padding: 8px 12px; border-left: 3px solid #c8891b; background: var(--md-code-bg-color); font-size: .72rem; }
+.md-typeset .px-detail p { margin: 2px 0 0; }
+.px-rails { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: .66rem; opacity: .75; }
+.px-forward::after { content: " →"; } .px-back::before { content: "← "; }
+.md-typeset .px ul.px-moves { margin: 12px 0 0; padding: 0; list-style: none; font-size: .7rem; }
+.md-typeset .px .px-moves li { margin: 0; padding: 2px 8px; opacity: .55; }
+.px-moves li.is-active { opacity: 1; border-left: 3px solid #c8891b; }
+.px-moves li span { margin-left: .6em; opacity: .75; }
+.px-moves li span::before { content: "— "; }
+
+/* Switches: the variants of a flow, the tabs of a tab block. */
+.px-switch { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.px-switch button { padding: 3px 12px; border: 1px solid var(--md-default-fg-color--lighter); border-radius: 999px; background: none; font-size: .68rem; }
+.px-switch button[aria-pressed="true"] { border-color: var(--md-typeset-a-color); background: var(--md-typeset-a-color); color: var(--md-default-bg-color); }
+.md-typeset .px-tabs pre { margin: 0; padding: 10px 12px; background: var(--md-code-bg-color); overflow-x: auto; font-size: .72rem; }
+.md-typeset .px-tabs pre[hidden] { display: none; }
+
+/* A plot with one slider; before and after under one slider; a clip or picture. */
+.px-slider { display: flex; align-items: center; gap: 10px; font-size: .72rem; }
+.px-slider input, .px-compare > input { flex: 1; accent-color: #c8891b; }
+.px-compare > input { display: block; width: 100%; margin-top: 8px; }
+.px-stage { display: grid; --px-split: 50%; border: 1px solid var(--md-default-fg-color--lightest); border-radius: 6px; overflow: hidden; }
+.px-pane { grid-area: 1 / 1; position: relative; background: var(--md-default-bg-color); }
+.px-pane.px-after { clip-path: inset(0 0 0 var(--px-split)); border-left: 0; }
+.md-typeset .px-pane img { width: 100%; margin: 0; }
+.px-pane .px-text { display: grid; place-items: center; min-height: 6em; padding: 16px; font-size: 1.1rem; font-weight: 700; }
+.px-pane.px-after .px-text { background: var(--md-code-bg-color); }
+.px-tag { position: absolute; top: 6px; padding: 1px 8px; border-radius: 999px; background: var(--md-default-fg-color); color: var(--md-default-bg-color); font-size: .62rem; }
+.px-before .px-tag { left: 6px; } .px-after .px-tag { right: 6px; }
+.md-typeset .px-media :is(video, img) { display: block; width: 100%; margin: 0; border-radius: 6px; }
+
+/* ---- A page told as a story: overview, step by step, summary. ---------------------------- */
+.md-typeset :is(.parallax-overview, .parallax-story, .parallax-end)[data-label]::before { content: attr(data-label); display: block; margin-bottom: 12px; color: var(--md-typeset-a-color); font-size: .64rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.md-typeset :is(.parallax-story, .parallax-end) { margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--md-default-fg-color--lightest); }
+.md-typeset .parallax-short { margin: 24px 0; padding: 12px 16px; border-left: 3px solid #c8891b; background: var(--md-code-bg-color); }
+.md-typeset .parallax-short::before { content: "In short"; display: block; font-size: .64rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.md-typeset .parallax-short > :last-child { margin-bottom: 0; }
+.md-typeset .parallax-steps > * { margin-top: 24px; margin-bottom: 0; }
+.md-typeset .parallax-steps > :is(h2, h3, h4) { margin-top: 56px; padding-left: 10px; border-left: 3px solid transparent; transition: border-color .15s; }
+.md-typeset .parallax-steps > :is(h2, h3, h4):first-child { margin-top: 24px; }
+.md-typeset .parallax-steps > :is(h2, h3, h4).is-active { border-left-color: #c8891b; }
+.md-typeset .parallax-steps > :last-child { padding-bottom: 20vh; }  /* the last section can reach the reading line */
+/* The figure stays in view while the sections scroll: at the top on a phone, at most 40% of the
+   screen; beside the text on a wide screen. */
+.parallax-figure { position: sticky; top: 2.4rem; z-index: 2; max-height: 40vh; margin: 0 -.8rem; padding: 8px .8rem; overflow: auto; background: var(--md-default-bg-color); border-bottom: 1px solid var(--md-default-fg-color--lightest); }
+.md-typeset .parallax-figure figure.px { margin: 0; }
+.md-typeset .parallax-figure .px-detail { min-height: 0; margin-top: 8px; padding: 4px 10px; }
+.md-typeset .parallax-figure .px-detail :is(p, .px-code) { display: none; }  /* the section says it */
+@media screen and (min-width: 76.25em) {
+  .parallax-story { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); column-gap: 32px; align-items: start; }
+  .md-typeset .parallax-story[data-label]::before { grid-column: 1 / -1; }
+  .parallax-steps { grid-column: 1; grid-row: 2; }
+  .parallax-figure { grid-column: 2; grid-row: 2; top: 5.6rem; max-height: calc(100vh - 7rem); margin: 0; padding: 0; border-bottom: 0; }
+  .md-typeset .parallax-figure .px-detail :is(p, .px-code) { display: block; }
+  .parallax-figure .px-chain, .parallax-figure .px-chain li { flex-direction: column; }
+  .parallax-figure .px-chain li + li::before { content: "↓"; }
+  .parallax-figure .px-states .px-chain li + li::before { content: none; }
+}
+@media (prefers-reduced-motion: reduce) { .px-part, .parallax-steps > * { transition: none; } }
