@@ -5,3 +5,4 @@ mkdocstrings-python==2.0.9
 griffe==2.3.0
 mkdocs-autorefs==1.4.4
 pymdown-extensions==11.0.2
+ruff==0.17.8

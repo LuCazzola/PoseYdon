@@ -171,7 +171,7 @@ formats, install it once (`scripts/fetch_third_party.sh --accept-fbx-license`, t
   config's `paths.raw`.
 - There is one round-trip test per clip, so `-k Rig` or `-k Rig/action` narrows a run.
 - On any other dataset the round-trip tests need its prepared corpus and its raw vendor files,
-  which are licensed and not in git. `tests/test_verify.py` reads `data/truebones/` and `data/unimate/`
+  which are licensed and not in git. `tests/test_verify.py` reads the prepared `truebones` and `unimate` corpora in `data/`
   whatever `--dataset` says, and its only skip is the missing SDK: with the SDK installed and those
   corpora absent, its tests fail rather than skip.
 

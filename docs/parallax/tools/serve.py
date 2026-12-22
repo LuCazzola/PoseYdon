@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Preview the docs site, or run its strict build with --build. Needs only Python: uses uvx
-when present, otherwise a private venv in docs/parallax/.venv."""
+when present, otherwise a private venv in docs/parallax/.venv. With uvx, the tool folder is
+docs/parallax/.uv-tools unless UV_TOOL_DIR says otherwise, so a sandboxed run writes nothing
+to the folder in the home directory where other projects' tools live."""
 import os
 import shutil
 import subprocess
@@ -13,6 +15,7 @@ PARALLAX = Path(__file__).resolve().parents[1]
 CONFIG = PARALLAX / "mkdocs.yml"
 PINS = PARALLAX / "requirements.txt"
 VENV = PARALLAX / ".venv"
+UV_TOOLS = PARALLAX / ".uv-tools"
 BIN = VENV / ("Scripts" if os.name == "nt" else "bin")
 
 
@@ -38,7 +41,8 @@ def main():
         extra += ["-d", tempfile.mkdtemp(prefix="parallax-site-")]
     command = mkdocs_command() + mode + ["-f", str(CONFIG)] + extra
     try:
-        return subprocess.run(command, env={**os.environ, "NO_MKDOCS_2_WARNING": "1"}).returncode
+        env = {"UV_TOOL_DIR": str(UV_TOOLS), **os.environ, "NO_MKDOCS_2_WARNING": "1"}
+        return subprocess.run(command, env=env).returncode
     except KeyboardInterrupt:
         return 0
     except FileNotFoundError:

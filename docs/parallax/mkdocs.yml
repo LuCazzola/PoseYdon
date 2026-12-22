@@ -41,6 +41,9 @@ markdown_extensions:
         - name: mermaid
           class: mermaid-diagram  # rendered by pages/javascripts/mermaid.js, not Material
           format: !!python/name:pymdownx.superfences.fence_code_format
+        - name: parallax
+          class: parallax-block  # drawn by pages/javascripts/parallax.js, checked by tools/blocks.py
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.highlight
   - pymdownx.inlinehilite
 
@@ -70,6 +73,7 @@ extra_css:
 extra_javascript:
   - path: javascripts/mermaid.js
     type: module
+  - path: javascripts/parallax.js
 
 nav:
   - Home: index.md
