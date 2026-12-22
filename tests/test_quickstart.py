@@ -354,18 +354,21 @@ DECLARED_DEPS = os.environ.get("POSEYDON_WHEEL_DECLARED_DEPS") == "1"
     pytest.param(QUICKSTART, None, False, id="quickstart"),
     pytest.param([PYTHON_QUICKSTART], None, False, id="quickstart-python"),
     pytest.param(USER_QUICKSTART, None, False, id="quickstart-user-model"),
-    *([pytest.param(QUICKSTART, None, True, id="quickstart-declared-deps")] if DECLARED_DEPS else []),
+    *([pytest.param(QUICKSTART, None, True, id="quickstart-declared-deps"),
+       pytest.param(QUICKSTART, None, "link", id="quickstart-link-declared-deps")] if DECLARED_DEPS else []),
 ])
-def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: str | None, declared: bool,
+def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: str | None, declared: bool | str,
                                     tmp_path, monkeypatch):
     """The wheel's own files, run from an empty folder with the checkout out of reach.
     Its dependencies are this environment's (`PYTHONPATH`), so the wheel's declared ones are not checked,
     unless `declared`: then it installs them alone, at the versions of `uv.lock`.
+    With `declared` as "link", poseydon itself comes from the readme's repository link at the tested commit (`HEAD`),
+    not from the built wheel.
     The user case registers a model, a prepare stage and a clip op of the user's own, and `poseydon list` names them.
     `missing` is a file a command still looks for in the working folder: an expected failure.
     `prepare` builds the synthetic corpus from its raw files alone, written there first.
     An argument holding `*` is a path globbed in that folder when its command runs; a string step is Python.
-    The built wheel must also carry the metadata a package index shows (readme, licence, project links, absolute image URLs)."""
+    The built wheel must also carry the metadata a package index shows (readme, licence, project links, absolute image and link URLs)."""
     python, empty = tmp_path / "venv" / "bin" / "python", tmp_path / "empty"
     empty.mkdir()
     prepares = any(isinstance(c, list) and c[:1] == ["prepare"] for c in commands) or PYTHON_QUICKSTART in commands
@@ -389,21 +392,29 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
         ("Project-URL: Repository, https://github.com/LuCazzola/PoseYdon" in lines, "Repository link"),
         ("Project-URL: Documentation, https://lucazzola.github.io/PoseYdon/" in lines, "Documentation link"),
         (all(src.startswith("https://") for src in re.findall(r'src="([^"]*)"', metadata)), "image src that is an absolute https:// URL"),
+        (all(to.startswith("https://") for to in re.findall(r"\]\(([^)]*)\)", metadata)), "Markdown links that are all absolute https:// URLs"),
     ]:
         assert found, f"the wheel's METADATA has no {what}, so a package index shows none"
     if declared:
         uv = tomllib.loads(Path("pyproject.toml").read_text())["tool"]["uv"]
         torch_index = next(i["url"] for i in uv["index"] if i["name"] == uv["sources"]["torch"]["index"])
+        source, hint = str(wheel), ""
+        if declared == "link":
+            link = re.search(r'pip install "(git\+https://[^"]+)"', Path("README.md").read_text(encoding="utf-8"))
+            assert link, 'README.md shows no `pip install "git+https://..."` command'
+            commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+            source = f"{link[1]}@{commit}"
+            hint = f"\nThe case installs commit {commit} from {link[1]}: if it is not on GitHub, push it first."
         locked = tmp_path / "locked.txt"
         # PyPI ranks first, so only the lock's `+cu130` torch comes from the torch index: that index
         # sends `cuda-toolkit` to a host outside the network's reach.
         for step in (["uv", "export", "--frozen", "--no-dev", "--no-default-groups", "--no-hashes",
                       "--no-emit-project", "-o", str(locked)],
-                     ["uv", "pip", "install", "--python", str(python), str(wheel), "-c", str(locked),
+                     ["uv", "pip", "install", "--python", str(python), source, "-c", str(locked),
                       "--default-index", torch_index, "--index", "https://pypi.org/simple",
                       "--index-strategy", "unsafe-best-match"]):
             done = subprocess.run(step, capture_output=True, text=True, check=False)
-            assert done.returncode == 0, f"`{' '.join(step[:3])}` for the wheel's declared dependencies: {done.stderr[-500:]}"
+            assert done.returncode == 0, f"`{' '.join(step[:3])}` for the wheel's declared dependencies: {done.stderr[-500:]}{hint}"
         # A wandb key reaches the run, and `wandb` is not a declared dependency, so `train` must run unlogged.
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "WANDB_API_KEY")}
         env |= {"WANDB_MODE": "disabled", "WANDB_API_KEY": "x", "HOME": str(tmp_path)}
@@ -414,6 +425,12 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
     where = subprocess.run([python, "-c", "import poseydon; print(poseydon.__file__)"], cwd=empty, env=env,
                            capture_output=True, text=True, check=True).stdout
     assert str(tmp_path) in where, f"poseydon was imported from {where.strip()}, not from the wheel"
+    if declared == "link":
+        site = Path(where.strip()).parents[1]
+        assert site.is_relative_to(tmp_path / "venv"), f"poseydon was imported from {where.strip()}, not from the new environment"
+        direct = next(site.glob("poseydon-*.dist-info/direct_url.json"))
+        installed = json.loads(direct.read_text(encoding="utf-8"))["vcs_info"]["commit_id"]
+        assert installed == commit, f"the link installed commit {installed}, not the tested {commit}"
     listed = ""
     for command in commands:
         if isinstance(command, str):

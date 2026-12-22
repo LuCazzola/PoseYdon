@@ -76,6 +76,10 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   dependencies installed alone (off in `gate`; meant for the nightly run).
 - `test_generated_glb`, once per registered model, in the default `synthetic` run. It builds `synthetic_glb` itself,
   trains a few steps, exports one clip with `--format glb`, and checks the node names, parents and frame count read back.
+- `test_wheel_outside_the_checkout[quickstart-link-declared-deps]`, only with `POSEYDON_WHEEL_DECLARED_DEPS=1`: the
+  same quickstart, with poseydon installed from the repository link that `README.md` shows, at the commit of `HEAD`
+  and with the dependency versions of `uv.lock`. It tests the commit, not the working copy. A commit that is not on
+  GitHub fails the case, with a message that says to push it.
 
 `tests/test_sampling.py` needs no corpus: every registered process and sampler runs against the exact
 denoiser of Gaussian data ([Operations](../user-guide/operations.md)), so a broken schedule, `to_z0` or
@@ -100,7 +104,7 @@ sibling modules, because those tools run with a bare `python3`. The scan reads e
 statement with `ast`, including ones inside a function.
 `pip install poseydon` brings only `[project] dependencies` (`pyproject.toml`), while `uv sync` adds the
 `dev` and `train` groups and `test_wheel_outside_the_checkout` borrows that environment outside its
-`quickstart-declared-deps` case, so a second scan checks the library's third-party imports: each module's
+two `declared-deps` cases, so a second scan checks the library's third-party imports: each module's
 distribution (found through `importlib.metadata`, or the module's own name when nothing installed
 provides it) is a `[project]` dependency. A package only a dependency group provides (`wandb`,
 `transformers`, `fbx`) is imported inside a function, or inside a `try` whose handler catches
