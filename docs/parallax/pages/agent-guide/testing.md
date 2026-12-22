@@ -69,8 +69,10 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   `HELD` of the clip's frames, root-relative, as a fraction of its extent. Last the model generates on each rig. Every
   exported file must have the source rig's structure and the frame count asked.
 - `test_rig_matches_the_dataset`: a `Rig` made from the raw files and one loaded from the prepared corpus give the
-  features `MotionDataset` gives, on every moving clip of `synthetic`. A loaded one gives them on `synthetic_glb` too, whose chain
-  reorders the joints (`bfs_order`), on the clips no `clips:` op cut. A `Rig` with no clip is refused.
+  features `MotionDataset` gives, on every moving clip of `synthetic`. A loaded one gives them on `synthetic_glb` too,
+  whose chain reorders the joints (`bfs_order`), on the clips no `clips:` op cut. There `Rig.restore` must also bring
+  each prepared clip back onto the source rig, and each joint that `prune_unskinned` keeps must be where the source has
+  it. A `Rig` with no clip is refused.
 - `test_guide_snippets`: every Python block of the User Guide's `#own-python` section, at most 15 lines each, runs from
   the built wheel in an empty folder, and the clip the first one restores is compared with its source.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,

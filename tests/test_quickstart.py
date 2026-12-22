@@ -504,7 +504,10 @@ def test_generated_glb(model: str, tmp_path, request, monkeypatch):
 
 
 def test_rig_matches_the_dataset(request):
-    """A `Rig` made from the raw files and one loaded from the prepared corpus give the features `MotionDataset` gives."""
+    """A `Rig` made from the raw files and one loaded from the prepared corpus give the features `MotionDataset` gives.
+
+    A clip that a loaded `Rig` prepared also goes back onto the source rig.
+    """
     if request.config.getoption("--dataset") != synthetic.NAME:
         pytest.skip("the Rig is compared with the dataset on the synthetic corpus")
     import synthetic_glb  # noqa: PLC0415 - the GLB corpus is built by this test, so it is imported where it is used
@@ -541,12 +544,26 @@ def test_rig_matches_the_dataset(request):
         if tuple(int(v) for v in window) != (0, raw.n_frames, 1):
             continue   # a `clips:` op cut it, and `Rig` does not run those
         want = _whole_clip(dataset, record).features
-        got = rig.features(rig.prepare(raw))
+        prepared = rig.prepare(raw)
+        got = rig.features(prepared)
         what = f"{record.skeleton}/{record.action} on synthetic_glb, the Rig loaded from the corpus"
         assert got.shape == want.shape, f"{what}: {got.shape}, the dataset gives {want.shape}"
         np.testing.assert_allclose(got, want, rtol=0, atol=1e-5, err_msg=what)
+        names = rig.restore(prepared.anim).names
+        assert names == raw.names, f"{what}, the way back without `like`: joints {names}, the source has {raw.names}"
+        back = rig.restore(prepared.anim, like=prepared)
+        assert back.names == raw.names, f"{what}, the way back: joints {back.names}, the source has {raw.names}"
+        np.testing.assert_array_equal(back.parents, raw.parents, err_msg=f"{what}, the way back: parents")
+        assert back.n_frames == raw.n_frames, f"{what}, the way back: {back.n_frames} frames of {raw.n_frames}"
+        # A joint `prune_unskinned` removed comes back at its bind; `test_roundtrip.py` judges it (`_pruned_tolerance`).
+        kept = [j for j, name in enumerate(raw.names) if name not in synthetic_glb.REMOVED]
+        place = raw.global_positions()
+        extent = np.ptp(place[0], axis=0).max()
+        np.testing.assert_allclose(back.global_positions()[:, kept], place[:, kept], rtol=0, atol=TOL * extent,
+                                   err_msg=f"{what}, the way back: joint positions")
         compared[record.skeleton] = compared.get(record.skeleton, 0) + 1
-    assert len(compared) >= 3, f"clips of only {sorted(compared)} were compared"
+    expected = {rig.name for rig in synthetic_glb.RIGS if rig.expect == "kept"}
+    assert set(compared) == expected, f"clips of {sorted(compared)} were compared, expected {sorted(expected)}"
 
     source = synthetic.RAW / "source" / synthetic.RIGS[0].name
     manifest = synthetic.ROOT / "rigs" / synthetic.RIGS[0].name / "manifest.yaml"
