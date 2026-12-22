@@ -501,3 +501,125 @@ def test_generated_glb(model: str, tmp_path, request, monkeypatch):
     assert back.names == source.names, f"{what}: node names differ from the source GLB"
     np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
     assert len(back.frames()) == frames, f"{what}: {len(back.frames())} frames, asked for {frames}"
+
+
+def test_rig_matches_the_dataset(request):
+    """A `Rig` made from the raw files and one loaded from the prepared corpus give the features `MotionDataset` gives."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the Rig is compared with the dataset on the synthetic corpus")
+    import synthetic_glb  # noqa: PLC0415 - the GLB corpus is built by this test, so it is imported where it is used
+    from poseydon import Rig  # noqa: PLC0415 - imported here, so a missing `Rig` fails these tests alone
+    from poseydon.build.sources import SOURCES  # noqa: PLC0415 - only this test reads a raw GLB clip
+    from poseydon.core.skeleton import SkeletonManifest  # noqa: PLC0415 - only this test loads a manifest itself
+
+    dataset = build_dataset(load(SampleConfig, "sample", RUN))
+    for rig in synthetic.RIGS:
+        source = synthetic.RAW / "source" / rig.name
+        manifest = synthetic.ROOT / "rigs" / rig.name / "manifest.yaml"
+        made = Rig.from_files(source / "rest.bvh", sorted(source.glob("*.bvh")), manifest)
+        loaded = Rig.load(synthetic.ROOT, rig.name)
+        for clip in synthetic.CLIPS[1:]:
+            want = _whole_clip(dataset, find_clip(dataset, rig.name, clip.action)).features
+            raw = BVH.read(source / f"{clip.action}.bvh").to_animation()
+            for how, one in (("made from files", made), ("loaded from the corpus", loaded)):
+                got = one.features(one.prepare(raw))
+                what = f"{rig.name}/{clip.action}, the Rig {how}"
+                assert got.shape == want.shape, f"{what}: {got.shape}, the dataset gives {want.shape}"
+                np.testing.assert_allclose(got, want, rtol=0, atol=1e-6, err_msg=what)
+
+    if not _GLB_BUILT:
+        synthetic_glb.build()
+        _GLB_BUILT["done"] = True
+    dataset = build_dataset(load(SampleConfig, "sample", RUN_GLB))
+    data = load_data("synthetic_glb")
+    compared: dict[str, int] = {}
+    for record in dataset.records:
+        manifest = SkeletonManifest.load(synthetic_glb.ROOT / "rigs" / record.skeleton / "manifest.yaml")
+        raw = SOURCES.build(data.source).clip(data, manifest, record.action).anim
+        rig = Rig.load(synthetic_glb.ROOT, record.skeleton, contact=dataset.contact)
+        window = rig.record.clip_params[record.action]["frames"]["window"]
+        if tuple(int(v) for v in window) != (0, raw.n_frames, 1):
+            continue   # a `clips:` op cut it, and `Rig` does not run those
+        want = _whole_clip(dataset, record).features
+        got = rig.features(rig.prepare(raw))
+        what = f"{record.skeleton}/{record.action} on synthetic_glb, the Rig loaded from the corpus"
+        assert got.shape == want.shape, f"{what}: {got.shape}, the dataset gives {want.shape}"
+        np.testing.assert_allclose(got, want, rtol=0, atol=1e-5, err_msg=what)
+        compared[record.skeleton] = compared.get(record.skeleton, 0) + 1
+    assert len(compared) >= 3, f"clips of only {sorted(compared)} were compared"
+
+    source = synthetic.RAW / "source" / synthetic.RIGS[0].name
+    manifest = synthetic.ROOT / "rigs" / synthetic.RIGS[0].name / "manifest.yaml"
+    with pytest.raises(ValueError, match="statistics"):
+        Rig.from_files(source / "rest.bvh", [], manifest)
+
+
+GUIDE = Path("docs/parallax/pages/user-guide/index.md")
+SNIPPET_LINES = 15
+
+
+def test_guide_snippets(tmp_path, monkeypatch):
+    """Every Python block of the User Guide's `#own-python` section, run from the built wheel in an empty folder."""
+    import dataclasses  # noqa: PLC0415 - only this test edits a parsed BVH
+
+    page = GUIDE.read_text(encoding="utf-8")
+    heading = re.search(r"^## .*#own-python.*$", page, re.MULTILINE)
+    assert heading, f"{GUIDE} has no `#own-python` section"
+    section = re.split(r"^## ", page[heading.end():], flags=re.MULTILINE)[0]
+    blocks = re.findall(r"^```python\n(.*?)^```$", section, re.MULTILINE | re.DOTALL)
+    assert blocks, f"{GUIDE}: the `#own-python` section has no Python block"
+    for number, block in enumerate(blocks, 1):
+        count = sum(1 for line in block.splitlines() if line.strip())
+        assert count <= SNIPPET_LINES, f"snippet {number} has {count} lines, {SNIPPET_LINES} at most"
+
+    python = tmp_path / "venv" / "bin" / "python"
+    for step in (["uv", "build", "--wheel", "-o", str(tmp_path / "dist")],
+                 ["uv", "venv", str(tmp_path / "venv"), "--python", sys.executable]):
+        subprocess.run(step, check=True, capture_output=True)
+    wheel = next((tmp_path / "dist").glob("*.whl"))
+    subprocess.run(["uv", "pip", "install", "--python", str(python), "--no-deps", str(wheel)], check=True,
+                   capture_output=True)
+    env = {**os.environ, "PYTHONPATH": str(Path(np.__file__).parents[1])}
+    where = subprocess.run([python, "-c", "import poseydon; print(poseydon.__file__)"], cwd=tmp_path, env=env,
+                           capture_output=True, text=True, check=True).stdout
+    assert str(tmp_path) in where, f"poseydon was imported from {where.strip()}, not from the wheel"
+
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    with monkeypatch.context() as here:
+        here.chdir(scratch)
+        synthetic.write_raw()
+    for rig in synthetic.RIGS:
+        empty = tmp_path / rig.name
+        folder = empty / "character"
+        folder.mkdir(parents=True)
+        for path in (scratch / synthetic.RAW / "source" / rig.name).glob("*.bvh"):
+            shutil.copy(path, folder)
+        shutil.copy(scratch / synthetic.ROOT / "rigs" / rig.name / "manifest.yaml", folder)
+        # Every synthetic clip starts at the origin, so a restored clip that lost its start would not show.
+        walk = BVH.read(folder / "walk.bvh")
+        moved = walk.translations.copy()
+        for axis in {0, 1, 2} - {rig.up}:
+            moved[:, walk.names.index(rig.mover), axis] += 25.0
+        dataclasses.replace(walk, translations=moved).write(folder / "walk.bvh")
+        for number, block in enumerate(blocks, 1):
+            run = subprocess.run([python, "-c", block], cwd=empty, env=env, capture_output=True, text=True, check=False)
+            assert run.returncode == 0, f"snippet {number} on {rig.name}: {run.stderr[-500:]}"
+
+        source, back = BVH.read(folder / "walk.bvh"), BVH.read(empty / "restored.bvh")
+        what = f"snippet 1 on {rig.name}"
+        assert back.names == source.names, f"{what}: joint names differ from the source clip"
+        assert back.channels == source.channels, f"{what}: CHANNELS layout differs"
+        np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
+        assert back.rotations.shape[0] == source.rotations.shape[0], f"{what}: {back.rotations.shape[0]} frames"
+        # The constant locator above a promoted root is not restored by value (`RigRecord.fixed`).
+        above, root = set(), rig.manifest.get("promote_root")
+        joint = source.names.index(root) if root else 0
+        while source.parents[joint] >= 0:
+            joint = int(source.parents[joint])
+            above.add(joint)
+        keep = [j for j in range(len(source.names)) if j not in above]
+        want = source.to_animation().global_positions()
+        extent = np.ptp(want[0], axis=0).max()
+        np.testing.assert_allclose(back.to_animation().global_positions()[:, keep], want[:, keep], rtol=0,
+                                   atol=TOL * extent, err_msg=f"{what}: joint positions")

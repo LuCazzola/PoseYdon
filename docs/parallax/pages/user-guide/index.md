@@ -194,6 +194,48 @@ channel. A guard also leaves near-constant channels unscaled.
 | DDPM sampling, 200 frames × 100 steps | `2.97e-06 relative` |
 | DDIM sampling, 200 frames × 100 steps | `8.39e-07 relative` |
 
+## The same path in your own Python { #own-python data-kicker="Use it as a library" }
+
+A `Rig` holds what the toolbox knows about one character:
+
+- how its clips are prepared;
+- which of its joints a model sees;
+- the statistics of its features.
+
+It needs a rest pose, a few clips and the manifest of the character. It needs no config and no
+prepared corpus.
+
+This example reads the folder `character`. It prepares one clip and turns it into features. Then it brings the
+clip back onto the source rig.
+
+```python
+from pathlib import Path
+from poseydon import Rig
+from poseydon.io.bvh import BVH
+
+folder = Path("character")
+rig = Rig.from_files(folder / "rest.bvh", sorted(folder.glob("*.bvh")), folder / "manifest.yaml")
+source = BVH.read(folder / "walk.bvh").to_animation()
+
+prepared = rig.prepare(source)
+features = rig.features(prepared, keep_last=True)
+motion = rig.recover(features, like=prepared)
+restored = rig.restore(motion, like=prepared)
+BVH.from_animation(restored, channels=rig.source_channels).write("restored.bvh")
+```
+
+Features do not hold where a clip starts, nor which way it faces in the source file. The argument `like` takes both
+from the prepared clip. It also gives back the translation of single joints, when the length of the clip is the same.
+
+A generated clip has no source clip. Without `like`, it starts at the origin and faces as the rest pose does.
+
+A velocity needs two frames, so features are one frame shorter than the clip. The option `keep_last` holds the
+last pose for one more frame, and the length stays the same.
+
+A rig made from files fits its statistics on the clips it gets. It stands the character on its lowest joint,
+because files alone hold no mesh cache. To use a model trained on a prepared corpus, load the rig from that corpus
+with `Rig.load`.
+
 ## Follow one clip, chapter by chapter { data-kicker="How to read this guide" }
 
 Each chapter opens one part of the toolbox, in the order a clip meets it. Read them in order:

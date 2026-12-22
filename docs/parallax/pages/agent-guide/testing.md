@@ -52,7 +52,7 @@ part of the library, break that part and watch a synthetic run go red; where rea
 machine, the same break must go red there too. Neither corpus reads an FBX file, grounds on a mesh
 (`ground: mesh`) or builds a Truebones rest asset: those run only on the real corpora.
 
-`tests/test_quickstart.py` holds three tests ([what they assert](../user-guide/verification.md)):
+`tests/test_quickstart.py` holds five tests ([what they assert](../user-guide/verification.md)):
 
 - `test_quickstart`, once per registered model, on `synthetic` only. The corpus has no joint-name cache,
   so `joint_names` must fail on the first clip and name the cache path in the corpus's own `cache_dir`.
@@ -68,6 +68,11 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   `operation: {type: inbetween, ...}` in 4 strided steps, whose last is not step 0, and the held frames must be within
   `HELD` of the clip's frames, root-relative, as a fraction of its extent. Last the model generates on each rig. Every
   exported file must have the source rig's structure and the frame count asked.
+- `test_rig_matches_the_dataset`: a `Rig` made from the raw files and one loaded from the prepared corpus give the
+  features `MotionDataset` gives, on every moving clip of `synthetic`. A loaded one gives them on `synthetic_glb` too, whose chain
+  reorders the joints (`bfs_order`), on the clips no `clips:` op cut. A `Rig` with no clip is refused.
+- `test_guide_snippets`: every Python block of the User Guide's `#own-python` section, at most 15 lines each, runs from
+  the built wheel in an empty folder, and the clip the first one restores is compared with its source.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
   once per command and through the whole quickstart (prepare, train, sample, export), once as
   commands, once as Python through `poseydon.api`, and once as commands on a model, a prepare stage and a clip op the user
