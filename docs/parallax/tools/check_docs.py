@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Checks docs against the repo with no model in the loop: paths named in docs exist, User
 Guide pages name their code, API stubs match the packages, and each ```parallax block has the
-shape of its kind and cites only what exists (tools/blocks.py). A pass means paths match, not
-that what the docs say is right.
+shape of its kind and cites only what exists (tools/blocks.py), and each colour of
+stylesheets/palette.css that holds text reads on its ground. A pass means paths match, not that
+what the docs say is right.
 
 With --style it lists instead the sentences of more than 20 words in the User Guide pages that
 follow the short-sentence style (`user_guide_style = "ste100"` in parallax.toml, minus the pages
@@ -285,6 +286,44 @@ def check_api_stubs(cfg):
             problems.append(f"{rel}: not in the mkdocs nav")
     return problems
 
+# The colours of stylesheets/palette.css that hold text, and the ground each is read on.
+# Material's dark ground is hsl(225, 15%, 14%).
+GROUNDS = {"light": "#ffffff", "dark": "#1e2129"}
+TEXT_PAIRS = [("--px-lead-1", "ground", "links"), ("--px-lead-2-deep", "ground", "lead-2 text"),
+              ("--px-ink", "ground", "headings"), ("#ffffff", "--px-lead-1-deep", "the current page and the next-page band")]
+MIN_CONTRAST = 4.5
+COLOUR = re.compile(r"(--px-[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})\b")
+
+
+def luminance(hex_colour):
+    def channel(c):
+        c = int(c, 16) / 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (channel(hex_colour[i:i + 2]) for i in (1, 3, 5))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    high, low = sorted((luminance(a), luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def check_palette():
+    path = PAGES / "stylesheets" / "palette.css"
+    if not path.is_file():
+        return []
+    text = re.sub(r"/\*.*?\*/", "", path.read_text(), flags=re.S)
+    light = dict(COLOUR.findall(text.split("[data-md-color-scheme")[0]))
+    dark = dict(light, **dict(COLOUR.findall("".join(text.split("[data-md-color-scheme")[1:]))))
+    problems = []
+    for scheme, colours in (("light", light), ("dark", dark)):
+        colours = dict(colours, ground=GROUNDS[scheme])
+        for fg, bg, use in TEXT_PAIRS:
+            a, b = colours.get(fg, fg), colours.get(bg, bg)
+            if a.startswith("#") and b.startswith("#") and contrast(a, b) < MIN_CONTRAST:
+                problems.append(f"{path.relative_to(REPO)}: {scheme}: {fg} on {bg} ({use}) has {contrast(a, b):.1f}:1, below {MIN_CONTRAST}:1")
+    return problems
+
 
 def main():
     cfg = load_config()
@@ -300,6 +339,7 @@ def main():
         needs_code = page.is_relative_to(guide) and page.name != "index.md"
         problems += check_page(page, rel, needs_code, names)
     problems += check_api_stubs(cfg)
+    problems += check_palette()
     print("\n".join(problems) or "docs check passed")
     return 1 if problems else 0
 
