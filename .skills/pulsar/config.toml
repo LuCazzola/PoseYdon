@@ -1,6 +1,6 @@
 # pulsar configuration for this repository
 
-version = "0.1.7"  # the plugin version that set up or last updated this repository
+version = "0.1.8"  # the plugin version that set up or last updated this repository
 
 [checks]
 # Used only when the repository has no .skills/azimuth/azimuth.toml, which otherwise defines the checks.
@@ -110,7 +110,7 @@ owner_branches = []
 # constellations, last runs. After each constellation pass the runner writes the state
 # the page reads to a Claude Sheet in your account: put its link here. /pulsar:init
 # creates the sheet and the page. Each write is one short session. Empty means no page.
-sheet = "https://claude.ai/artifact/C8JJ9vzdE32ETuW4kuwZsb"
+sheet = "https://claude.ai/artifact/9BAVtzHsvKRLMnNDRcL9Yj"
 
 [notify]
 # A push notification to your phone, through the Claude app, when something newly waits for
