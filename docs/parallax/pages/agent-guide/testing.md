@@ -26,8 +26,8 @@ the code or the reason.
 uv run pytest -q
 ```
 
-Two corpora are made in code, so without the FBX SDK the suite needs no licensed file (with it,
-`tests/test_verify.py` reads the real corpora, below). Both are what CI runs
+Two corpora are made in code, so the suite needs no licensed file (with the FBX SDK,
+`tests/test_verify.py` also reads the real corpora that are present, below). Both are what CI runs
 (`.github/workflows/tests.yml`, with ruff, one `pytest` call per corpus) and what an agent runs anywhere:
 
 | `--dataset` | Made by | Raw source | Recipe |
@@ -183,9 +183,11 @@ formats, install it once (`scripts/fetch_third_party.sh --accept-fbx-license`, t
   config's `paths.raw`.
 - There is one round-trip test per clip, so `-k Rig` or `-k Rig/action` narrows a run.
 - On any other dataset the round-trip tests need its prepared corpus and its raw vendor files,
-  which are licensed and not in git. `tests/test_verify.py` reads the prepared `truebones` and `unimate` corpora in `data/`
-  whatever `--dataset` says, and its only skip is the missing SDK: with the SDK installed and those
-  corpora absent, its tests fail rather than skip.
+  which are licensed and not in git.
+- `tests/test_verify.py` reads the prepared `truebones` and `unimate` corpora in `data/` and their raw
+  files, whatever `--dataset` says. With the SDK installed, a test there skips when one of its corpus's
+  folders in `CORPUS_FOLDERS` (in that file) is absent, and the reason names that folder. A corpus that is
+  present but half-built or broken fails. The tests that read no corpus still run.
 
 ## What an agent may not change
 
