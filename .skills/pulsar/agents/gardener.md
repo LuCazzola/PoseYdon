@@ -2,7 +2,7 @@
 name: gardener
 can: code
 model: claude-opus-5-6
-effort: medium
+effort: high
 max_minutes: 90
 max_tasks: 2
 ---
