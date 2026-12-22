@@ -1,8 +1,8 @@
 ---
 name: planner
 can: plan
-model: claude-opus-5-6
-effort: medium
+model: claude-fable-5-2
+effort: high
 max_minutes: 45
 max_tasks: 8
 ---

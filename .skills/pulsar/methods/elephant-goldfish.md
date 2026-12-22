@@ -8,15 +8,15 @@ If this session cannot start subagents, say so in your record and use `.skills/p
 
 ## The model of each goldfish
 
-You choose the model when you start a goldfish, by how hard its job is. You run on the strongest model; a goldfish needs only as much as its brief leaves to it.
+You choose the model when you start a goldfish, by how hard its job is. You run on Opus 5.6 at high effort; a goldfish needs only as much as its brief leaves to it.
 
-| The job | Model |
-| --- | --- |
-| Mechanical: rename, move, reformat, the same edit in many files, a test copied from a pattern | `haiku` |
-| Ordinary: code and tests from a brief that leaves no design choice | `sonnet` |
-| Hard: concurrency, numerics, security, an algorithm, code where a subtle error passes the tests; and every readiness goldfish | `opus` |
+| The job | Model | Effort |
+| --- | --- | --- |
+| Mechanical: rename, move, reformat, the same edit in many files, a test copied from a pattern | `haiku` | `medium` |
+| Ordinary: code and tests from a brief that leaves no design choice | `sonnet` | `medium` |
+| Hard: concurrency, numerics, security, an algorithm, code where a subtle error passes the tests; and every readiness goldfish | `opus` | `high` |
 
-Start every goldfish with the effort `medium`. The names resolve to Haiku 5.5, Sonnet 5.6 and Opus 5.6.
+Start every goldfish with the effort of its row. The names resolve to Haiku 5.5, Sonnet 5.6 and Opus 5.6.
 
 A goldfish that leaves a gap gets the next model up in the next round, never the same one. Write the model you chose, and why, under "Decisions" in the brief.
 

@@ -3,7 +3,7 @@ name: builder
 can: code
 method: elephant-goldfish
 model: claude-opus-5-6
-effort: medium
+effort: high
 max_minutes: 120
 max_tasks: 3
 ---
