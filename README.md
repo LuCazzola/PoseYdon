@@ -50,6 +50,15 @@ choice with the measurement behind it.
 
 ## Start here
 
+To use PoseYdon in your own folder, install it from this repository. It needs Linux x86-64, Python 3.11 and git:
+
+```bash
+pip install "git+https://github.com/LuCazzola/PoseYdon"
+poseydon list
+```
+
+To work on PoseYdon itself, clone it.
+
 Linux x86-64 and [uv](https://docs.astral.sh/uv/) are the only host requirements;
 `uv run` builds `.venv` (Python 3.11, CUDA torch) from `uv.lock` on first use.
 
@@ -71,9 +80,9 @@ uv sync --group fbx
 
 | | |
 |---|---|
-| [Design rationale](docs/parallax/pages/user-guide/index.md) | how the pieces fit, and why they are separate |
-| [The round trip](docs/parallax/pages/user-guide/round-trip.md) | a character in, generated motion back out on that same character |
-| [Agent Guide](docs/parallax/pages/agent-guide/index.md) | the map of the repo, recipes, testing, glossary |
+| [Design rationale](https://lucazzola.github.io/PoseYdon/user-guide/) | how the pieces fit, and why they are separate |
+| [The round trip](https://lucazzola.github.io/PoseYdon/user-guide/round-trip/) | a character in, generated motion back out on that same character |
+| [Agent Guide](https://lucazzola.github.io/PoseYdon/agent-guide/) | the map of the repo, recipes, testing, glossary |
 | [Documentation](https://lucazzola.github.io/PoseYdon/) | the whole site: guides, the map of the repo, issues & ideas, API |
 
 ## Layout
