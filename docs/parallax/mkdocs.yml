@@ -74,6 +74,7 @@ extra_javascript:
   - path: javascripts/mermaid.js
     type: module
   - path: javascripts/parallax.js
+    type: module
 
 nav:
   - Home: index.md

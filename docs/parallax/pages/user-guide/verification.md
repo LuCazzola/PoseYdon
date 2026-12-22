@@ -12,7 +12,7 @@ reads, so a one-frame rest pose is left out) through the reduction
 leg and the features leg, writes a file, and compares that file with the **raw source**
 read through the dataset's own `source:`. The docstring calls the raw source "the one
 reference the pipeline did not produce". It asserts exactly what the trip promises and
-leaves out what is lost by design (see [The round trip](round-trip.md#what-the-trip-loses-by-design)).
+leaves out what is lost by design (see [The round trip](round-trip.md#test)).
 There is one test per clip, so `-k Rig/action` narrows a run.
 
 ## Two corpora made in code stand in for the licensed ones

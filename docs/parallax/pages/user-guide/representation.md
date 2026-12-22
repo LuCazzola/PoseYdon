@@ -22,7 +22,7 @@ representation without rotations, instead of reading whatever sits at `[..., 3:9
 The corpus stores the canonical animation, not features, so adding a representation
 means one registered class and a stage-2 rebuild: `stats.npz` is checked against the
 spec, and a change of rotation layout also changes `skeleton.npz` (see
-[The round trip](round-trip.md#two-stages-on-disk-each-file-with-one-writer)).
+[The round trip](round-trip.md#preparation-on-disk)).
 
 ## Statistics follow the active spec and are invertible
 
