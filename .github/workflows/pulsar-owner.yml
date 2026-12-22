@@ -1,21 +1,6 @@
-# pulsar: the owner's pull requests merge without the reviewer.
-#
-# The default branch accepts a merge only with the status `pulsar/review`. The reviewer posts
-# it on the agents' pull requests, whose branches are under `agents/pulsar/`. This workflow
-# posts it on every other pull request, so pulsar stays out of the owner's own work.
-# The pull request that brings a collection branch (`agents/pulsar/main`) into the default
-# branch gets no status here: the owner approves it with `pulsar approve <pr>`.
-# It does nothing when `[review] scope = "all"` in `.skills/pulsar/config.toml`: the reviewer
-# then decides every pull request.
-# With the agents' own GitHub App (`[identity] github_app`), a pull request that the app's bot
-# opened, or that it pushed to, gets no status here, whatever its branch: GitHub names
-# the author and the sender, and an agent cannot choose them as it chooses a branch name. A
-# pull request with a commit that GitHub links to the bot gets none either, so a later push of
-# the owner does not pass the bot's work. A commit's author is text an agent can write, so that
-# test catches mistakes, not intent: the guard keeps agents off the owner's branches.
-#
-# `pull_request_target` runs this file as it is on the base branch, so a pull request cannot
-# change the rule that judges it. The job checks out no code.
+# pulsar: posts the status `pulsar/review` on the owner's pull requests, so they merge without the reviewer.
+# No status for a collection branch, for the agents' branches and app, or with `[review] scope = "all"`.
+# `pull_request_target` runs this file from the base branch: a pull request cannot change its judge.
 name: pulsar owner
 on:
   pull_request_target:

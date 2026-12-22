@@ -64,10 +64,9 @@ PROTECTED = (
     ".claude/settings.json",
     ".github/workflows/pulsar-owner.yml",
 )
-# The files of the sibling plugins that decide what passes: azimuth's rules, settings, tools
-# and git hook, and parallax's settings, tools and dependencies. Not `mkdocs.yml`: its nav gets
-# each new page, and the docs are the agents' work. Protected from agent sessions only;
-# a person's own session edits them freely. Where a sibling is not installed they do not exist.
+# The sibling plugins' files that decide what passes, kept from agent sessions only: azimuth's
+# rules, settings, tools and git hook; parallax's settings, tools and dependencies. Not
+# `mkdocs.yml`: agents add each new page to its nav.
 SIBLINGS = (
     ".skills/azimuth/azimuth.toml",
     ".skills/azimuth/RULES.md",

@@ -31,7 +31,7 @@ You are one session of a pulsar agent. Sessions are disposable: everything the n
 
 Move an issue only with `python3 .skills/azimuth/tools/set_state.py <n> <state>`: it applies the repository's own label names and removes every other state label. Never set or remove a state label by hand, and never create one: a second label for one state shows the issue in two states. Without azimuth, set the label named after the state with `gh api` and remove the previous state's label.
 
-**The checks.** `python3 .skills/azimuth/tools/check.py --full`. Without azimuth, every command under `[checks]` in `.skills/pulsar/config.toml`.
+**The checks.** `python3 .skills/azimuth/tools/check.py --full`. Without azimuth, every command under `[checks]` in `.skills/pulsar/config.toml`. Run them in the foreground. When the shell stops them for their time (the Bash tool says the command timed out), that is no result: do not run them again and do not change code for it. End the session with the first line `blocked: the shell stopped the checks after <n> minutes; [ci] check_minutes in .skills/pulsar/config.toml is <its value>`.
 
 **The target branch.** The prompt that started you names it: your constellation merges there. It is the default branch unless the constellation says otherwise (a release line such as `release-1.1`). Where this file says "the default branch" for work, read "the target branch".
 
