@@ -1,10 +1,10 @@
 # How the User Guide is written. "ste100": short sentences in the manner of ASD-STE100 (the rules
 # are in parallax:sync, "Writing the User Guide"). "free": no sentence rules.
-version = "0.1.4"  # the plugin version that set up or last updated these docs
+version = "0.1.5"  # the plugin version that set up or last updated these docs
 user_guide_style = "ste100"
 # Pages not yet rewritten in that style, from docs/parallax/pages/, e.g. ["user-guide/cache.md"].
 # `check_docs.py --style` skips them; take a page off the list when you rewrite it.
-style_pending = ["user-guide/configuration.md", "user-guide/generation.md", "user-guide/index.md", "user-guide/representation.md", "user-guide/verification.md"]
+style_pending = []
 source_roots = ["src"]   # where packages live, for API stubs
 ignore = ["*.log", "*.lock"]         # generated files: these do not count as code for the sync hook
 

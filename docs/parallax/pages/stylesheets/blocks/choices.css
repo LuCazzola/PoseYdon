@@ -1,0 +1,43 @@
+/* parallax component `choices`: options the reader sets, and the text that follows from them. */
+.md-typeset figure.px.px-choices { margin: 0; text-align: left; }
+.px-choices-card { display: flex; flex-direction: column; gap: 14px; }
+.px-choices-group { display: flex; flex-direction: column; gap: 6px; }
+.px-choices-head { font: 600 12px/1.4 var(--md-text-font-family, inherit); color: var(--px-muted); }
+.px-choices-label { text-transform: uppercase; }
+.md-typeset .px-choices .px-switch { margin: 0; gap: 6px; }
+
+/* pick: many, as toggle chips in each option's tone; off is white and struck through. */
+.px-choices-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.md-typeset .px-choices-chips button { min-height: 40px; padding: 0 12px; border: 1.5px solid var(--px-tone, var(--px-lead-1)); border-radius: 8px; background: var(--px-tone, var(--px-lead-1)); color: #fff; font: 500 12.5px var(--md-code-font-family, monospace); cursor: pointer; }
+.md-typeset .px-choices-chips button:is([data-tone="lead-2"], [data-tone="muted"]) { color: var(--px-ink); }
+[data-md-color-scheme="slate"] .md-typeset .px-choices-chips button[aria-pressed="true"]:not([data-tone="deep"]) { color: var(--md-default-bg-color); }
+.md-typeset .px-choices-chips button[aria-pressed="false"] { border-color: color-mix(in srgb, var(--px-muted) 35%, var(--md-default-bg-color)); background: var(--md-default-bg-color); color: var(--px-muted); text-decoration: line-through; }
+.md-typeset .px-choices-chips button[aria-disabled="true"] { cursor: default; }
+
+/* bar: one cell per number of each picked option, in its tone. */
+.px-choices-bar { display: flex; gap: 2px; height: 18px; }
+.px-choices-bar span { flex: 1 1 0; border-radius: 2px; background: var(--px-tone, var(--px-lead-1)); }
+
+/* The text: dark, in the code face; a value that differs from the defaults in lead-2. */
+.md-typeset pre.px-choices-text { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--px-hero); color: var(--px-hero-text); font: 12.5px/1.6 var(--md-code-font-family, monospace); white-space: pre-wrap; overflow-x: auto; }
+.md-typeset .px-choices pre.px-choices-text > code { padding: 0 2em 0 0; background: none; color: inherit; font: inherit; white-space: inherit; word-break: normal; overflow-wrap: break-word; box-shadow: none; }
+.px-choices-changed { color: var(--px-lead-2); }
+.px-choices-same { color: color-mix(in srgb, var(--px-hero-text) 70%, var(--px-hero)); }
+.md-typeset .px-choices-note { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--px-muted); }
+
+/* Beside: the file left (its path over it), the options right in a white card. */
+.md-typeset figure.px.px-choices-side { display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch; }
+.px-choices-out { flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.md-typeset .px-choices-file { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12px; color: var(--px-muted); }
+.md-typeset .px-choices-file code { padding: 0; background: none; color: var(--px-muted); font-size: 13px; }
+.md-typeset .px-choices-side pre.px-choices-text { padding: 16px 18px; border-radius: 14px; font-size: 13px; line-height: 1.75; white-space: pre; }
+.md-typeset .px-choices-side .px-choices-card { flex: 1 1 380px; min-width: 0; gap: 12px; padding: 18px; border: 1px solid var(--px-card-line); border-radius: 14px; background: var(--md-default-bg-color); }
+.px-choices-title { font: 700 17px var(--px-heading-font, inherit); color: var(--px-ink); }
+.px-choices-options { display: flex; flex-direction: column; gap: 12px; }
+.md-typeset .px-choices-options button { display: flex; flex-direction: column; gap: 4px; min-height: 64px; padding: 10px 14px; border: 1.5px solid var(--px-card-line); border-radius: 10px; background: var(--md-default-bg-color); text-align: left; cursor: pointer; }
+.md-typeset .px-choices-options button[aria-pressed="true"] { border-color: var(--px-lead-2); background: var(--px-lead-2-tint); }
+.px-choices-cmd { font: 13px var(--md-code-font-family, monospace); color: var(--px-lead-1-deep); }
+.px-choices-say { font-size: 13.5px; line-height: 1.3; color: var(--px-text); }
+/* A figure that brings its own card stands without the frame's card around it. */
+.md-typeset .px-figb:has(> figure.px-choices-side:only-child) { padding: 0; border: 0; background: none; }
+[data-md-color-scheme="slate"] .px-choices-cmd { color: var(--px-lead-1); }

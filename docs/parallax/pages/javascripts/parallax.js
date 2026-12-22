@@ -1,8 +1,11 @@
 // Draws the ```parallax blocks of the User Guide (flow, states, plot, compare, tabs, media) and
-// runs its stories: a figure that stays in view while the prose scrolls, each section lighting
-// its part. No library. A block that cannot be drawn stays on the page as its text, so the page
+// runs its stories (story.js). No library. A block that cannot be drawn stays on the page as its text, so the page
 // reads without JavaScript too. tools/blocks.py checks the same blocks and reads the same YAML
 // subset; test/test_blocks.py holds the two readers to the same answer.
+
+import * as KINDS from "./blocks/index.js";
+import { h, siteRoot } from "./blocks/kit.js";
+import { runStories } from "./story.js";
 
 const KEY = /^([A-Za-z_][\w-]*):(?:\s+(.*))?$/;
 
@@ -10,11 +13,24 @@ export function scalar(text) {
   if (text.length >= 2 && text[0] === text[text.length - 1] && "\"'".includes(text[0])) return text.slice(1, -1);
   if (text.startsWith("[") && text.endsWith("]")) {
     const inner = text.slice(1, -1).trim();
-    return inner ? inner.split(",").map((part) => scalar(part.trim())) : [];
+    return inner ? splitList(inner).map((part) => scalar(part.trim())) : [];
   }
   if (text === "true" || text === "false") return text === "true";
   if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text);
   return text;
+}
+
+// The entries of an inline list: split at commas, except inside a quoted entry ("a, b").
+function splitList(inner) {
+  const parts = [];
+  let part = "", quote = "";
+  for (const ch of inner) {
+    if (quote) { if (ch === quote) quote = ""; }
+    else if ((ch === '"' || ch === "'") && !part.trim()) quote = ch;
+    else if (ch === ",") { parts.push(part); part = ""; continue; }
+    part += ch;
+  }
+  return [...parts, part];
 }
 
 export function parse(source) {
@@ -123,184 +139,6 @@ export function compile(text) {
   return sum();
 }
 
-// ---- drawing -----------------------------------------------------------------------------
-const SVG = "http://www.w3.org/2000/svg";
-
-function h(tag, attrs = {}, ...children) {
-  const el = tag === "svg" || attrs.svg ? document.createElementNS(SVG, tag) : document.createElement(tag);
-  for (const [name, value] of Object.entries(attrs)) if (name !== "svg" && value != null) el.setAttribute(name, value);
-  el.append(...children.filter((child) => child != null && child !== ""));
-  return el;
-}
-
-function siteRoot() {
-  return new URL("../", import.meta.url);  // this file is <site>/javascripts/parallax.js
-}
-
-function codeLinks(item) {
-  const repo = document.querySelector("a.md-source")?.href?.replace(/\/$/, "");
-  const paths = [].concat(item.code || []);
-  if (!paths.length) return null;
-  const links = paths.map((path) => {
-    const code = h("code", {}, path);
-    return repo && repo.includes("github.com") ? h("a", { href: `${repo}/blob/HEAD/${path}` }, code) : code;
-  });
-  return h("p", { class: "px-code" }, "Code: ", ...links.flatMap((link, i) => (i ? [", ", link] : [link])));
-}
-
-// A picture made of parts (the steps of a flow, the states of a state picture). One part is
-// selected: by a click, or by the story that holds the figure (the event parallax:highlight).
-function partsFigure(kind, d, parts, extras) {
-  const figure = h("figure", { class: `px px-${kind}`, "data-direction": d.direction || "right" });
-  const detail = h("div", { class: "px-detail", "aria-live": "polite" });
-  const list = h("ol", { class: "px-chain" });
-  const buttons = parts.map((part) => {
-    const button = h("button", { type: "button", class: "px-part", "data-part": part.id }, part.label);
-    button.addEventListener("click", () => select(part.id));
-    list.append(h("li", {}, button));
-    return button;
-  });
-  const select = (id) => {
-    const part = parts.find((p) => p.id === id);
-    if (!part) return;
-    buttons.forEach((button) => button.classList.toggle("is-active", button.dataset.part === id));
-    detail.replaceChildren(h("strong", {}, part.label), part.text ? h("p", {}, part.text) : "", codeLinks(part) || "");
-    extras.onSelect?.(id);
-  };
-  figure.addEventListener("parallax:highlight", (event) => select(event.detail));
-  figure.append(...(extras.before || []), list, ...(extras.after || []), detail, d.title ? h("figcaption", {}, d.title) : "");
-  select(parts[0].id);
-  return { figure, list, buttons, select };
-}
-
-function flow(d) {
-  const variants = d.variants || [];
-  const switcher = variants.length ? h("div", { class: "px-switch", role: "group", "aria-label": "Variant" }) : null;
-  const rails = d.forward || d.back
-    ? [h("div", { class: "px-rails" }, d.forward ? h("span", { class: "px-forward" }, d.forward) : "", d.back ? h("span", { class: "px-back" }, d.back) : "")]
-    : [];
-  let shown = variants[0], ready = false;
-  // A step that only another variant has: selecting it (a story does) switches to that variant.
-  const reveal = (id) => {
-    const only = [].concat(d.steps.find((step) => step.id === id)?.only || []);
-    if (ready && only.length && !only.includes(shown)) show(only[0]);
-  };
-  const made = partsFigure("flow", d, d.steps, { before: [switcher, ...rails].filter(Boolean), onSelect: reveal });
-  const show = (variant) => {
-    shown = variant;
-    d.steps.forEach((step, i) => {
-      made.buttons[i].parentElement.hidden = Boolean(step.only) && ![].concat(step.only).includes(variant);
-    });
-    [...(switcher?.children || [])].forEach((b) => b.setAttribute("aria-pressed", String(b.textContent === variant)));
-  };
-  for (const name of variants) {
-    const button = h("button", { type: "button" }, name);
-    button.addEventListener("click", () => show(name));
-    switcher.append(button);
-  }
-  ready = true;
-  if (variants.length) show(variants[0]);
-  return made.figure;
-}
-
-function states(d) {
-  const moves = h("ul", { class: "px-moves" });
-  const rows = d.transitions.map((move) => {
-    const label = (id) => d.states.find((s) => s.id === id)?.label || id;
-    const row = h("li", {}, `${label(move.from)} → ${label(move.to)}`, move.label ? h("span", {}, move.label) : "");
-    moves.append(row);
-    return row;
-  });
-  return partsFigure("states", d, d.states, {
-    after: [moves],
-    onSelect: (id) => rows.forEach((row, i) => row.classList.toggle("is-active", d.transitions[i].from === id)),
-  }).figure;
-}
-
-function plot(d) {
-  const W = 640, H = 320, box = { l: 58, r: 18, t: 16, b: 46 };
-  const f = compile(d.expr);
-  const sx = (x) => box.l + ((x - d.x.min) / (d.x.max - d.x.min)) * (W - box.l - box.r);
-  const sy = (y) => H - box.b - ((y - d.y.min) / (d.y.max - d.y.min)) * (H - box.t - box.b);
-  const s = (tag, attrs, ...kids) => h(tag, { svg: true, ...attrs }, ...kids);
-  const curve = s("path", { class: "s1" });
-  const svg = h("svg", { class: "parallax-fig", viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img",
-    "aria-label": d.title || `${d.y.label} against ${d.x.label}` },
-  s("line", { class: "grid", x1: box.l, y1: sy(d.y.max), x2: W - box.r, y2: sy(d.y.max) }),
-  s("line", { class: "axis", x1: box.l, y1: sy(d.y.min), x2: W - box.r, y2: sy(d.y.min) }),
-  s("line", { class: "axis", x1: box.l, y1: sy(d.y.min), x2: box.l, y2: sy(d.y.max) }),
-  s("text", { class: "note", x: box.l, y: H - 26, "text-anchor": "middle" }, String(d.x.min)),
-  s("text", { class: "note", x: W - box.r, y: H - 26, "text-anchor": "end" }, String(d.x.max)),
-  s("text", { x: (box.l + W - box.r) / 2, y: H - 8, "text-anchor": "middle" }, d.x.label),
-  s("text", { class: "note", x: box.l - 8, y: sy(d.y.min), "text-anchor": "end" }, String(d.y.min)),
-  s("text", { class: "note", x: box.l - 8, y: sy(d.y.max) + 5, "text-anchor": "end" }, String(d.y.max)),
-  s("text", { x: 14, y: (box.t + H - box.b) / 2, "text-anchor": "middle", transform: `rotate(-90 14 ${(box.t + H - box.b) / 2})` }, d.y.label),
-  curve);
-  const draw = (value) => {
-    let path = "", pen = false;
-    for (let i = 0; i <= 200; i++) {
-      const x = d.x.min + (i / 200) * (d.x.max - d.x.min);
-      const y = f({ x, ...(d.param ? { [d.param.name]: value } : {}) });
-      if (!Number.isFinite(y)) { pen = false; continue; }
-      const clamped = Math.max(d.y.min, Math.min(d.y.max, y));
-      path += `${pen ? "L" : "M"}${sx(x).toFixed(1)},${sy(clamped).toFixed(1)}`;
-      pen = true;
-    }
-    curve.setAttribute("d", path);
-  };
-  const figure = h("figure", { class: "px px-plot" }, svg);
-  if (d.param) {
-    const start = d.param.value ?? d.param.min;
-    const out = h("output", {}, String(start));
-    const range = h("input", { type: "range", min: d.param.min, max: d.param.max, step: d.param.step ?? "any", value: start });
-    range.addEventListener("input", () => { out.textContent = range.value; draw(Number(range.value)); });
-    figure.append(h("label", { class: "px-slider" }, d.param.label || d.param.name, range, out));
-    draw(Number(start));
-  } else draw(0);
-  figure.append(codeLinks(d) || "", d.title ? h("figcaption", {}, d.title) : "");
-  return figure;
-}
-
-function compare(d) {
-  const pane = (side) => {
-    const p = d[side];
-    const content = p.image ? h("img", { src: new URL(p.image, siteRoot()).href, alt: p.label }) : h("div", { class: "px-text" }, p.text);
-    return h("div", { class: `px-pane px-${side}` }, content, h("span", { class: "px-tag" }, p.label));
-  };
-  const stage = h("div", { class: "px-stage" }, pane("before"), pane("after"));
-  const range = h("input", { type: "range", min: 0, max: 100, value: 50, "aria-label": `From ${d.before.label} to ${d.after.label}` });
-  range.addEventListener("input", () => stage.style.setProperty("--px-split", `${range.value}%`));
-  const made = d.script ? h("p", { class: "px-code" }, "Made by ", h("code", {}, d.script)) : "";
-  return h("figure", { class: "px px-compare" }, stage, range, made, d.title ? h("figcaption", {}, d.title) : "");
-}
-
-function tabs(d) {
-  const bar = h("div", { class: "px-switch", role: "tablist" });
-  const panes = d.tabs.map((tab, i) => {
-    const pane = h("pre", { role: "tabpanel" }, h("code", { class: tab.lang ? `language-${tab.lang}` : null }, String(tab.text)));
-    const button = h("button", { type: "button", role: "tab" }, tab.label);
-    button.addEventListener("click", () => panes.forEach((other, j) => {
-      other.pane.hidden = i !== j;
-      other.button.setAttribute("aria-pressed", String(i === j));
-    }));
-    bar.append(button);
-    return { pane, button };
-  });
-  const figure = h("figure", { class: "px px-tabs" }, bar, ...panes.map((p) => p.pane), d.title ? h("figcaption", {}, d.title) : "");
-  panes[0].button.click();
-  return figure;
-}
-
-function media(d) {
-  const url = new URL(d.src, siteRoot()).href;
-  const clip = /\.(mp4|webm)$/i.test(d.src)
-    ? h("video", { src: url, controls: "", muted: "", loop: "", playsinline: "", preload: "metadata", "aria-label": d.caption })
-    : h("img", { src: url, alt: d.caption, loading: "lazy" });
-  return h("figure", { class: "px px-media" }, clip, h("figcaption", {}, d.caption, " ", h("span", { class: "px-code" }, "Made by ", h("code", {}, d.script), ".")));
-}
-
-const KINDS = { flow, states, plot, compare, tabs, media };
-
 function drawBlocks() {
   for (const pre of document.querySelectorAll("pre.parallax-block")) {
     try {
@@ -313,82 +151,241 @@ function drawBlocks() {
   }
 }
 
-// A story: the section being read is the last one whose heading has passed a line a little
-// below the middle of the screen. It is worked out from the scroll position on each frame; a
-// band watched by an IntersectionObserver skips sections on a fast scroll and sticks between two.
-const READING_LINE = 0.58;
-
-function runStories() {
-  const stories = [...document.querySelectorAll(".parallax-story")].map((story) => ({
-    figure: story.querySelector(".parallax-figure"),
-    sections: [...story.querySelectorAll(".parallax-steps :is(h2, h3, h4)[id]")],
-    active: null,
-  })).filter((story) => story.figure && story.sections.length);
-  if (!stories.length) return;
-  const update = () => {
-    const line = window.innerHeight * READING_LINE;
-    for (const story of stories) {
-      let current = story.sections[0];
-      for (const section of story.sections) if (section.getBoundingClientRect().top <= line) current = section;
-      if (current.id === story.active) continue;
-      story.active = current.id;
-      story.sections.forEach((section) => section.classList.toggle("is-active", section === current));
-      for (const part of story.figure.querySelectorAll("[data-part]")) part.classList.toggle("is-active", part.dataset.part === current.id);
-      for (const target of story.figure.querySelectorAll("figure.px")) target.dispatchEvent(new CustomEvent("parallax:highlight", { detail: current.id }));
-    }
-  };
-  let queued = false;
-  const onScroll = () => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(() => { queued = false; update(); });
-  };
-  window.addEventListener("scroll", onScroll, { passive: true });
-  window.addEventListener("resize", onScroll, { passive: true });
-  update();
-}
-
-/* Ideas: a filter by top folder over the cards that tools/ideas.py writes. */
-function filterIdeas() {
-  const box = document.querySelector(".px-ideas");
-  if (!box) return;
-  const cards = [...box.querySelectorAll(".px-idea")];
-  const counts = new Map();
-  for (const card of cards) for (const top of card.dataset.where.split(" ").filter(Boolean)) counts.set(top, (counts.get(top) || 0) + 1);
-  if (counts.size < 2) return;
-  const bar = h("div", { class: "px-ideas-filter", role: "group", "aria-label": "Filter by folder" });
-  const choose = (top) => {
-    for (const card of cards) card.hidden = top !== "all" && !card.dataset.where.split(" ").includes(top);
-    for (const button of bar.children) button.setAttribute("aria-pressed", String(button.dataset.top === top));
-  };
-  for (const [top, n] of [["all", cards.length], ...[...counts].sort()]) {
-    const button = h("button", { type: "button", "data-top": top, "aria-pressed": String(top === "all") }, `${top} · ${n}`);
-    button.addEventListener("click", () => choose(top));
-    bar.append(button);
-  }
-  box.before(bar);
-}
-
 /* The User Guide's pages are its chapters: a number before each in the menu, in nav order, and
-   "Chapter N" over the title of the page you read. */
+   "Chapter N" over the title of the page you read; the home chapter (the one that opens on the
+   logo) also names the guide: "User Guide · Chapter 1". */
+const pagePath = (url) => new URL(url, location.href).pathname.replace(/index\.html$/, "");
+
 function numberChapters() {
   const links = [...document.querySelectorAll(".md-sidebar--primary .md-nav__link[href]")]
-    .filter((a) => /(^|\/)user-guide\//.test(new URL(a.href, location.href).pathname));
+    .filter((a) => !a.closest(".md-nav--secondary") && /(^|\/)user-guide\//.test(pagePath(a.href)));
   const seen = new Map();
   for (const a of links) {
-    const path = new URL(a.href, location.href).pathname;
+    const path = pagePath(a.href);
     if (!seen.has(path)) seen.set(path, seen.size + 1);
     if (a.querySelector(".px-badge")) continue;
     a.prepend(h("span", { class: "px-badge", "aria-hidden": "true" }, String(seen.get(path))));
   }
-  const number = seen.get(location.pathname.replace(/index\.html$/, ""));
+  const section = links[0]?.closest(".md-nav__item--section");
+  section?.classList.add("px-guide");  // the menu's guide: its label over the chapters, a line under them
+  const number = seen.get(pagePath(location.href));
   const title = document.querySelector(".md-content h1");
-  if (number && title && !title.previousElementSibling?.classList.contains("px-kick")) title.before(h("div", { class: "px-kick" }, `Chapter ${number}`));
+  if (!number || !title || title.dataset.kicker || title.previousElementSibling?.classList.contains("px-kick")) return;
+  const guide = section?.querySelector(":scope > .md-nav__link")?.textContent.trim();
+  const home = document.querySelector(".md-content img.px-logo") && guide;
+  title.before(h("div", { class: "px-kick" }, home ? `${guide} · Chapter ${number}` : `Chapter ${number}`));
+}
+
+/* A chapter, or any page whose title or sections carry data-kicker. The opening (the Code: or
+   Source: line, the kicker, the title, the lead and the paragraphs before the first figure)
+   becomes one header. The opening figure goes across under it (a flow in a line, or a figure in
+   <div class="px-wide">: dark, or white with px-light), else in a dark card beside it; the home
+   chapter's logo makes a white band of the header instead. Then each section takes one of three
+   layouts: its text beside a card that holds its figures (a row), its text over a figure across
+   (every figure in px-wide), or, with no figure, its kicker and title beside its text. The start
+   page (px-start) is one narrow column instead: the logo over the header, each section's title
+   over its text. */
+const FIGURE = "figure.px, .mermaid, div:has(> svg.parallax-fig), div.highlight, div.px-wide, div.px-custom, table, .md-typeset__scrollwrap";
+const DRAWING = "div:has(> svg.parallax-fig)";
+
+function layoutChapter() {
+  const body = document.querySelector(".md-content .md-typeset");
+  if (!body || !body.querySelector(":scope > :is(h1, h2)[data-kicker], :scope > .parallax-story")) return;
+  // The start page (index.md at the site's root, reached from the logo): one narrow column.
+  const start = pagePath(location.href) === pagePath(siteRoot().href);
+  body.classList.toggle("px-start", start);
+  const children = [...body.children];
+  let first = children.findIndex((el) => el.matches("h2, .parallax-story, .parallax-end"));
+  if (first < 0) first = children.length;
+  const opening = children.slice(0, first);
+  const title = opening.find((el) => el.matches("h1"));
+  const code = opening.find((el) => el.matches("p") && /^(Code|Source):/.test(el.textContent.trim()));
+  const kick = opening.find((el) => el.matches(".px-kick"));
+  const logo = opening.find((el) => el.matches("p:has(> img.px-logo)"));
+  // A page without sections (such as Ideas) has no opening figure: its figures follow the header.
+  const hero = first < children.length ? opening.find((el) => el !== logo && el.matches(FIGURE)) : null;
+  if (code) {  // the paths read as chips side by side: the commas between them go
+    code.classList.add("px-codeline");
+    for (const node of [...code.childNodes]) if (node.nodeType === 3 && node.previousSibling?.nodeName === "CODE" && node.nextSibling?.nodeName === "CODE" && /^[\s,]*$/.test(node.textContent)) node.textContent = " ";
+  }
+  const follows = (el) => !hero || el.compareDocumentPosition(hero) & Node.DOCUMENT_POSITION_FOLLOWING;
+  const rest = opening.filter((el) => ![code, kick, title, logo, hero].includes(el) && !el.matches(FIGURE) && follows(el));
+  const head = h("header", { class: "px-head" });
+  if (opening.length) opening[0].before(head);
+  head.append(...[code, kick, title, ...rest].filter(Boolean));
+  if (logo) {
+    const band = h("section", { class: "px-intro" });
+    head.before(band);
+    band.append(logo, head);
+  } else if (hero?.matches(".px-wide, figure.px-flow:not(.px-ring)")) {
+    hero.classList.add(hero.matches(".px-light") ? "px-figb" : "px-hero");
+  } else if (hero) {
+    const row = h("section", { class: "px-row px-open" });
+    const card = h("div", { class: "px-figb px-hero" });
+    head.before(row);
+    card.append(hero);
+    row.append(head, card);
+  }
+  let section = null, rows = 0;
+  const sections = [];
+  for (const el of children.slice(first)) {
+    if (el.matches("h2")) sections.push(section = [el]);
+    else if (el.matches(".parallax-story, .parallax-end")) section = null;  // a story lays itself out
+    else if (section && !el.matches(".md-source-file, footer")) section.push(el);
+  }
+  for (const parts of sections) {
+    const [heading] = parts;
+    const figures = parts.filter((el) => el.matches(FIGURE));
+    const box = h("section", { class: "px-sec", "data-box": heading.dataset.box });
+    heading.before(box);
+    if (start) {  // the start page is one narrow column: each section's title over its text
+      box.classList.add("px-plain");
+      box.append(...parts);
+      continue;
+    }
+    if (!figures.length) {  // no figure: the kicker and the title stand beside the text
+      box.classList.add("px-aside");
+      const side = h("div", { class: "px-aside-head" });
+      const text = h("div", { class: "px-txt" });
+      side.append(heading);
+      text.append(...parts.slice(1));
+      box.append(side, text);
+      continue;
+    }
+    if (figures.every((el) => el.matches(".px-wide"))) {  // a figure across stands under the text
+      box.classList.add("px-plain");
+      box.append(...parts);
+      continue;
+    }
+    // The figure goes right, then left, in turn; `data-figure="left"` or `"right"` on the
+    // section's title sets the side.
+    box.classList.add("px-row");
+    const side = heading.dataset.figure || (rows % 2 ? "left" : "right");
+    rows++;
+    if (side === "left") box.classList.add("px-flip");
+    const text = h("div", { class: "px-txt" });
+    const card = h("div", { class: "px-figb" });
+    // One drawing and one code block share the card side by side; a table is its own card.
+    if (figures.length === 2 && figures.some((el) => el.matches(DRAWING)) && figures.some((el) => el.matches("div.highlight"))) card.classList.add("px-pair");
+    if (figures.every((el) => el.matches("table, .md-typeset__scrollwrap"))) card.classList.add("px-bare");
+    for (const el of parts) (figures.includes(el) ? card : text).append(el);
+    box.append(text, card);
+  }
+}
+
+/* A drawing whose frames take turns, outside a story: in an svg.parallax-fig with data-play="<ms>",
+   the px-pose shapes show one after the other (shapes that share a data-part show together).
+   With reduced motion the first frame stays. */
+function playFrames() {
+  const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  for (const svg of document.querySelectorAll("svg.parallax-fig[data-play]")) {
+    if (svg.closest(".parallax-story")) continue;
+    const shapes = [...svg.querySelectorAll(".px-pose")];
+    const key = (shape, i) => shape.dataset.part || String(i);
+    const frames = [...new Set(shapes.map(key))];
+    let at = 0;
+    const show = () => shapes.forEach((shape, i) => shape.classList.toggle("is-active", key(shape, i) === frames[at]));
+    show();
+    if (still || frames.length < 2) continue;
+    setInterval(() => { at = (at + 1) % frames.length; show(); }, Math.max(200, Number(svg.dataset.play) || 900));
+  }
+}
+
+/* The Ideas entry of the menu shows how many ideas are open: the count of cards on its page. */
+async function countIdeas() {
+  const link = [...document.querySelectorAll(".md-sidebar--primary a.md-nav__link[href]")].find((a) => /(^|\/)ideas(\/|\.html)?$/.test(new URL(a.href, location.href).pathname.replace(/index\.html$/, "")));
+  if (!link || link.querySelector(".px-count")) return;
+  try {
+    // The page holds one `cards` block (tools/ideas.py writes it): its cards are the ideas.
+    const page = new DOMParser().parseFromString(await (await fetch(link.href)).text(), "text/html");
+    const block = [...page.querySelectorAll("pre.parallax-block")].map((pre) => { try { return parse(pre.textContent); } catch { return null; } }).find((d) => d?.kind === "cards");
+    const n = block ? [].concat(block.cards || []).length : 0;
+    if (n) link.append(h("span", { class: "px-count" }, String(n)));
+  } catch { /* offline or blocked: the menu stays without the count */ }
+}
+
+/* The menu: the section that holds the User Guide stays open; every other section folds to one
+   link to its first page, and opens when the page you read is in it. */
+function foldMenu() {
+  for (const item of document.querySelectorAll(".md-nav--primary > .md-nav__list > .md-nav__item--section")) {
+    const links = [...item.querySelectorAll("nav a.md-nav__link[href]")];
+    if (!links.length || links.some((a) => /(^|\/)user-guide\//.test(new URL(a.href, location.href).pathname))) continue;
+    if (item.querySelector(".md-nav__link--active")) continue;
+    item.classList.add("px-folded");
+    const label = item.querySelector(":scope > .md-nav__link");
+    if (label) label.replaceWith(h("a", { class: "md-nav__link", href: links[0].getAttribute("href") }, label.textContent.trim()));
+  }
+}
+
+/* On a wide screen the menu stays at the left edge. The wheel over it scrolls the menu alone: at
+   the menu's end, or when the menu is short, the page stays still. */
+function holdMenu() {
+  const wrap = document.querySelector(".md-sidebar--primary .md-sidebar__scrollwrap");
+  if (!wrap) return;
+  const wide = matchMedia("(min-width: 76.25em)");
+  wrap.addEventListener("wheel", (event) => {
+    if (!wide.matches || event.ctrlKey) return;
+    const down = event.deltaY > 0;
+    const end = down ? wrap.scrollTop + wrap.clientHeight >= wrap.scrollHeight - 1 : wrap.scrollTop <= 0;
+    if (end) event.preventDefault();
+  }, { passive: false });
+}
+
+/* The top bar is hidden on a wide screen, so the menu carries its tools under the logo: a search
+   field that opens the theme's own search (as Ctrl K and / do), and the light/dark switch, which
+   presses the theme's own switch in the hidden bar, so the choice is kept from page to page. */
+function menuTools() {
+  const title = document.querySelector(".md-sidebar--primary .md-nav--primary > .md-nav__title");
+  if (!title || title.parentElement.querySelector(".px-tools")) return;
+  const tools = h("div", { class: "px-tools" });
+  const search = document.querySelector(".md-header .md-search__button");
+  if (search) {
+    const open = h("button", { type: "button", class: "px-tools__search", "aria-label": "Search" },
+      h("span", {}, "Search"), h("kbd", {}, "Ctrl K"));
+    open.addEventListener("click", () => search.click());
+    tools.append(open);
+  }
+  const palette = document.querySelector(".md-header [data-md-component='palette']");
+  if (palette) {
+    const shown = () => palette.querySelector("label:not([hidden])");
+    const toggle = h("button", { type: "button", class: "px-tools__scheme" });
+    const show = () => {
+      const label = shown();
+      toggle.replaceChildren(...(label ? [...label.querySelectorAll("svg")].map((svg) => svg.cloneNode(true)) : []));
+      toggle.setAttribute("aria-label", label?.title || "Light or dark");
+      toggle.title = label?.title || "";
+    };
+    toggle.addEventListener("click", () => { shown()?.click(); setTimeout(show, 50); });
+    palette.addEventListener("change", () => setTimeout(show, 50));
+    show();
+    tools.append(toggle);
+  }
+  if (tools.children.length) title.after(tools);
+  // The theme scrolls the menu to the page's entry. When that entry shows with the menu at its
+  // top, the menu stays at its top, so the logo keeps its space.
+  const wrap = document.querySelector(".md-sidebar--primary .md-sidebar__scrollwrap");
+  const settle = () => {
+    const active = [...(wrap?.querySelectorAll(".md-nav__link--active") || [])].find((a) => a.getClientRects().length);
+    if (active && active.getBoundingClientRect().bottom - wrap.getBoundingClientRect().top + wrap.scrollTop <= wrap.clientHeight) wrap.scrollTop = 0;
+  };
+  if (!wrap) return;
+  // The theme's own scroll comes a moment after the page loads: undo it once, unless the reader
+  // has already moved the menu.
+  const once = () => settle();
+  wrap.addEventListener("scroll", once, { once: true });
+  for (const kind of ["wheel", "touchstart", "keydown"]) wrap.addEventListener(kind, () => wrap.removeEventListener("scroll", once), { once: true });
+  setTimeout(() => wrap.removeEventListener("scroll", once), 2000);
+  requestAnimationFrame(settle);
 }
 
 if (typeof document !== "undefined") {
   drawBlocks();
   runStories();
-  filterIdeas();
   numberChapters();
+  layoutChapter();
+  playFrames();
+  foldMenu();
+  holdMenu();
+  menuTools();
+  countIdeas();
 }

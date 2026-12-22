@@ -1,0 +1,82 @@
+/* parallax component `cards`: its look. The pills of `filter` are the page frame's `px-switch`. */
+
+/* Each card's colours come from its tone: the edge and a picked chip in the tone, an unpicked
+   chip and the badge in its tint with a deeper word. A card without a tone has no edge. */
+.px-cards { --px-card-text: color-mix(in srgb, var(--px-text) 60%, var(--px-muted)); }
+.px-card { --px-card-ink: var(--px-lead-1-deep); --px-card-tint: var(--px-lead-1-tint); --px-card-fill: var(--px-tone, var(--px-lead-1)); }
+.px-card[data-tone="lead-2"] { --px-card-ink: var(--px-lead-2-deep); --px-card-tint: var(--px-lead-2-tint); --px-card-fill: color-mix(in srgb, var(--px-lead-2) 50%, var(--px-lead-2-deep)); }
+.px-card[data-tone="accent"] { --px-card-ink: var(--px-accent); --px-card-tint: color-mix(in srgb, var(--px-accent) 14%, var(--md-default-bg-color)); }
+.px-card[data-tone="muted"] { --px-card-ink: var(--px-muted); --px-card-tint: var(--px-ground); }
+[data-md-color-scheme="slate"] .px-card:not([data-tone="lead-2"], [data-tone="accent"], [data-tone="muted"]) { --px-card-ink: var(--px-lead-1); }
+
+.md-typeset figure.px.px-cards-fig { margin: 28px 0 0; }
+.md-typeset :is(.px-figb, .px-wide) figure.px.px-cards-fig { margin: 0; }
+.md-typeset .px-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 14px; margin: 0; }
+.md-typeset .px-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 18px; border: 1px solid var(--px-card-line); border-radius: 14px; background: var(--md-default-bg-color); color: var(--px-ink); font-size: 14px; line-height: 1.55; }
+.md-typeset .px-card[hidden] { display: none; }
+.md-typeset .px-cards[data-edge="top"] .px-card[data-tone] { border-top: 4px solid var(--px-tone); }
+.md-typeset .px-cards[data-edge="left"] .px-card[data-tone] { border-left: 4px solid var(--px-tone); }
+.md-typeset .px-card-title { font-family: var(--px-heading-font); font-size: 17px; font-weight: 700; line-height: 1.3; color: var(--px-ink); }
+.md-typeset .px-cards[data-titles="code"] .px-card-title { font-family: var(--md-code-font-family, var(--md-code-font, monospace)); font-size: 13px; font-weight: 600; }
+.md-typeset .px-card-text { margin: 0; color: var(--px-card-text); }
+.md-typeset .px-card .px-code { margin: 0; }
+
+/* Chips: the choices of a part, the chosen ones filled. */
+.md-typeset .px-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.md-typeset .px-chip { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: 14px; background: var(--px-card-tint); color: var(--px-card-ink); font-family: var(--md-code-font-family, var(--md-code-font, monospace)); font-size: 12.5px; font-weight: 500; line-height: 1.2; }
+.md-typeset .px-chip[data-picked="true"] { background: var(--px-card-fill); color: #fff; }
+[data-md-color-scheme="slate"] .md-typeset .px-card[data-tone="lead-2"] .px-chip[data-picked="true"] { background: var(--px-lead-2); color: var(--md-default-bg-color); }
+
+/* A grid with the edge on the left: small key cards that wrap, the last ones widening to fill
+   their row. */
+.md-typeset .px-cards[data-layout="grid"][data-edge="left"] { display: flex; flex-wrap: wrap; gap: 8px; }
+.md-typeset .px-cards[data-layout="grid"][data-edge="left"] .px-card { flex: 1 1 170px; gap: 2px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.45; }
+
+/* A list: one column, each title on the line of its text. */
+.md-typeset .px-cards[data-layout="list"] { display: flex; flex-direction: column; gap: 10px; }
+.md-typeset .px-cards[data-layout="list"] .px-card { gap: 8px; padding: 14px 16px; border-radius: 12px; }
+.md-typeset .px-cards[data-layout="list"] .px-card-text .px-card-title { font-size: 16px; }
+.md-typeset .px-card-sep { color: var(--px-card-text); }
+
+/* A stack: one column, each title over its text. */
+.md-typeset .px-cards[data-layout="stack"] { display: flex; flex-direction: column; gap: 12px; }
+.md-typeset .px-cards[data-layout="stack"] .px-card { gap: 6px; padding: 16px 18px; }
+.md-typeset .px-cards[data-layout="stack"] .px-card-title { font-size: 16px; }
+.md-typeset .px-cards[data-layout="stack"] .px-card-text { font-size: 14.5px; }
+.md-typeset .px-cards[data-layout="stack"][data-edge="left"] .px-card[data-tone] { border-radius: 12px; }
+
+/* A card's head: a short id in the tone's tint, and a line beside it; its tags as code. */
+.md-typeset .px-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.md-typeset .px-card-badge { padding: 3px 8px; border-radius: 6px; background: var(--px-card-tint); color: var(--px-card-ink); font-family: var(--md-code-font-family, var(--md-code-font, monospace)); font-size: 13px; font-weight: 700; line-height: 1.4; }
+.md-typeset .px-card-meta { color: var(--px-muted); font-size: 13px; }
+.md-typeset .px-card-tags { display: flex; flex-wrap: wrap; gap: 6px; font-size: 16px; line-height: 1.5; }  /* its code at .86em, as in prose */
+.md-typeset .px-card :is(.px-card-tags, .px-card-text) code { padding: 1px 5px; border-radius: 4px; background: var(--px-lead-1-tint); color: var(--px-lead-1-deep); font-size: .86em; }
+[data-md-color-scheme="slate"] .md-typeset .px-card :is(.px-card-tags, .px-card-text) code { color: var(--px-lead-1); }
+
+/* A cut text reads at the size of prose; its button opens and closes it. */
+.md-typeset .px-cards[data-clamp] .px-card { gap: 10px; }
+.md-typeset .px-cards[data-clamp] .px-card-text { font-size: 15.5px; line-height: 1.7; color: var(--px-text); }
+.md-typeset .px-card-more { align-self: flex-start; min-height: 40px; padding: 0 12px; border: 1px solid var(--px-card-line); border-radius: 8px; background: var(--md-default-bg-color); color: var(--px-lead-1); font: 500 13px var(--md-text-font-family, inherit); cursor: pointer; }
+.md-typeset .px-card-more:hover { border-color: var(--px-lead-1); }
+
+/* The pills over the cards. */
+.md-typeset .px-cards-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 20px; }
+.md-typeset .px-cards-filter > .px-switch { align-items: center; margin: 0; gap: 6px; }
+.md-typeset .px-cards-filter-label { margin-right: 4px; color: var(--px-muted); font-size: 13px; }
+
+/* The chapters that follow: a number square, the title and the page's own description; the
+   whole card is a link, and the next chapter's number is in the second lead. */
+.md-typeset .px-cards[data-layout="chapters"] { grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); }
+.md-typeset a.px-card { flex-direction: row; align-items: flex-start; gap: 14px; padding: 16px 18px; text-decoration: none; transition: border-color .15s; }
+.md-typeset a.px-card:hover, .md-typeset a.px-card:focus-visible { border-color: var(--px-lead-1); color: var(--px-ink); }
+.md-typeset .px-card-number { flex: 0 0 44px; display: flex; align-items: center; justify-content: center; height: 44px; border-radius: 10px; background: var(--px-lead-1-tint); color: var(--px-lead-1-deep); font-family: var(--px-heading-font); font-size: 18px; font-weight: 800; }
+.md-typeset a.px-card[data-next] .px-card-number { background: var(--px-lead-2-tint); color: var(--px-lead-2-deep); }
+[data-md-color-scheme="slate"] .md-typeset .px-card-number { color: var(--px-lead-1); }
+[data-md-color-scheme="slate"] .md-typeset a.px-card[data-next] .px-card-number { color: var(--px-lead-2); }
+.md-typeset .px-card-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.md-typeset a.px-card .px-card-text { font-size: 14px; line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) { .md-typeset a.px-card { transition: none; } }
+
+/* Cards beside a section's text stand on the page, not in a second card. */
+.md-typeset .px-figb:has(> figure.px-cards-fig:only-child) { padding: 0; border: 0; background: none; }
+.md-typeset .px-figb figure.px-cards-fig figcaption, .md-typeset .px-wide figure.px-cards-fig figcaption { margin-top: 10px; }

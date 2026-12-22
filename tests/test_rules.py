@@ -3,7 +3,7 @@ under `tmp/`, so no tracked file may send a reader to one (`.skills/azimuth/RULE
 docs hold no home path, email address, private IP, internal host name or credential; the library imports none of the tooling nor
 names it, a dataset or one rig, in a string, and the docs tools import only the standard library; git tracks no vendor or derived data file; every
 third-party module the library imports is a declared dependency of the wheel, an opt-in group's only where guarded; process, models, sampling and ops import none of
-what the Generation page says each knows nothing about; every tracked rig manifest names its joints, never indexes them; every `noqa` names its rule and its reason; no
+what the Generation contracts page says each knows nothing about; every tracked rig manifest names its joints, never indexes them; every `noqa` names its rule and its reason; no
 comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; the docs map names every
 package, script and test file; `poseydon list` shows every registry the library defines; every package declares `__all__`
 and each name it lists imports; every row of the rule table names its check, each test it cites exists and each test here
@@ -195,7 +195,7 @@ MOTION_SIDE = (
     "poseydon.core.kinematics", "poseydon.core.torch_kinematics", "poseydon.core.animation", "poseydon.core.rotations",
     "poseydon.core.spec", "poseydon.core.authority",
 )
-# The "Knows nothing about" column of docs/parallax/pages/user-guide/generation.md, as modules each layer may not
+# The "Knows nothing about" column of docs/parallax/pages/agent-guide/generation.md, as modules each layer may not
 # import; `poseydon.models.base` is the denoiser contract every sampler and operation calls, not the network.
 LAYERS = {
     "poseydon.process": (MOTION_SIDE, ()),
@@ -210,7 +210,7 @@ def _within(name, prefixes):
 
 
 def test_layers_know_nothing_of_what_they_ignore():
-    """Process, models, sampling (its controls included) and ops import none of what the Generation page
+    """Process, models, sampling (its controls included) and ops import none of what the Generation contracts page
     says each knows nothing about, read with `ast` from every `import` in their files, function bodies too."""
     src = Path(__file__).resolve().parents[1] / "src"
     found, scanned = [], 0
@@ -230,7 +230,7 @@ def test_layers_know_nothing_of_what_they_ignore():
                 found += [f"{path.relative_to(src)}:{node.lineno}: {layer} imports `{name}`" for name in names
                           if _within(name, forbidden) and not _within(name, contract)]
     assert scanned >= 15, f"the scan found only {scanned} files in the layers"
-    assert not found, "a layer imports what the Generation page says it knows nothing about:\n" + "\n".join(found)
+    assert not found, "a layer imports what the Generation contracts page says it knows nothing about:\n" + "\n".join(found)
 
 
 DOCSTRING_OWNERS = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)

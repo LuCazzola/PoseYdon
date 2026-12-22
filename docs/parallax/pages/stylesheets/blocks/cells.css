@@ -1,0 +1,43 @@
+/* parallax component `cells`: its look. A row of cells in groups (`data-form="groups"`), or rows
+   of cells per case that form under a slider (`data-form="cases"`). The case switch is the shared
+   `px-switch px-modes`; its look is the page frame's. */
+.md-typeset figure.px.px-cells-fig { --px-cells-panel: var(--px-panel, color-mix(in srgb, var(--px-lead-1-tint) 40%, var(--px-ground))); display: flex; flex-direction: column; margin: 0; }
+.md-typeset figure.px-cells-fig[data-form="groups"] { gap: 12px; }
+.md-typeset figure.px-cells-fig[data-form="cases"] { gap: 16px; }
+.md-typeset .px-cells-fig > :is(p, div) { margin: 0; }
+.md-typeset figure.px.px-cells-fig > figcaption, .md-typeset :is(.px-figb, .px-wide) figure.px.px-cells-fig > figcaption { margin: 0; }
+.md-typeset .px-cells-fig > .px-switch { margin: 0; gap: 6px; }
+
+/* the cells */
+.px-cells { display: flex; flex-direction: column; gap: 8px; }
+.px-cells-row { display: flex; align-items: center; gap: 10px; }
+.px-cells-label { flex: 0 0 120px; font-family: var(--md-code-font-family, var(--md-code-font, monospace)); font-size: 12px; line-height: 1.3; color: var(--px-muted); }
+.px-cells-strip { display: flex; flex: none; gap: 3px; height: 34px; min-width: 0; }
+.px-cells-row .px-cells-strip { flex: 1 1 0; }
+.px-cells-fig[data-form="groups"] .px-cells-strip { gap: 2px; }
+.px-cells-strip .px-cell { position: relative; flex: 1 1 0; min-width: 0; padding: 0; border: 0; border-radius: 3px; overflow: hidden; background: var(--px-tone, var(--px-lead-1)); }
+.px-cell-mix, .px-cell-noise { position: absolute; inset: 0; }
+.px-cell-mix { background: var(--px-tone, var(--px-accent)); }
+.px-cell-noise { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--px-muted) 70%, var(--md-default-bg-color)) 0 2px, var(--px-card-line) 2px 5px); }
+
+/* groups: the picked group's cells full, the rest faded; a chip per group; the panel */
+.px-cells-fig[data-form="groups"] .px-cell { opacity: .35; cursor: pointer; }
+.px-cells-fig[data-form="groups"] .px-cell.is-active { opacity: 1; }
+.px-cells-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.md-typeset .px-cells-chips button { min-height: 40px; padding: 0 10px; border: 1.5px solid var(--px-tone, var(--px-lead-1)); border-radius: 8px; background: var(--md-default-bg-color); color: var(--px-ink); font: 500 12px var(--md-code-font-family, var(--md-code-font, monospace)); cursor: pointer; }
+.md-typeset .px-cells-chips button[aria-pressed="true"] { background: var(--px-cells-panel); }
+.md-typeset .px-cells-detail { min-height: 64px; padding: 12px 14px; border-radius: 10px; background: var(--px-cells-panel); color: var(--px-text); font-size: 14.5px; line-height: 1.55; box-sizing: border-box; }
+.md-typeset .px-cells-detail code.px-cells-name { padding: 0; background: none; color: var(--px-ink); font-size: 13px; font-weight: 700; }
+.md-typeset .px-cells-detail a:has(> .px-cells-name) { text-decoration: none; }
+.md-typeset .px-cells-detail a code.px-cells-name { color: var(--px-ink); }
+.md-typeset .px-cells-detail a:is(:hover, :focus-visible) code.px-cells-name { text-decoration: underline; }
+
+/* cases: the case's text, the run button and the slider, the swatch key */
+.md-typeset .px-cells-text { min-height: 48px; font-size: 15px; line-height: 1.6; color: var(--px-text); }
+.px-cells-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.md-typeset .px .px-run { min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: var(--px-lead-1-deep); color: #fff; font: 600 14px var(--md-text-font-family, inherit); white-space: nowrap; cursor: pointer; }
+.md-typeset .px-cells-controls .px-slider { flex: 1 1 300px; gap: 10px; font-size: 13px; color: var(--px-muted); white-space: nowrap; }
+.px-cells-controls .px-slider input { min-width: 0; }
+.px-cells-controls output { font-family: var(--md-code-font-family, var(--md-code-font, monospace)); white-space: nowrap; }
+.md-typeset .px-cells-key { font-size: 12px; color: var(--px-muted); }
+.px-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--px-tone, var(--px-lead-1)); vertical-align: -1px; }

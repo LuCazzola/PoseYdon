@@ -1,0 +1,198 @@
+/* parallax component `flow`: its look. One block of rules per `layout` (data-layout on the
+   figure); `data-still` marks a flow whose steps say nothing (no buttons). In the dark band
+   (`px-hero` on the figure or around it) the parts take the band's colours. */
+.px-flow {
+  --px-tone: var(--px-lead-1); --px-tone-tint: var(--px-lead-1-tint);
+  --px-flow-card: color-mix(in srgb, var(--px-lead-1) 20%, var(--px-hero));        /* a part on the dark band */
+  --px-flow-gold: color-mix(in srgb, var(--px-lead-2) 52%, var(--px-lead-2-deep));  /* a lead-2 fill's edge */
+  --px-flow-gold-line: color-mix(in srgb, var(--px-lead-2) 25%, var(--px-lead-2-deep));
+  --px-flow-on-gold: var(--px-hero);                                                 /* words on a lead-2 fill */
+  --px-flow-mono: var(--md-code-font-family, var(--md-code-font, monospace));
+}
+.md-typeset figure.px-flow.px-flow { margin: 0; text-align: left; }
+.px-flow [hidden] { display: none !important; }
+.md-typeset figure.px-flow.px-flow :is(ol, li) { margin: 0; padding: 0; list-style: none; }  /* over Material's list indent */
+.md-typeset .px-flow li::before { content: none; }
+.px-flow button { margin: 0; font: inherit; color: inherit; cursor: pointer; }
+.px-flow a.px-flow-step, .px-flow a.px-flow-box, .px-flow a.px-flow-branch, .px-flow a.px-flow-card { text-decoration: none; color: inherit; }
+.md-typeset .px-flow a:has(> code) { text-decoration: none; }
+.px-flow :is(button, a, [role="button"]):focus-visible { outline: 2px solid var(--px-lead-2); outline-offset: 2px; }
+.md-typeset figure.px-flow.px-flow > figcaption { margin: 12px 0 0; font-size: 13px; line-height: 1.5; color: var(--px-muted); text-align: left; opacity: 1; font-style: normal; }
+.px-flow-note, .px-flow-mono, .px-flow-via, .px-flow-value, .px-flow-link { font-family: var(--px-flow-mono); }
+
+/* The variants: a label, the switch (px-switch, the page's), and the chosen variant's note. */
+.px-flow-variants { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.md-typeset .px-flow-variants .px-switch { margin: 0; }
+.px-flow-vlabel { margin-right: 4px; font-size: 14px; color: var(--px-muted); }
+.md-typeset .px-flow-vnote { margin: 14px 0 0; font-size: 14px; line-height: 1.6; color: var(--px-muted); }
+
+/* ---- row: equal tiles, the selected step's panel under them --------------------------------- */
+.md-typeset figure.px-flow.px-flow[data-layout="row"] { display: flex; flex-direction: column; gap: 12px; }
+.px-flow[data-layout="row"] .px-flow-list { display: flex; gap: 6px; padding: 2px; overflow-x: auto; }
+.px-flow[data-layout="row"] .px-flow-list > li { flex: 1 1 0; min-width: 112px; }
+.px-flow-step { box-sizing: border-box; }
+.px-flow[data-layout="row"] .px-flow-step {
+  --edge: var(--px-lead-1-line);
+  --num: var(--px-tone);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  width: 100%; height: 100%; min-height: 96px; padding: 10px 8px; border: 2px solid var(--edge); border-radius: 12px;
+  background: var(--px-tone-tint); color: var(--px-ink); text-align: center; transition: background-color .15s, border-color .15s;
+}
+.px-flow[data-layout="row"] .px-flow-step[data-tone="lead-2"] { --edge: var(--px-lead-2-line); --num: var(--px-flow-gold); }
+.px-flow[data-layout="row"] .px-flow-n { font: 800 12px/1.2 var(--px-heading-font); color: var(--num); }
+.px-flow[data-layout="row"] .px-flow-label { font: 700 15px/1.2 var(--px-heading-font); }
+.px-flow[data-layout="row"] .px-flow-note { font-size: 11px; line-height: 1.3; color: var(--px-muted); }
+.px-flow[data-layout="row"] button.px-flow-step:hover { border-color: var(--px-tone); }
+.px-flow[data-layout="row"] .px-flow-step.is-active { --num: color-mix(in srgb, var(--px-lead-2) 35%, #fff); background: var(--px-tone); border-color: var(--px-tone); color: #fff; }
+.px-flow[data-layout="row"] .px-flow-step.is-active .px-flow-note { color: var(--px-hero-text); }
+.px-flow[data-layout="row"] .px-flow-step[data-tone="lead-2"].is-active { --num: var(--px-flow-on-gold); background: var(--px-lead-2); border-color: var(--px-flow-gold); color: var(--px-flow-on-gold); }
+.px-flow[data-layout="row"] .px-flow-step[data-tone="lead-2"].is-active .px-flow-note { color: var(--px-flow-on-gold); }
+[data-md-color-scheme="slate"] .px-flow[data-layout="row"] .px-flow-step:not([data-tone="lead-2"]).is-active { background: var(--px-lead-1-deep); }
+
+/* The bars over and under the steps: what frames them all. */
+.px-flow-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 9px 12px; border: 1px dashed color-mix(in srgb, var(--px-muted) 60%, var(--md-default-bg-color)); border-radius: 8px; background: var(--px-panel); font-size: 13px; line-height: 1.5; color: var(--px-text); }
+.md-typeset .px-flow-bar a.px-flow-bar-link { color: var(--px-muted); text-decoration: none; }
+.md-typeset .px-flow-bar a.px-flow-bar-link:hover { text-decoration: underline; }
+
+/* The panel of the selected step: tinted with its tone; the code, the fields and the link beside. */
+.px-flow-detail { display: flex; flex-wrap: wrap; gap: 20px; padding: 18px 20px; border-radius: 12px; background: var(--px-tone-tint); color: var(--px-text); }
+.px-flow-dmain { flex: 2 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.px-flow-dtitle { font: 800 22px/1.25 var(--px-heading-font); color: var(--px-ink); }
+.md-typeset .px-flow-dmain p { margin: 0; font-size: 16px; line-height: 1.7; }
+.px-flow-dside { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; line-height: 1.55; }
+.px-flow-dside b { display: block; }
+.px-flow-dside .px-flow-mono { font-size: 12.5px; overflow-wrap: anywhere; }
+.md-content .md-typeset .px-flow .px-flow-dside code { padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font-size: inherit; }
+.md-typeset .px-flow-dside a.px-flow-more { font-weight: 600; }
+
+/* ---- the row in the dark band: cards that wrap, each its number, title and note ------------- */
+/* A grid, so a row that wraps keeps every card at one width: five cards on a wide page are four
+   and one, the last as wide as the others. */
+.px-flow:is(.px-hero, .px-hero *)[data-layout="row"] .px-flow-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 10px; padding: 0; overflow: visible; }
+.px-flow:is(.px-hero, .px-hero *)[data-layout="row"] .px-flow-list > li { min-width: 0; }
+.px-flow:is(.px-hero, .px-hero *)[data-layout="row"] .px-flow-step { align-items: flex-start; justify-content: flex-start; gap: 6px; min-height: 0; padding: 12px; border: 1px solid var(--px-hero-line); background: var(--px-flow-card); color: #fff; text-align: left; }
+.px-flow:is(.px-hero, .px-hero *)[data-layout="row"] .px-flow-n { color: var(--px-lead-2); }
+.px-flow:is(.px-hero, .px-hero *)[data-layout="row"] .px-flow-note { font-size: 12px; color: var(--px-hero-note); }
+.px-flow:is(.px-hero, .px-hero *)[data-layout="row"] .px-flow-step.is-active { background: var(--px-lead-1); border-color: var(--px-lead-2); color: #fff; }
+.px-flow:is(.px-hero, .px-hero *) :is(.px-flow-detail, .px-flow-bar) { background: var(--px-flow-card); color: var(--px-hero-text); }
+.px-flow:is(.px-hero, .px-hero *) :is(.px-flow-dtitle, .px-flow-detail a) { color: #fff; }
+.md-typeset figure.px-flow.px-flow:is(.px-hero, .px-hero *) > figcaption { color: var(--px-hero-note); }
+/* The flow as the chapter's opening figure, across the page in the dark band. */
+.md-typeset figure.px-flow.px-flow.px-hero { margin: 28px 0 8px; padding: 22px clamp(14px, 3vw, 28px); border-radius: 16px; background: var(--px-hero); color: var(--px-hero-text); }
+
+/* ---- down: a numbered list, a line under each step ----------------------------------------- */
+.px-flow[data-layout="down"] .px-flow-list { display: flex; flex-direction: column; }
+.px-flow[data-layout="down"] .px-flow-step { display: flex; align-items: flex-start; gap: 14px; width: 100%; padding: 12px 0; border: 0; border-bottom: 1px solid var(--px-line); border-radius: 0; background: none; color: var(--px-ink); text-align: left; }
+.px-flow[data-layout="down"] .px-flow-n { flex: 0 0 32px; display: flex; align-items: center; justify-content: center; height: 32px; border-radius: 16px; background: var(--px-lead-1-tint); color: var(--px-lead-1-deep); font: 800 14px/1 var(--px-heading-font); }
+.px-flow[data-layout="down"] .px-flow-words { display: flex; flex-direction: column; gap: 3px; padding-top: 1px; }
+.px-flow[data-layout="down"] .px-flow-label { font-size: 15px; font-weight: 700; line-height: 1.25; }
+.px-flow[data-layout="down"] .px-flow-note { font-size: 12.5px; line-height: 1.3; color: var(--px-muted); }
+/* A list down that is a section's only figure stands on the page, without the card. */
+.md-typeset .px-figb:has(> figure.px-flow[data-layout="down"]:only-child) { padding: 0; border: 0; border-radius: 0; background: none; }
+.px-flow[data-layout="down"] button.px-flow-step:hover .px-flow-n { background: color-mix(in srgb, var(--px-lead-1) 25%, var(--md-default-bg-color)); }
+.px-flow[data-layout="down"] .px-flow-step.is-active .px-flow-n { background: var(--px-lead-1); color: #fff; }
+.px-flow[data-layout="down"] .px-flow-detail { margin-top: 12px; }
+.px-flow:is(.px-hero, .px-hero *)[data-layout="down"] .px-flow-step { border-bottom-color: var(--px-hero-line); color: #fff; }
+.px-flow:is(.px-hero, .px-hero *)[data-layout="down"] .px-flow-note { color: var(--px-hero-note); }
+.px-flow:is(.px-hero, .px-hero *)[data-layout="down"] .px-flow-n { background: var(--px-flow-card); color: #fff; }
+
+/* ---- cards: each step's card with its text; the connectors and the ends between them -------- */
+.px-flow[data-layout="cards"] .px-flow-variants + .px-flow-vnote + .px-flow-cards, .px-flow[data-layout="cards"] .px-flow-variants + .px-flow-cards { margin-top: 24px; }
+.md-typeset .px-flow .px-flow-cards {  /* over Material's ol:not([hidden]) */  display: flex; flex-direction: column; gap: 10px; }
+.md-typeset .px-flow .px-flow-cards[data-links] { gap: 0; }
+.px-flow-card { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; width: 100%; padding: 14px 16px; border: 1px solid var(--px-card-line); border-radius: 12px; background: var(--md-default-bg-color); color: var(--px-text); text-align: left; transition: background-color .2s, border-color .2s; }
+.px-flow-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.px-flow-card .px-flow-n { font-size: 13px; font-weight: 600; color: var(--px-muted); }
+.px-flow-card .px-flow-n:empty { display: none; }
+.px-flow-tag { padding: 2px 8px; border-radius: 10px; background: var(--px-tone-tint); color: var(--px-tone-ink, var(--px-lead-1-deep)); font-size: 12px; font-weight: 600; line-height: 1.4; }
+.px-flow-text { font-size: 16px; line-height: 1.7; }
+.px-flow-card.is-active { border-color: var(--px-lead-1); background: var(--px-lead-1-tint); }
+.px-flow-end { align-self: center; padding: 8px 16px; border-radius: 20px; background: var(--px-ink); color: var(--md-default-bg-color); text-align: center; }
+.px-flow-end strong { font: 800 14px/1.4 var(--px-heading-font); }
+.px-flow-end span { margin-left: 8px; font-size: 12px; color: color-mix(in srgb, var(--md-default-bg-color) 78%, var(--px-ink)); }
+.px-flow-cards > li:has(> .px-flow-link) { display: flex; flex-direction: column; }
+.md-typeset figure.px-flow.px-flow .px-flow-cards > li.px-flow-end { display: block; padding: 8px 16px; }  /* over the list reset */
+.px-flow-link { display: flex; justify-content: center; align-items: stretch; gap: 28px; height: 40px; font-size: 11px; font-weight: 500; }
+.px-flow-link > span { display: flex; align-items: center; gap: 6px; }
+.px-flow-link i { position: relative; width: 2px; }
+.px-flow-link i::after { content: ""; position: absolute; left: -4px; border-left: 5px solid transparent; border-right: 5px solid transparent; }
+.px-flow-fwd { color: var(--px-lead-1); }
+.px-flow-fwd i { background: var(--px-lead-1); }
+.px-flow-fwd i::after { bottom: -1px; border-top: 7px solid var(--px-lead-1); }
+.px-flow-bwd { color: var(--px-flow-gold-line); }
+.px-flow-bwd i { background: var(--px-flow-gold-line); }
+.px-flow-bwd i::after { top: -1px; border-bottom: 7px solid var(--px-flow-gold-line); }
+
+/* ---- two-way: the way out on top, the way back under it, right to left ---------------------- */
+.px-flow-two { --via: clamp(52px, 12vw, 112px); display: flex; flex-direction: column; gap: 8px; }
+.px-flow-way { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.px-flow-way.is-out { color: var(--px-lead-1-deep); }
+.px-flow-way.is-back { color: var(--px-lead-2-deep); }
+.px-flow-row { display: flex; align-items: center; }
+.px-flow-row.is-back { flex-direction: row-reverse; }
+.px-flow-box { flex: 1 1 0; min-width: 0; display: block; box-sizing: border-box; padding: 10px 8px; border: 1.5px solid var(--px-lead-1); border-radius: 10px; background: var(--px-lead-1-tint); color: var(--px-ink); text-align: center; overflow-wrap: normal; word-break: normal; font: 600 clamp(12px, 2.6vw, 15px)/1.25 var(--px-heading-font); }
+.is-back > .px-flow-box { border-color: var(--px-flow-gold-line); background: var(--px-lead-2-tint); }
+.px-flow-box .px-flow-label { display: block; }
+.px-flow-box .px-flow-note { display: block; margin-top: 3px; font-size: 11px; font-weight: 400; color: var(--px-muted); }
+.px-flow :is(a, button).px-flow-box:hover { border-color: var(--px-lead-1-deep); }
+.px-flow .is-back > :is(a, button).px-flow-box:hover { border-color: var(--px-lead-2-deep); }
+.px-flow-box.is-active { background: var(--px-lead-1); color: #fff; }
+.px-flow-via { flex: 0 0 var(--via); text-align: center; font-size: clamp(10px, 2.2vw, 12px); font-weight: 500; line-height: 1.3; color: var(--px-lead-1); }
+.px-flow-via b { display: block; font-size: 16px; font-weight: 400; line-height: 1; }
+.is-back > .px-flow-via { color: var(--px-lead-2-deep); }
+.px-flow-turn { display: flex; justify-content: flex-end; }
+.px-flow-turn > span { width: calc((100% - (var(--n) - 1) * var(--via)) / var(--n)); padding: 2px 0; text-align: center; font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--px-text-2); }
+.px-flow-turn > span > span { display: block; }
+
+/* ---- tree: the root at the top, the others on one line down from it ------------------------- */
+.px-flow-tree { --trunk: color-mix(in srgb, var(--px-lead-1) 75%, #fff); --at: 42px; --in: 96px; max-width: 680px; margin: 0 auto; }
+.px-flow-root { display: flex; flex-direction: column; gap: 4px; box-sizing: border-box; width: min(276px, 100%); padding: 14px 21px; border-radius: 12px; background: var(--px-lead-2); color: var(--px-flow-on-gold); }
+.px-flow-root .px-flow-words { display: flex; flex-direction: column; gap: 4px; }
+.px-flow-root .px-flow-label { font: 800 19px/1.2 var(--px-heading-font); }
+.px-flow-root .px-flow-note { font-size: 12px; color: color-mix(in srgb, var(--px-flow-on-gold) 80%, var(--px-lead-2)); }
+.md-typeset .px-flow .px-flow-branches { display: flex; flex-direction: column; gap: 21px; margin-top: 32px !important; padding-left: var(--in) !important; }
+.px-flow-branches > li { position: relative; }
+/* The trunk: each branch draws it from the gap above it down past itself; the last stops at its middle. */
+.px-flow-branches > li::after { content: ""; position: absolute; left: calc(var(--at) - var(--in)); top: -21px; width: 3px; height: calc(100% + 21px); background: var(--trunk); }
+.px-flow-branches > li:first-child::after { top: -32px; height: calc(100% + 32px); }
+.px-flow-branches > li:last-child::after { height: calc(50% + 21px); }
+.px-flow-branches > li:first-child:last-child::after { height: calc(50% + 32px); }
+.md-typeset .px-flow .px-flow-branches > li::before { content: ""; position: absolute; left: calc(var(--at) - var(--in)); top: calc(50% - 1.5px); width: calc(var(--in) - var(--at)); height: 3px; background: var(--trunk); }
+.px-flow-branch { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 4px 12px; box-sizing: border-box; width: 100%; min-height: 68px; padding: 13px 19px 12px; border: 1.5px solid var(--px-lead-1); border-radius: 11px; background: var(--md-default-bg-color); color: var(--px-ink); text-align: left; }
+.px-flow-branch .px-flow-words { display: flex; flex-direction: column; gap: 6px; }
+.px-flow-branch .px-flow-label { font: 700 16px/1.2 var(--px-heading-font); }
+.px-flow-branch .px-flow-note { font-size: 11.5px; line-height: 1.3; color: var(--px-muted); }
+.px-flow-value { padding-top: 2px; font-size: 12px; line-height: 1.3; color: var(--px-lead-2-deep); white-space: nowrap; }
+.px-flow-root .px-flow-value { color: inherit; }
+.px-flow-branch.is-active { background: var(--px-lead-1-tint); }
+.px-flow:is(.px-hero, .px-hero *) .px-flow-branch { border-color: var(--px-flow-trunk, var(--trunk)); background: var(--px-flow-card); color: #fff; }
+.px-flow:is(.px-hero, .px-hero *) .px-flow-branch .px-flow-note { color: var(--px-hero-note); }
+.px-flow:is(.px-hero, .px-hero *) .px-flow-value { color: var(--px-lead-2); }
+.px-flow:is(.px-hero, .px-hero *) .px-flow-branch.is-active { background: var(--px-lead-1); }
+.px-flow:not(:is(.px-hero, .px-hero *)) .px-flow-tree { --trunk: var(--px-lead-1); }
+.md-typeset figure.px-flow.px-flow[data-layout="tree"] > figcaption { text-align: center; }
+.md-typeset figure.px-flow.px-flow.px-hero[data-layout="tree"] { margin-top: 32px; padding: clamp(16px, 3vw, 28px); border-radius: 18px; }
+@media (max-width: 560px) {
+  .px-flow-tree { --at: 16px; --in: 40px; }
+  .px-flow-branch { padding: 11px 14px; }
+  .px-flow-two { --via: 44px; }
+  .px-flow-box { padding: 8px 4px; }
+}
+
+/* ---- ring: the loop on a dashed circle; the marker lights the step it passes ---------------- */
+.px-flow[data-layout="ring"] { --ring-node: var(--md-default-bg-color); --ring-edge: var(--px-card-line); --ring-text: var(--px-ink); --ring-note: var(--px-muted); --ring-line: var(--px-card-line); }
+.px-flow:is(.px-hero, .px-hero *)[data-layout="ring"] { --ring-node: var(--px-flow-card); --ring-edge: var(--px-hero-line); --ring-text: #fff; --ring-note: var(--px-hero-note); --ring-line: var(--px-hero-line); }
+.px-flow-ring { display: block; width: 100%; height: auto; }
+.px-flow-track { fill: none; stroke: var(--ring-line); stroke-width: 2; stroke-dasharray: 4 6; }
+.px-flow-marker { fill: var(--px-lead-2); }
+.px-flow-node rect { fill: var(--ring-node); stroke: var(--ring-edge); stroke-width: 1.5; }
+.px-flow-node[role="button"] { cursor: pointer; }
+.px-flow-nlabel { font: 700 13px var(--px-heading-font); fill: var(--ring-text); }
+.px-flow-nnote { font: 400 10px var(--px-flow-mono); fill: var(--ring-note); }
+.px-flow-node.is-active rect { fill: var(--px-lead-1); stroke: var(--px-lead-2); }
+.px-flow-node.is-active :is(.px-flow-nlabel, .px-flow-nnote) { fill: #fff; }
+.px-flow-centre { font: 800 16px var(--px-heading-font); fill: var(--ring-text); }
+.px-flow-cnote { font: 400 11px var(--px-flow-mono); fill: var(--ring-note); }
+.px-flow[data-layout="ring"] .px-flow-detail { margin-top: 12px; }
+
+@media (prefers-reduced-motion: reduce) { .px-flow * { transition: none !important; } }

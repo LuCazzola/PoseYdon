@@ -1,0 +1,86 @@
+/* The story page form (javascripts/story.js): the part separators, the steps column beside a
+   figure that stays in view, the figure's card (header, caption, section dots, Play/Pause), the
+   summary card; and the box of a custom figure. */
+
+/* ---- A part's label: a short ink bar, the label, a note, then a line to the edge. ---------- */
+.md-typeset .px-sep { display: flex; align-items: center; gap: 14px; margin: 56px 0 32px; color: var(--px-ink); font: 600 13px/1.3 var(--md-text-font-family, inherit); letter-spacing: .08em; text-transform: uppercase; }
+.md-typeset .px-sep::before { content: ""; flex: 0 0 28px; height: 3px; border-radius: 2px; background: var(--px-ink); }
+.md-typeset .px-sep::after { content: ""; flex: 1; height: 1px; background: var(--px-card-line); }
+.md-typeset .px-sep small { color: var(--px-muted); font: 500 13px var(--md-text-font-family, inherit); letter-spacing: 0; text-transform: none; }
+
+/* ---- Overview and its short version. ------------------------------------------------------- */
+.md-typeset .parallax-short { margin: 24px 0; padding: 12px 16px; border-left: 3px solid var(--px-lead-2); background: var(--md-code-bg-color); }
+.md-typeset .parallax-short::before { content: "In short"; display: block; font-size: .64rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.md-typeset .parallax-short > :last-child { margin-bottom: 0; }
+
+/* ---- Step by step: the figure first in the source, drawn on the right (on top on a phone). - */
+.md-typeset .parallax-story { display: flex; flex-flow: row-reverse wrap; gap: 8px 56px; align-items: flex-start; }
+.md-typeset .parallax-steps { flex: 1 1 380px; min-width: 0; max-width: 620px; padding-bottom: 16vh; }
+.md-typeset .parallax-steps > * { margin: 14px 0 0; }
+.md-typeset .parallax-steps > :first-child { margin-top: 0; }
+.md-typeset .parallax-steps > :is(figure, div, .highlight, table) { margin-top: 24px; }
+.md-content .md-typeset .parallax-story > .parallax-steps > :is(h2, h3, h4) { margin-top: 56px; }
+.md-content .md-typeset .parallax-story > .parallax-steps > :is(h2, h3, h4):first-child { margin-top: 0; }
+.md-content .md-typeset .parallax-story > .parallax-steps > :is(h2, h3, h4) + * { margin-top: 14px; }
+.md-content .md-typeset .parallax-story > .parallax-steps h2 { margin-bottom: 0; font: 800 24px/1.25 var(--px-heading-font); }
+.md-content .md-typeset .parallax-story > .parallax-steps h3 { margin-bottom: 0; font: 800 20px/1.25 var(--px-heading-font); }
+.md-typeset .parallax-steps > :is(p, ul, ol) { font-size: 17px; line-height: 1.7; color: var(--px-text); }
+.md-typeset .parallax-steps > :is(ul, ol) li + li { margin-top: 8px; }
+
+/* The figure stays in view: beside the text on a wide screen, at the top on a phone (on the
+   page's ground, with a line under it). */
+.md-typeset .parallax-figure { position: sticky; top: var(--px-sticky-top, 2.4rem); z-index: 2; flex: 1 1 420px; min-width: 0; margin: 0; padding: 8px 0 10px; background: var(--px-ground, var(--md-default-bg-color)); border-bottom: 1px solid var(--px-line); }
+@media screen and (min-width: 60em) {
+  .md-typeset .parallax-figure { top: max(calc(var(--px-sticky-top, 2.4rem) + 16px), calc(25vh - 115px)); padding: 0; background: transparent; border-bottom: 0; }
+}
+@media screen and (min-width: 76.25em) {
+  .md-typeset .parallax-figure { top: max(16px, calc(25vh - 115px)); }  /* no top bar there */
+}
+
+/* The figure's card. */
+.md-typeset .px-story-card { overflow: hidden; border: 1px solid var(--px-card-line); border-radius: 14px; background: var(--md-default-bg-color); }
+.md-typeset .px-story-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px 0; color: var(--px-muted); font-size: 12px; line-height: 1.5; }
+.md-typeset .px-story-tag { overflow: hidden; color: var(--px-lead-1-deep); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+[data-md-color-scheme="slate"] .md-typeset .px-story-tag { color: var(--px-lead-1); }
+.md-typeset .px-story-state { flex: none; font-family: var(--md-code-font-family, monospace); white-space: nowrap; }
+.md-typeset .px-story-body { padding: 0; }
+.md-typeset .px-story-body > :is(figure.px, div) { margin: 0; }
+.md-typeset .px-story-body svg { display: block; width: 100%; height: auto; }
+.md-typeset .px-story-caption { min-height: 39px; margin: 0; padding: 0 14px 10px; color: var(--px-text); font-size: 13px; line-height: 1.5; }
+.md-typeset .px-story-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--px-line); }
+.md-typeset .px-story-foot button { min-width: 40px; height: 40px; border: 1px solid color-mix(in srgb, var(--px-muted) 35%, var(--md-default-bg-color)); border-radius: 20px; background: var(--md-default-bg-color); color: var(--px-text); font: 600 14px var(--md-text-font-family, inherit); cursor: pointer; }
+.md-typeset .px-story-foot button[aria-current="step"] { border-color: var(--px-lead-1); background: var(--px-lead-1); color: #fff; }
+[data-md-color-scheme="slate"] .md-typeset .px-story-foot :is(button[aria-current="step"], .px-story-play) { background: var(--px-lead-1-deep); }
+.md-typeset .px-story-foot .px-story-play { margin-left: auto; padding: 0 14px; border: 0; background: var(--px-lead-1); color: #fff; font-size: 13px; }
+.md-typeset .px-story-foot .px-story-play[hidden] { display: none; }
+.md-typeset .px-story-foot button:focus-visible { outline: 2px solid var(--px-lead-2); outline-offset: 2px; }
+/* A phone: the drawing keeps a quarter of the screen for the text. */
+@media screen and (max-width: 59.99em) {
+  .md-typeset .px-story-body svg { max-height: 24vh; }
+}
+
+/* A flow or a drawing in the figure (no custom script): its own detail is the section's text. */
+.md-typeset .parallax-figure .px-detail { min-height: 0; margin-top: 8px; padding: 4px 10px; }
+.md-typeset .parallax-figure .px-detail :is(p, .px-code) { display: none; }
+.md-typeset .px-story-body > figure.px { padding: 10px 14px; }
+/* A shape with class px-pose shows only while its part is read. */
+.parallax-fig .px-pose { transition: opacity .3s; }
+.parallax-fig .px-pose:not(.is-active) { opacity: 0; }
+.parallax-fig [data-part]:not(.px-pose).is-active { stroke: var(--px-lead-2); }
+
+/* ---- Summary: a white card; its first paragraph is the lead. ------------------------------- */
+.md-typeset .parallax-end { margin: 0; padding: clamp(16px, 3vw, 28px); border: 1px solid var(--px-card-line); border-radius: 14px; background: var(--md-default-bg-color); }
+.md-typeset .parallax-end > * { margin: 14px 0 0; }
+.md-typeset .parallax-end > :first-child { margin-top: 0; }
+.md-content .md-typeset .parallax-end > h2 { font: 800 24px/1.25 var(--px-heading-font); }
+.md-content .md-typeset .parallax-end > h2 + p { color: var(--px-ink); font-size: 18px; font-weight: 500; line-height: 1.6; }
+.md-typeset .parallax-end > :is(ol, ul) { padding-left: 22px; font-size: 17px; line-height: 1.7; }
+.md-typeset .parallax-end > :is(ol, ul) li { margin: 0; padding-left: 4px; }
+.md-typeset .parallax-end > :is(ol, ul) li + li { margin-top: 6px; }
+.md-typeset .parallax-end > p:last-child:not(h2 + p) { font-size: 17px; }
+
+/* ---- A custom figure: the module draws into the box; until then its text shows. ------------ */
+.md-typeset .px-custom { display: block; }
+.md-typeset .px-custom:not(.is-ready) { padding: 14px; color: var(--px-muted); font-size: 13px; }
+
+@media (prefers-reduced-motion: reduce) { .parallax-fig .px-pose { transition: none; } }

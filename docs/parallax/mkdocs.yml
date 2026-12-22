@@ -1,5 +1,6 @@
 site_name: PoseYdon
 repo_url: https://github.com/LuCazzola/PoseYdon
+repo_name: LuCazzola/PoseYdon
 edit_uri: ""
 
 docs_dir: pages
@@ -72,9 +73,6 @@ plugins:
             show_signature_annotations: true
             separate_signature: true
 
-hooks:
-  - tools/ideas.py  # fills pages/ideas.md from azimuth's ideas table
-
 extra_css:
   - stylesheets/palette.css
   - stylesheets/extra.css
@@ -86,12 +84,12 @@ extra_javascript:
     type: module
 
 nav:
-  - Home: index.md
   - User Guide:
-      - Design rationale: user-guide/index.md
+      - What PoseYdon is: user-guide/index.md
       - The round trip: user-guide/round-trip.md
       - Motion representation: user-guide/representation.md
-      - Generation: user-guide/generation.md
+      - Training: user-guide/training.md
+      - Operations: user-guide/operations.md
       - Configuration: user-guide/configuration.md
       - Verification: user-guide/verification.md
   - Ideas: ideas.md
@@ -99,9 +97,10 @@ nav:
       - Overview: agent-guide/index.md
       - Map: agent-guide/map.md
       - Recipes: agent-guide/recipes.md
+      - Generation contracts: agent-guide/generation.md
       - Testing: agent-guide/testing.md
       - Glossary: agent-guide/glossary.md
-  - API:
+  - API reference:
       - poseydon: api/poseydon/index.md
       - poseydon.augment: api/poseydon/augment/index.md
       - poseydon.build: api/poseydon/build/index.md

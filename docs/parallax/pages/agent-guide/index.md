@@ -10,6 +10,7 @@ This section is operative: it holds what the code cannot tell you quickly.
 |---|---|
 | [Map](map.md) | find where each piece of code lives. |
 | [Recipes](recipes.md) | add something, one recipe per kind of thing. |
+| [Generation contracts](generation.md) | change a process, model, sampler, control, operation, loss or conditioner. |
 | [Testing](testing.md) | run the checks. |
 | [Glossary](glossary.md) | look up a term or convention. |
 | [Writing the User Guide](#user-guide-style) | write or redraw a User Guide page. |

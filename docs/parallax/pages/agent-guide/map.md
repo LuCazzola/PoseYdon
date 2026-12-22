@@ -3,6 +3,12 @@
 Where each piece of code lives. Grouped by what the code is for, not by folder. Each
 library package has an API page under **API** in the nav.
 
+The repository has two sides. The **library** (`src/poseydon/`) owns every contract but the file
+layouts of the FBX cache and the rest assets, which tooling writes
+([Design rationale](../user-guide/index.md)). The **tooling** around it (`scripts/`, `tools/`,
+`configs/`, `tests/`, `data/`) prepares the data, runs the library and checks its output. Around
+both sits the repo's infrastructure: `.github/`, `.githooks/` and `.skills/`, listed under Tooling.
+
 ## Library (`src/poseydon/`)
 
 | Area | Path | What it holds |
