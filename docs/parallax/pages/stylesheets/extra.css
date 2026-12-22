@@ -190,6 +190,11 @@
 .md-sidebar--primary .md-nav__link--active:has(.px-badge):hover { background: var(--px-lead-1-deep); color: #fff; font-weight: 600; }
 .md-sidebar--primary .md-nav__item + .md-nav__item > .md-nav__link:has(.px-badge) { margin-top: 2px; }
 .md-nav__item--section.px-folded > nav { display: none; }
+/* Folded before the script runs, so a section does not open for a moment as a page loads: a section
+   with no User Guide page and not holding the page being read (the rule parallax.js applies). */
+.md-nav--primary > .md-nav__list > .md-nav__item--section:not(:has(.md-nav__link--active, a[href*="user-guide/"])) > nav { display: none; }
+/* The theme lets no click through a section's title; a folded section's title is a link. */
+.md-nav--primary > .md-nav__list > .md-nav__item.px-folded > a.md-nav__link { pointer-events: auto; cursor: pointer; }
 /* The entries after the User Guide: plain rows under a line; Ideas carries its count. */
 .md-nav--primary > .md-nav__list > .px-guide + .md-nav__item { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--px-line); }
 .md-nav--primary > .md-nav__list > .md-nav__item:not(.md-nav__item--section) > .md-nav__link,

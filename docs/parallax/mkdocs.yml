@@ -22,14 +22,12 @@ theme:
     - navigation.top
     - content.code.copy
     - search.highlight
-  palette:
-    - media: "(prefers-color-scheme: light)"
-      scheme: default
+  palette:  # the first scheme is the default; the switch keeps the reader's choice
+    - scheme: default
       primary: custom  # the colours are in stylesheets/palette.css
       accent: custom
       toggle: {icon: material/weather-night, name: Dark mode}
-    - media: "(prefers-color-scheme: dark)"
-      scheme: slate
+    - scheme: slate
       primary: custom
       accent: custom
       toggle: {icon: material/weather-sunny, name: Light mode}
