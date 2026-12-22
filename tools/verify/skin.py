@@ -1,4 +1,4 @@
-"""The reference skin: a vendor FBX's mesh deformed by plain linear blend skinning."""
+"""The reference skin: a vendor file's mesh deformed by plain linear blend skinning."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from poseydon.io.fbx import SkinData
+    from poseydon.io.scene import SkinData
 
 
 def extent(points: np.ndarray) -> float:

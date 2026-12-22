@@ -89,6 +89,13 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   and with the dependency versions of `uv.lock`. It tests the commit, not the working copy. A commit that is not on
   GitHub fails the case, with a message that says to push it.
 
+`tests/test_gltf.py` holds two tests, and neither needs the FBX SDK:
+
+- `test_reader_gives_world_bind_takes_and_skin`: the GLB reader and writer on one file built in the test from known numbers.
+- `test_verifier_judges_a_glb_rig`: the motion verifier on `synthetic_glb`, which the test builds itself in a run on
+  another dataset. A built round trip of Critter and of Mirror must be PASS. Then each fault put in Critter's files must
+  turn the check that owns it red: a turned joint, a moved bind, a lost skin, slower keys, a file cut in half and a misplaced model view.
+
 `tests/test_sampling.py` needs no corpus: every registered process and sampler runs against the exact
 denoiser of Gaussian data ([Operations](../user-guide/operations.md)), so a broken schedule, `to_z0` or
 sampler step shows up without training a model.
@@ -205,7 +212,18 @@ pull request that weakens a check (`.skills/pulsar/RULES.md`, rule 7).
 scripts/verify_motion.sh --data truebones --rig Camel   # or --smoke
 ```
 
-One FBX or BVH, with no source clip (a BVH has no mesh, so only its joints are judged):
+A GLB rig is judged the same way, without the FBX SDK:
+
+```bash
+scripts/verify_motion.sh --data objaverse --rig RIG
+scripts/verify_motion.sh file FILE.glb --rig RIG --data objaverse
+```
+
+`--reference SOURCE.glb` also works. Of a GLB with several clips, the clip index says which one each run reads.
+The run holds the vendor GLB whole, so Blender does not read `1_source.glb`.
+A Draco or meshopt compressed mesh, or one with blend shapes, is NOT RUN with its reason.
+
+One FBX, GLB or BVH, with no source clip (a BVH has no mesh, so only its joints are judged):
 
 ```bash
 scripts/verify_motion.sh file FILE.bvh --reference SOURCE.bvh        # or --rig Camel --data truebones

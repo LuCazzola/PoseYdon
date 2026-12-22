@@ -64,14 +64,23 @@ cards:
   - title: Two hand-made corpora
     text: "One is BVH written by hand: a locator root, a Z-up source, a posed rest, stretch, a still joint, end sites, a zero-length child. The other is GLB built byte by byte. Each variation states its outcome: kept, cut, dropped, or some joints removed."
   - title: What runs on every change
-    text: Lint, the tests on the BVH corpus, and the round trip on the GLB corpus. CI has no FBX SDK and no licensed data, so the FBX tests skip there, with a note that says so.
+    text: Lint, the tests on the BVH corpus, the round trip on the GLB corpus, and the motion verifier on two GLB characters. CI has no FBX SDK and no licensed data, so the FBX tests skip there, with a note that says so.
 ```
 
 ## A second opinion with its own laws { data-kicker="2 · The motion verifier" }
 
-The verifier judges a file against the vendor's character. Its laws never import the code they
-check: a shared bug would make them agree with the bug. Blender reads each file too, but only as
+The verifier judges an FBX or a GLB file against the vendor's character. Its laws never import the
+code they check: a shared bug would make them agree with the bug. Blender reads each file too, but only as
 a side check; Blender's reader is not the truth.
+
+An FBX file is read with the Autodesk SDK. A GLB file is read with PoseYdon's own reader, which needs
+nothing else. That reader has blind spots:
+
+- The code that writes a GLB uses the same reader. Only Blender (C6) can show an error common to both.
+- A mesh point that no bone moves stays at its place in the file. The verifier does not see when an
+  armature (the node above the bones) moves or scales it. C1 counts such points.
+- Blender does not reproduce an armature that is mirrored or scaled unevenly. It can also give
+  another number of mesh points. C6 can then be red on a correct GLB file.
 
 An allowance is a budget the owner sets for one check, joint and file. It turns a FAIL inside that
 budget into ALLOWED. The verifier reads the prepared clip from disk, so a change to the
@@ -130,7 +139,8 @@ items:
 
 For a generated clip there is no source to compare with. Four checks still run, and three do not
 apply. The limits are the largest values in the character's own vendor clips, times 1.1. They
-catch a flipped limb, not a knee bent 30° too far.
+catch a flipped limb, not a knee bent 30° too far. For a GLB character they do not cover the joints that
+PoseYdon does not animate.
 
 Goal 4 is a machine that judges the quality of new motion, with no reference clip and no
 person. It does not exist yet.

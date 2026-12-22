@@ -8,6 +8,8 @@
 
 ::: poseydon.io.gltf
 
+::: poseydon.io.scene
+
 ::: poseydon.io.framing
 
 ::: poseydon.io.render
