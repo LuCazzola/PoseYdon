@@ -1,6 +1,6 @@
 # pulsar configuration for this repository
 
-version = "0.1.8"  # the plugin version that set up or last updated this repository
+version = "0.1.10"  # the plugin version that set up or last updated this repository
 
 [checks]
 # Used only when the repository has no .skills/azimuth/azimuth.toml, which otherwise defines the checks.
@@ -86,6 +86,13 @@ paths = [
 # agents act as you, with the personal tokens in ~/.config/pulsar/.
 github_app = "pulsar-lucazzola-poseydon"
 
+[trust]
+# Whose issues are work for the agents, and whose comment answers their questions. You (the
+# owner of the repository) and the agents' app always are. Name the GitHub login of each other
+# person here. Everybody else's text is kept from the agents. An organization that owns the
+# repository is no person: name its people here.
+people = []
+
 [review]
 # Which pull requests the reviewer decides.
 # "agents": only the agents' own, whose branches are under agents/pulsar/. Yours merge with no
@@ -124,6 +131,14 @@ push = false
 # have by the token, so read them as a measure of usage. Empty or 0 means no limit.
 # daily_usd = 60     # all the repository's agent sessions since midnight
 # run_usd = 25       # one run of a constellation
+
+[limits]
+# Room on the disk, in GB, below which no session starts. Below half of it, a session that runs
+# may only look, delete, commit and push.
+free_gb = 5
+# The most that one run may hold on the disk: its working copy and every copy made in it.
+# 0 means no limit.
+run_gb = 0
 
 [schedule]
 # Schedules in agent files are systemd calendar expressions in this time zone.

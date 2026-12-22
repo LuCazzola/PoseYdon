@@ -8,7 +8,7 @@ If this session cannot start subagents, say so in your record and use `.skills/p
 
 ## The model of each goldfish
 
-You choose the model when you start a goldfish, by how hard its job is. You run on Opus 5.6 at high effort; a goldfish needs only as much as its brief leaves to it.
+You choose the model when you start a goldfish, by how hard its job is, and name it in the call: a hook of the runner refuses a subagent with no model, or with more effort than yours. You run on Opus 5.6 at high effort; a goldfish needs only as much as its brief leaves to it.
 
 | The job | Model | Effort |
 | --- | --- | --- |
