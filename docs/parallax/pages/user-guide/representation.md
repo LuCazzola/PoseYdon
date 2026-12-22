@@ -136,6 +136,7 @@ groups:
 Each character has its own mean and spread for each joint and number.
 They are taken over every frame of every clip, and saved in `stats.npz`.
 Training loads them and never fits them again. A mismatch with the feature list is an error.
+A character whose clips all have one frame gets no statistics. `poseydon prepare` reports it as failed.
 
 Two rules show in the figure. A spread below 1e-4 counts as 1.0, so a still channel is not blown up.
 Foot contact stays 0 or 1: it is neither centred nor scaled.
