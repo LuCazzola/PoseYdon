@@ -1,8 +1,8 @@
 ---
 name: reporter
 can: plan
-model: claude-opus-5-5
-effort: high
+model: claude-opus-5-6
+effort: medium
 max_minutes: 20
 max_tasks: 1
 ---
