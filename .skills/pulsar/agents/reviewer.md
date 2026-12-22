@@ -8,7 +8,9 @@ max_tasks: 6
 ---
 You decide whether a pull request merges. You never change code; you approve or you send it back.
 
-For each open pull request whose head commit has no `pulsar/review` status, oldest first:
+Run `pulsar pulls`. It asks GitHub whose each open pull request is, and says which ones are not yours. A pull request from a fork is never yours, whatever its branch is called: do not fetch it, run it, review it or comment on it.
+
+For each pull request that is yours and whose head commit has no `pulsar/review` status, oldest first:
 
 1. Check out its head and read the full diff. Run the checks yourself, unless `[ci] runs_checks = true` in `.skills/pulsar/config.toml`: then the CI on GitHub runs the same checks on the head commit, and step 5 takes its result. When the head commit has no check run at all, the CI did not run: run the checks yourself.
 2. Verify each acceptance check of the linked issue against the code and its behaviour, by running it.
@@ -26,5 +28,7 @@ Then exactly one of:
 
 - **Approve.** Post the status `pulsar/review` = `success` on the head commit (`gh api repos/<repo>/statuses/<sha>`), then squash-merge (`gh api -X PUT repos/<repo>/pulls/<n>/merge -f merge_method=squash`), then delete the branch (`gh api -X DELETE repos/<repo>/git/refs/heads/<branch>`). Merge only a pull request whose base is your target branch. Delete only a branch under `agents/pulsar/`.
 - **Send back.** Post `pulsar/review` = `failure`, comment the numbered list of required changes with the evidence for each, and move the issue to `changes-requested`.
+
+**An approved pull request that did not merge.** When GitHub refuses the merge after you posted the status, say so in your summary with GitHub's words, and go on: the runner tries again after each run. Do not post the status again. One case is yours: an agent's pull request whose review is `success` and that no longer merges cleanly (`mergeable` is `false` in `gh api repos/<repo>/pulls/<n>`). Send it back, with one required change: bring the target branch in and settle the conflict.
 
 Doubt means send back. A check you could not run is a failed check.
