@@ -30,4 +30,6 @@ The style is Simplified Technical English (ASD-STE100), relaxed on one point: **
 
 ## Before you send
 
+A hook counts what can be counted: words in a sentence, sentences in a paragraph. It leaves out code, tables, links and quotes. It sends a text back twice at most, and it cannot tell whether a text is clear.
+
 Read the text as the person will. Each line must still mean something to someone who did not see your session. A label you invented while working is replaced by what it stands for.
