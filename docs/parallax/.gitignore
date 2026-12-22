@@ -1,4 +1,6 @@
 __pycache__/
 site/
+.cache/
 .venv/
 .uv-tools/
+pages/ideas.md

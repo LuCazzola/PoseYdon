@@ -1,3 +1,15 @@
+@import url("blocks/flow.css");
+@import url("blocks/story.css");
+@import url("blocks/states.css");
+@import url("blocks/plot.css");
+@import url("blocks/compare.css");
+@import url("blocks/tabs.css");
+@import url("blocks/media.css");
+@import url("blocks/cards.css");
+@import url("blocks/cells.css");
+@import url("blocks/status.css");
+@import url("blocks/matrix.css");
+@import url("blocks/choices.css");
 /* Centre tables, diagrams and images in the content column. */
 .md-typeset__scrollwrap { text-align: center; }
 .md-typeset__table { text-align: left; }
@@ -23,71 +35,6 @@
 .md-header .md-search__input, .md-header .md-search__input::placeholder, .md-header .md-search__icon { color: var(--px-ink); }
 @media screen and (min-width: 76.25em) { .md-header .md-logo { display: none; } }  /* the menu shows it */
 
-/* What a page of the User Guide may use (no page sets its own styles):
-   - ![name](logo.png){ .px-logo } the logo in the opening of the home chapter;
-   - a paragraph with { .px-lead }: the opening sentence, larger;
-   - ## Title { data-kicker="Why it exists" }: a small label over a section title;
-   - the "Chapter N" label over the title and the numbers in the menu come from parallax.js. */
-.md-typeset .px-logo { display: block; max-width: min(340px, 70%); margin: 0 0 20px; }
-.md-typeset .px-logo + .px-kick { margin-top: 8px; }
-.md-typeset .px-lead { font-size: 1.05rem; line-height: 1.6; color: var(--px-ink); font-weight: 500; }
-.md-typeset .px-kick, .md-typeset [data-kicker]::before { display: block; margin-bottom: 6px; color: var(--px-lead-1); font-family: var(--md-text-font-family); font-size: .62rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
-.md-typeset [data-kicker]::before { content: attr(data-kicker); }
-.md-typeset h2[data-kicker] { margin-top: 2.4em; }
-.md-typeset .grid.cards > ul > li { border-left: 4px solid var(--px-lead-1); }
-.md-typeset .grid.cards > ul > li:first-child { border-left-color: var(--px-lead-2); }
-.px-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.3rem; height: 1.3rem; margin-right: .5rem; border-radius: 5px; background: var(--px-lead-1-tint); color: var(--px-lead-1-deep); font-size: .6rem; font-weight: 800; }
-.md-nav__link--active .px-badge { background: var(--px-lead-2); color: var(--px-ink); }
-.md-nav__link:has(.px-badge) { display: flex; align-items: center; }
-
-/* The menu on the left stays in view (Material keeps it sticky). On a wide screen it opens
-   with the logo, as on a phone. Group titles (User Guide, Ideas, Agent Guide) stand out. */
-@media screen and (min-width: 76.25em) {
-  .md-nav--primary > .md-nav__title { height: auto; padding: 8px .6rem 16px; }
-  .md-nav--primary > .md-nav__title .md-nav__button.md-logo { display: block; margin: 0 0 8px; padding: 0; }
-  .md-nav--primary > .md-nav__title .md-nav__button.md-logo :is(img, svg) { height: auto; max-height: 4rem; max-width: 100%; }
-  .md-nav--primary > .md-nav__title:has(.md-logo img) { font-size: 0; }  /* an image logo carries the name */
-}
-.md-nav--primary > .md-nav__title,
-.md-nav--primary .md-nav__item--section > .md-nav__link {
-  color: var(--px-ink);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-.md-nav { --md-accent-fg-color: currentColor; }  /* hover keeps each link's own colour */
-.md-nav__link:hover { text-decoration: underline; }
-/* The page you are on: a filled row in the deep lead colour, edged with the second lead. */
-.md-sidebar--primary .md-nav__item .md-nav__link--active,
-.md-sidebar--primary .md-nav__item .md-nav__link--active:hover {
-  margin-left: -.4rem; padding: 4px .4rem; border-left: 3px solid var(--px-lead-2); border-radius: 4px;
-  background: var(--px-lead-1-deep); color: #fff; font-weight: 600;
-}
-.md-sidebar--secondary .md-nav__link--active { color: var(--px-lead-2-deep); }
-
-/* The next page, as a band across the whole width under the content (overrides/partials/footer.html),
-   so it reads as part of the site, not of the page. */
-.px-next { display: block; background: var(--px-lead-1-deep); border-top: 4px solid var(--px-lead-2); color: #fff; }
-.px-next:hover, .px-next:focus-visible { color: #fff; filter: brightness(1.08); }
-.px-next__inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 28px .8rem; }
-.px-next__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.px-next__kick { color: var(--px-lead-2); font-size: .62rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
-.px-next__title { font-family: var(--px-heading-font); font-size: 1.15rem; font-weight: 800; }
-.px-next__desc { font-size: .74rem; opacity: .85; }
-.px-next__arrow { flex: none; font-size: 1.6rem; }
-
-/* Ideas (pages/ideas.md, filled by tools/ideas.py from azimuth's table): one card per idea. */
-.px-ideas-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0; }
-.px-ideas-filter button { min-height: 36px; padding: 0 14px; border: 1.5px solid var(--md-default-fg-color--lighter); border-radius: 999px; background: none; font: inherit; font-size: .68rem; font-weight: 600; color: inherit; cursor: pointer; }
-.px-ideas-filter button[aria-pressed="true"] { border-color: var(--px-lead-1-deep); background: var(--px-lead-1-deep); color: #fff; }
-.md-typeset .px-idea { margin: 12px 0; padding: 12px 16px; border: 1px solid var(--md-default-fg-color--lightest); border-left: 4px solid var(--px-lead-2); border-radius: 8px; }
-.md-typeset .px-idea[hidden] { display: none; }
-.md-typeset .px-idea__head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; font-size: .68rem; }
-.md-typeset .px-idea__id { padding: 1px 8px; border-radius: 4px; background: var(--px-lead-2-tint); color: var(--px-lead-2-deep); font-family: var(--md-code-font-family); font-weight: 700; }
-.md-typeset .px-idea__date { opacity: .7; }
-.md-typeset .px-idea__where { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
-.md-typeset .px-idea p { margin: 0; }
-
 /* Inline SVG sketches in the guides: <svg class="parallax-fig">. Text and axes take the page
    colour; s1 and s3 are the two leads of palette.css, s4 its accent. */
 .parallax-fig { --c1: var(--px-lead-1); --c2: #2e8b57; --c3: var(--px-lead-2); --c4: var(--px-accent); --c5: #c0504d; --c6: #8a8a8a; }
@@ -102,7 +49,7 @@
 .parallax-fig .s4 { stroke: var(--c4); } .parallax-fig .f4 { fill: var(--c4); }
 .parallax-fig .s5 { stroke: var(--c5); } .parallax-fig .f5 { fill: var(--c5); }
 .parallax-fig .s6 { stroke: var(--c6); } .parallax-fig .f6 { fill: var(--c6); }
-.parallax-fig :is(.s1, .s2, .s3, .s4, .s5, .s6) { fill: none; stroke-width: 3; }
+.parallax-fig :is(.s0, .s1, .s2, .s3, .s4, .s5, .s6) { fill: none; stroke-width: 3; }
 .parallax-fig .faint { opacity: .3; }
 .parallax-fig .dash { stroke-dasharray: 5 4; }
 
@@ -118,70 +65,370 @@
 .md-typeset .px .px-chain li { display: flex; align-items: center; gap: 6px; margin: 0; }
 .md-typeset .px .px-chain li[hidden] { display: none; }
 .px-chain li + li::before { content: "→"; opacity: .45; }
-.px[data-direction="down"] .px-chain { flex-direction: column; }
-.px[data-direction="down"] .px-chain li { flex-direction: column; }
-.px[data-direction="down"] .px-chain li + li::before { content: "↓"; }
 .px-states .px-chain li + li::before { content: none; }
 .px .px-part { padding: 6px 12px; border: 1.5px solid var(--md-default-fg-color--lighter); border-radius: 6px; background: var(--md-default-bg-color); font-size: .72rem; line-height: 1.3; transition: background-color .15s, border-color .15s, color .15s; }
-.md-typeset .px-flow .px-part { padding: 10px 16px; font-size: .78rem; font-weight: 600; border-color: var(--px-lead-1); background: var(--px-lead-1-tint); color: var(--px-ink); }
 .px-part:hover { border-color: var(--md-typeset-a-color); }
 .md-typeset .px .px-part.is-active, .px-part.is-active { border-color: var(--px-lead-2); background: var(--px-lead-1-deep); color: #fff; font-weight: 700; }
-.px-detail { min-height: 3.2em; margin-top: 12px; padding: 8px 12px; border-left: 3px solid var(--px-lead-2); background: var(--md-code-bg-color); font-size: .72rem; }
+.px-detail { min-height: 3.2em; margin-top: 12px; padding: 8px 12px; border-left: 3px solid var(--px-lead-2); background: var(--px-ground); color: var(--px-text); font-size: 14px; }
 .md-typeset .px-detail p { margin: 2px 0 0; }
-.px-rails { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: .66rem; opacity: .75; }
-.px-forward::after { content: " →"; } .px-back::before { content: "← "; }
 .md-typeset .px ul.px-moves { margin: 12px 0 0; padding: 0; list-style: none; font-size: .7rem; }
 .md-typeset .px .px-moves li { margin: 0; padding: 2px 8px; opacity: .55; }
 .px-moves li.is-active { opacity: 1; border-left: 3px solid var(--px-lead-2); }
 .px-moves li span { margin-left: .6em; opacity: .75; }
 .px-moves li span::before { content: "— "; }
 
-/* Switches: the variants of a flow, the tabs of a tab block. */
-.px-switch { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
-.px-switch button { padding: 3px 12px; border: 1px solid var(--md-default-fg-color--lighter); border-radius: 999px; background: none; font-size: .68rem; }
-.px-switch button[aria-pressed="true"] { border-color: var(--md-typeset-a-color); background: var(--md-typeset-a-color); color: var(--md-default-bg-color); }
-.md-typeset .px-tabs pre { margin: 0; padding: 10px 12px; background: var(--md-code-bg-color); overflow-x: auto; font-size: .72rem; }
-.md-typeset .px-tabs pre[hidden] { display: none; }
-
-/* A plot with one slider; before and after under one slider; a clip or picture. */
+/* A slider with its label (plot, cells); a clip or picture. */
 .px-slider { display: flex; align-items: center; gap: 10px; font-size: .72rem; }
-.px-slider input, .px-compare > input { flex: 1; accent-color: var(--px-lead-2); }
-.px-compare > input { display: block; width: 100%; margin-top: 8px; }
-.px-stage { display: grid; --px-split: 50%; border: 1px solid var(--md-default-fg-color--lightest); border-radius: 6px; overflow: hidden; }
-.px-pane { grid-area: 1 / 1; position: relative; background: var(--md-default-bg-color); }
-.px-pane.px-after { clip-path: inset(0 0 0 var(--px-split)); border-left: 0; }
-.md-typeset .px-pane img { width: 100%; margin: 0; }
-.px-pane .px-text { display: grid; place-items: center; min-height: 6em; padding: 16px; font-size: 1.1rem; font-weight: 700; }
-.px-pane.px-after .px-text { background: var(--md-code-bg-color); }
-.px-tag { position: absolute; top: 6px; padding: 1px 8px; border-radius: 999px; background: var(--md-default-fg-color); color: var(--md-default-bg-color); font-size: .62rem; }
-.px-before .px-tag { left: 6px; } .px-after .px-tag { right: 6px; }
+.px-slider input { flex: 1; accent-color: var(--px-lead-2); }
 .md-typeset .px-media :is(video, img) { display: block; width: 100%; margin: 0; border-radius: 6px; }
 
-/* ---- A page told as a story: overview, step by step, summary. ---------------------------- */
-.md-typeset :is(.parallax-overview, .parallax-story, .parallax-end)[data-label]::before { content: attr(data-label); display: block; margin-bottom: 12px; color: var(--md-typeset-a-color); font-size: .64rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.md-typeset :is(.parallax-story, .parallax-end) { margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--md-default-fg-color--lightest); }
-.md-typeset .parallax-short { margin: 24px 0; padding: 12px 16px; border-left: 3px solid var(--px-lead-2); background: var(--md-code-bg-color); }
-.md-typeset .parallax-short::before { content: "In short"; display: block; font-size: .64rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.md-typeset .parallax-short > :last-child { margin-bottom: 0; }
-.md-typeset .parallax-steps > * { margin-top: 24px; margin-bottom: 0; }
-.md-typeset .parallax-steps > :is(h2, h3, h4) { margin-top: 56px; padding-left: 10px; border-left: 3px solid transparent; transition: border-color .15s; }
-.md-typeset .parallax-steps > :is(h2, h3, h4):first-child { margin-top: 24px; }
-.md-typeset .parallax-steps > :is(h2, h3, h4).is-active { border-left-color: var(--px-lead-2); }
-.md-typeset .parallax-steps > :last-child { padding-bottom: 20vh; }  /* the last section can reach the reading line */
-/* The figure stays in view while the sections scroll: at the top on a phone, at most 40% of the
-   screen; beside the text on a wide screen. */
-.parallax-figure { position: sticky; top: 2.4rem; z-index: 2; max-height: 40vh; margin: 0 -.8rem; padding: 8px .8rem; overflow: auto; background: var(--md-default-bg-color); border-bottom: 1px solid var(--md-default-fg-color--lightest); }
-.md-typeset .parallax-figure figure.px { margin: 0; }
-.md-typeset .parallax-figure .px-detail { min-height: 0; margin-top: 8px; padding: 4px 10px; }
-.md-typeset .parallax-figure .px-detail :is(p, .px-code) { display: none; }  /* the section says it */
-@media screen and (min-width: 76.25em) {
-  .parallax-story { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); column-gap: 32px; align-items: start; }
-  .md-typeset .parallax-story[data-label]::before { grid-column: 1 / -1; }
-  .parallax-steps { grid-column: 1; grid-row: 2; }
-  .parallax-figure { grid-column: 2; grid-row: 2; top: 5.6rem; max-height: calc(100vh - 7rem); margin: 0; padding: 0; border-bottom: 0; }
-  .md-typeset .parallax-figure .px-detail :is(p, .px-code) { display: block; }
-  .parallax-figure .px-chain, .parallax-figure .px-chain li { flex-direction: column; }
-  .parallax-figure .px-chain li + li::before { content: "↓"; }
-  .parallax-figure .px-states .px-chain li + li::before { content: none; }
+/* The dark band: the chapter's opening figure. Its parts are cards with a number. */
+.md-typeset .px-hero ol.px-chain { flex-wrap: wrap; align-items: stretch; justify-content: flex-start; gap: 10px; }
+.md-typeset .px-hero .px-chain li { flex: 1 1 140px; align-items: stretch; }
+.md-typeset .px-hero .px-chain li + li::before { content: none; }
+.md-typeset .px-hero .px-part { width: 100%; padding: 12px; border: 1px solid var(--px-hero-line); border-radius: 12px; background: transparent; color: #fff; font-family: var(--px-heading-font); font-size: 15px; font-weight: 700; text-align: left; counter-increment: px-hero; }
+.md-typeset figure.px-hero .px-part::before { content: counter(px-hero); display: block; margin-bottom: 4px; color: var(--px-lead-2); font-size: 12px; font-weight: 800; }
+.md-typeset .px-hero .px-part.is-active, .md-typeset .px-hero .px .px-part[data-tone].is-active { border-color: var(--px-lead-2); background: var(--px-lead-1-deep); box-shadow: none; }
+.md-typeset .px-hero .px .px-part[data-tone] { border-color: var(--px-tone, var(--px-hero-line)); }
+.md-typeset .px-hero :is(.px-detail, .px-rails) { display: none; }
+.md-typeset .px-hero .px-part .px-note { color: #9fb6d3; }
+.md-typeset .px-hero .px-detail { border-left-color: var(--px-lead-2); background: rgba(255, 255, 255, .06); color: var(--px-hero-text); }
+.md-typeset .px-hero :is(.px-code a, .px-rails, .px-switch button) { color: var(--px-hero-text); }
+
+/* A step's note: a short second line in the code face (a shape, a file). A step's tone: the
+   colour of its role, the same in every figure of the page. */
+.px-part .px-note { display: block; margin-top: 2px; font-family: var(--md-code-font-family, var(--md-code-font, monospace)); font-size: 12px; font-weight: 400; opacity: .85; }
+.md-typeset .px .px-part[data-tone="lead-1"] { border-color: var(--px-lead-1); background: var(--px-lead-1-tint); }
+.md-typeset .px .px-part[data-tone="deep"] { border-color: var(--px-lead-1-deep); background: var(--px-lead-1-deep); color: #fff; }
+.md-typeset .px .px-part[data-tone="lead-2"] { border-color: var(--px-lead-2); background: var(--px-lead-2-tint); }
+.md-typeset .px .px-part[data-tone="accent"] { border-color: var(--px-accent); background: color-mix(in srgb, var(--px-accent) 14%, transparent); }
+.md-typeset .px .px-part[data-tone="muted"] { border-color: var(--px-card-line); background: var(--px-ground); }
+.md-typeset .px .px-part[data-tone].is-active { box-shadow: 0 0 0 3px var(--px-lead-2); }
+
+/* ---- The kinds a chapter's look adds: cards, layout, cells, status, matrix, a ring, code
+   tabs with marked lines. One tone means one role on the whole page: lead-1 the main path,
+   deep its darker step, lead-2 the way back or what is held, accent a third part, muted the
+   rest. */
+.px [data-tone="lead-1"], .px-swatch[data-tone="lead-1"] { --px-tone: var(--px-lead-1); --px-tone-ink: var(--px-lead-1-deep); --px-tone-tint: var(--px-lead-1-tint); }
+.px [data-tone="deep"], .px-swatch[data-tone="deep"] { --px-tone: var(--px-lead-1-deep); --px-tone-ink: var(--px-lead-1-deep); --px-tone-tint: var(--px-lead-1-tint); }
+.px [data-tone="lead-2"], .px-swatch[data-tone="lead-2"] { --px-tone: var(--px-lead-2); --px-tone-ink: var(--px-lead-2-deep); --px-tone-tint: var(--px-lead-2-tint); }
+.px [data-tone="accent"], .px-swatch[data-tone="accent"] { --px-tone: var(--px-accent); --px-tone-ink: var(--px-accent); --px-tone-tint: color-mix(in srgb, var(--px-accent) 14%, var(--md-default-bg-color)); }
+.px [data-tone="muted"], .px-swatch[data-tone="muted"] { --px-tone: #8a96a3; --px-tone-ink: var(--px-muted); --px-tone-tint: var(--px-ground); }
+[data-md-color-scheme="slate"] .px :is([data-tone="lead-1"], [data-tone="deep"]) { --px-tone-ink: var(--px-lead-1); }  /* text in a tone: the deep step is too dark on a dark page */
+
+
+.md-typeset .px-hero .parallax-fig { --c1: #8fb8ea; --c2: #7fd1a3; --c3: var(--px-lead-2); --c4: #c8b0f0; --c6: #8a96a3; color: var(--px-hero-text); }
+
+/* In the dark band a step keeps its tone on its edge only. */
+.md-typeset :is(.px-hero .px, .px.px-hero) .px-part[data-tone] { border-color: var(--px-tone); background: var(--px-hero); color: #fff; }
+.md-typeset :is(.px-hero .px, .px.px-hero) .px-part[data-tone].is-active { background: var(--px-lead-1-deep); box-shadow: none; }
+
+/* 0.1.5, from the chapter boards ------------------------------------------------------------ */
+/* Inline code inside light parts of a card (a panel, a card, a lamp) keeps the page's colours. */
+.md-typeset .px-figb :is(.px-detail, .px-card, .px-lamp, .px-tab-plain) { --md-code-bg-color: var(--px-line); --md-code-fg-color: var(--px-text); }
+.md-typeset .px-figb :is(.px-detail, .px-card) a code { color: var(--px-lead-1-deep); }
+.md-typeset .px-hero :is(output, .px-cells-out, .px-legend) { flex-wrap: wrap; white-space: normal; color: var(--px-hero-text); }
+/* Light parts inside the dark band read in the page's colours. */
+.md-typeset .px-hero :is(.px-card, .px-detail, .px-lamp, .px-tab-plain) { color: var(--px-text); }
+/* A toned step that is picked, on a light card: full tone, white words. */
+.md-typeset .px .px-part[data-tone].is-active { background: var(--px-tone); border-color: var(--px-tone); color: #fff; }
+.md-typeset .px .px-part[data-tone].is-active .px-note { color: #fff; opacity: .85; }
+/* Captions under a block in a card: left, plain. */
+.md-typeset :is(.px-figb, .px-wide) figure.px figcaption { text-align: left; font-style: normal; font-size: 13px; color: var(--px-muted); opacity: 1; }
+/* Drawings: ink, the code face, bold and small labels. */
+.parallax-fig .s0 { stroke: var(--px-ink, currentColor); } .parallax-fig .f0 { fill: var(--px-ink, currentColor); }
+.parallax-fig text.mono { font-family: var(--md-code-font-family, var(--md-code-font, monospace)); }
+.parallax-fig text.b { font-weight: 700; font-family: var(--px-heading-font, inherit); }
+.parallax-fig text.sm { font-size: 11.5px; } .parallax-fig text.md { font-size: 13px; }
+.parallax-fig text.on { fill: var(--px-hero); opacity: 1; }
+.md-content:has(:is(h1, h2)[data-kicker]) .px-slider input { accent-color: var(--px-lead-1); }
+/* Steps in a story: a toned step keeps its tone when picked; the dark band repeats it later. */
+.md-typeset .px-hero .px .px-part[data-tone].is-active, .md-typeset .px.px-hero .px-part[data-tone].is-active { background: var(--px-lead-1-deep); border-color: var(--px-tone); }
+.parallax-fig a text { fill: currentColor; }
+/* Compare with words: the words before sit left, the words after sit right. */
+.px-pane:not(.px-after) .px-text { place-items: center start; }
+.px-pane.px-after .px-text { place-items: center end; }
+
+/* ==== The page frame ========================================================================
+   A page is framed as a chapter when its title or its sections carry data-kicker, or it tells a
+   story. What a page may use (no page sets its own styles):
+   - ![name](logo.png){ .px-logo } in the opening: the home chapter's white band;
+   - a paragraph with { .px-lead }: the opening sentence, larger;
+   - a paragraph that starts `Code:` (or `Source:`): the paths over the title, as chips;
+   - ## Title { data-kicker="1 · Label" }: a small label over a section title; on the title of a
+     page that is not a chapter (such as Ideas) it replaces "Chapter N";
+   - data-box="lead-2", "lead-1" or "muted" on a section's title: the section set apart in a box
+     (on a page's title it colours only the kicker);
+     data-figure="left" or "right": the side of its figure;
+   - <div class="px-wide" markdown> around a figure: the figure across, under the text (px-light:
+     white when it opens the page; px-bare: without the card).
+   parallax.js numbers the chapters and builds the header, the band and the rows. */
+
+/* Shades the design uses that palette.css may leave out, worked out from it; a palette that names
+   one wins (:where keeps these weaker than palette.css). */
+:where(:root, [data-md-color-scheme="slate"]) {
+  --px-panel: color-mix(in srgb, var(--px-lead-1-tint) 40%, var(--px-ground));
+  --px-control-line: color-mix(in srgb, var(--px-muted) 12%, var(--px-card-line));
+  --px-text-2: color-mix(in srgb, var(--px-text) 60%, var(--px-muted));
+  --px-hero-note: color-mix(in srgb, var(--px-hero-text) 70%, var(--px-lead-1));
+  --px-lead-2-line: color-mix(in srgb, var(--px-lead-2) 55%, var(--px-lead-2-tint));
+  --px-lead-1-line: color-mix(in srgb, var(--px-lead-1) 30%, var(--px-lead-1-tint));
 }
-@media (prefers-reduced-motion: reduce) { .px-part, .parallax-steps > * { transition: none; } }
+
+/* ---- The menu: the logo, the guide's label, the chapters as tall rows with a square number
+   (the page you read filled), a line, then each other entry as one link (parallax.js folds the
+   sections and adds the numbers and the count of ideas). The logo leads to the site's root page,
+   which the menu does not list. */
+.md-nav { --md-accent-fg-color: currentColor; }  /* hover keeps each link's own colour */
+.px-badge { flex: 0 0 26px; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 7px; background: var(--px-lead-1-tint); color: var(--px-lead-1-deep); font: 800 12px var(--px-heading-font); }
+.md-nav__link--active .px-badge { background: var(--px-lead-2); color: var(--px-ink); }
+[data-md-color-scheme="slate"] .px-badge { color: var(--px-lead-1); }  /* the deep tone is the ground in the dark */
+[data-md-color-scheme="slate"] .md-nav__link--active .px-badge { color: var(--px-ink); }
+.md-sidebar--primary .md-nav__link:has(.px-badge) { display: flex; align-items: center; justify-content: flex-start; gap: 10px; min-height: 44px; margin: 0; padding: 0 10px; border-radius: 10px; color: var(--px-text); font-size: 14px; font-weight: 500; line-height: 1.25; }
+.md-sidebar--primary .md-nav__link:has(.px-badge):hover { background: var(--px-panel); }
+.md-sidebar--primary .md-nav__link--active:has(.px-badge),
+.md-sidebar--primary .md-nav__link--active:has(.px-badge):hover { background: var(--px-lead-1-deep); color: #fff; font-weight: 600; }
+.md-sidebar--primary .md-nav__item + .md-nav__item > .md-nav__link:has(.px-badge) { margin-top: 2px; }
+.md-nav__item--section.px-folded > nav { display: none; }
+/* The entries after the User Guide: plain rows under a line; Ideas carries its count. */
+.md-nav--primary > .md-nav__list > .px-guide + .md-nav__item { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--px-line); }
+.md-nav--primary > .md-nav__list > .md-nav__item:not(.md-nav__item--section) > .md-nav__link,
+.md-nav--primary > .md-nav__list > .md-nav__item.px-folded > .md-nav__link { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; margin: 0; padding: 0 10px; border-radius: 8px; color: var(--px-text-2); font: 400 14px var(--md-text-font-family, inherit); letter-spacing: 0; text-transform: none; }
+.md-nav--primary > .md-nav__list > .md-nav__item:not(.md-nav__item--section) + .md-nav__item > .md-nav__link { margin-top: 2px; }
+.md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__link:hover { background: var(--px-panel); }
+.md-nav--primary > .md-nav__list > .md-nav__item > .md-nav__link.md-nav__link--active { background: var(--px-lead-1-deep); color: #fff; font-weight: 600; }
+.px-count { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 22px; padding: 0 6px; border-radius: 11px; box-sizing: border-box; background: var(--px-lead-2-tint); color: var(--px-lead-2-deep); font: 700 11px var(--px-heading-font); }
+.md-nav__link--active .px-count { background: var(--px-lead-2); color: var(--px-ink); }
+@media screen and (min-width: 76.25em) {
+  .md-nav--primary > .md-nav__title { display: block; height: auto; padding: 0 0 22px; background: transparent; box-shadow: none; }
+  .md-nav--primary > .md-nav__title:has(.md-logo img) { font-size: 0; }  /* an image logo carries the name */
+  .md-nav--primary > .md-nav__title .md-nav__button.md-logo { display: block; margin: 0; padding: 0; }
+  .md-nav--primary > .md-nav__title .md-nav__button.md-logo :is(img, svg) { display: block; width: 100%; max-width: 200px; height: auto; max-height: none; }
+  .md-sidebar--primary .md-nav--primary :is(.md-nav__list, .md-nav__item) { margin: 0; padding: 0; gap: 0; }
+  .md-sidebar--primary .md-nav--primary .md-nav__item--section > .md-nav { margin: 0; }
+  /* The guide's label over its chapters. */
+  .md-nav--primary .px-guide > .md-nav__link .md-nav__icon { display: none; }
+  .md-nav--primary .px-guide > .md-nav__link { display: block; margin: 0; padding: 0 10px 8px; color: var(--px-muted); font: 700 11px/1.3 var(--px-heading-font); letter-spacing: .12em; text-transform: uppercase; }
+}
+
+/* ---- The frame: no right-hand list, the page on a light ground; on a wide screen no top bar,
+   the menu a full-height white column fixed at the left edge and the page beside it. The wheel
+   over the menu scrolls the menu alone (parallax.js, holdMenu). */
+.md-main__inner:has(:is(h1, h2)[data-kicker], .parallax-story) .md-sidebar--secondary { display: none; }  /* a chapter has no list of titles; a plain page keeps it */
+.md-main { background: var(--px-ground); }
+.md-content .md-content__inner::before { display: none; }
+@media screen and (min-width: 76.25em) {
+  body .md-header { display: none; }
+  .md-main__inner.md-grid { max-width: none; margin: 0; }
+  .md-main__inner .md-sidebar--primary { position: fixed; top: 0; left: 0; bottom: 0; z-index: 3; width: 240px; height: 100vh; margin: 0; padding: 0; border-radius: 0; background: var(--md-default-bg-color); box-shadow: 1px 0 0 var(--px-card-line); backdrop-filter: none; }
+  .md-main__inner .md-sidebar--primary .md-sidebar__scrollwrap { position: static; height: 100% !important; max-height: 100vh; margin: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .md-main__inner .md-sidebar--primary .md-sidebar__inner { padding: 24px 16px; }
+  .md-main__inner .md-content { flex: 1 1 auto; max-width: none; margin: 0 0 0 240px; }  /* the menu is fixed: it never scrolls with the page */
+  [dir] .md-main__inner .md-sidebar--primary ~ .md-content > .md-content__inner { max-width: 1080px; margin: 0 auto; padding: 40px clamp(16px, 4vw, 40px) 72px; }
+}
+
+/* ---- Type: the title, the lead, the kickers, the section titles, inline code. A rule written
+   for `:has(<chapter>)` and `:not(:has(<chapter>))` holds on every page with the weight it has on a
+   chapter, so it still wins over a block's own rule. */
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset, .md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset { font-size: 16.5px; line-height: 1.7; color: var(--px-text); --md-code-bg-color: var(--px-lead-1-tint); --md-code-fg-color: var(--px-lead-1-deep); }
+[data-md-color-scheme="slate"] .md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset, [data-md-color-scheme="slate"] .md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset { --md-code-fg-color: var(--px-lead-1); }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset :not(pre) > code, .md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset :not(pre) > code { padding: 1px 5px; border-radius: 4px; font-size: .86em; font-weight: 500; }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset h1 { margin: 0; color: var(--px-ink); font: 800 clamp(32px, 5vw, 46px)/1.08 var(--px-heading-font); letter-spacing: -.02em; }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset h2 { margin: 0; color: var(--px-ink); font: 800 28px/1.2 var(--px-heading-font); letter-spacing: -.01em; }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset:has(> .px-intro) h2 { font-size: clamp(26px, 4vw, 34px); line-height: 1.15; }  /* the home chapter */
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset :is(h1, h2) > .headerlink { position: absolute; margin-left: .25em; }  /* the permalink never wraps a title */
+/* A plain page (the Agent Guide, the API): the same frame, its text at the width of a chapter's
+   text, its titles in the heading face. */
+.md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset > * { max-width: 800px; }
+.md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset h1 { margin: 0 0 24px; color: var(--px-ink); font: 800 clamp(30px, 4vw, 38px)/1.12 var(--px-heading-font); letter-spacing: -.02em; }
+.md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset h2 { margin: 48px 0 14px; color: var(--px-ink); font: 800 24px/1.25 var(--px-heading-font); letter-spacing: -.01em; }
+/* The start page (px-start, parallax.js): one narrow column at the lead's width, the logo over
+   the title, each section's title over its text, a set-apart section a box in that column. */
+.md-typeset.px-start > :is(.px-intro, .px-sec) { max-width: 800px; }
+.md-typeset.px-start .px-intro { flex-direction: column; align-items: flex-start; gap: 28px; padding: 40px 0; }
+.md-typeset.px-start .px-intro > p:has(> img.px-logo) { flex: none; width: min(320px, 100%); }
+.md-typeset.px-start .px-intro > .px-head { flex: none; width: 100%; }
+.md-typeset.px-start .px-sec { margin-top: 48px; }
+.md-typeset.px-start .px-sec[data-box] { align-items: stretch; }
+/* Its last section, the code-is-the-oracle note, is small: a note under the map, not a headline. */
+.md-typeset.px-start .px-sec[data-box] { margin-top: 56px; gap: 6px; padding: 14px 18px; border-radius: 12px; }
+.md-content .md-typeset.px-start .px-sec[data-box] h2[data-kicker] { margin: 0; font: 700 16px/1.4 var(--px-heading-font); letter-spacing: 0; }
+.md-content .md-typeset.px-start .px-sec[data-box] h2[data-kicker]::before { margin-bottom: 4px; font-size: 10.5px; }
+.md-content .md-typeset.px-start .px-sec[data-box] p { margin: 0; font-size: 14px; line-height: 1.6; }
+.md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset h3 { margin: 32px 0 10px; color: var(--px-ink); font: 700 18px/1.35 var(--px-heading-font); }
+.md-typeset .px-lead { color: var(--px-ink); font-size: 19px; font-weight: 500; line-height: 1.6; }
+.md-typeset .px-kick, .md-typeset [data-kicker]::before { display: block; margin: 0 0 12px; color: var(--px-lead-1); font: 700 12px/1.4 var(--px-heading-font); letter-spacing: .12em; text-transform: uppercase; }
+.md-typeset [data-kicker]::before { content: attr(data-kicker); }
+.md-typeset :is([data-kicker][data-box="lead-2"], .px-sec[data-box="lead-2"] [data-kicker])::before { color: var(--px-lead-2-deep); }
+
+/* ---- The header: the Code: line, the kicker, the title, the lead, the opening paragraphs. */
+.md-typeset .px-head { display: flex; flex-direction: column; gap: 14px; max-width: 800px; }
+.md-typeset .px-head > * { margin: 0; }
+.md-typeset .px-head > .px-kick { margin-bottom: 0; }
+.md-typeset .px-codeline { margin: 0; color: var(--px-muted); font-size: 12px; line-height: 1.7; }
+
+/* The home chapter opens on a white band across the column: the logo beside the header. */
+.md-typeset .px-intro { display: flex; flex-wrap: wrap; align-items: center; gap: 40px; margin: 0; padding: 48px 0; background: var(--md-default-bg-color); border-image: linear-gradient(var(--md-default-bg-color) calc(100% - 1px), var(--px-card-line) 0) fill 0 / 0 / 0 100vmax; }
+.md-typeset .px-intro > p:has(> img.px-logo) { flex: 1 1 380px; min-width: 0; max-width: 520px; margin: 0; }
+.md-typeset .px-intro img.px-logo { display: block; width: 100%; height: auto; margin: 0; }
+.md-typeset .px-intro > .px-head { flex: 1 1 460px; min-width: 0; gap: 16px; max-width: none; }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset .px-intro h1:is(h1), .md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset .px-intro h1:is(h1) { font-size: clamp(34px, 5.4vw, 50px); line-height: 1.06; }
+.md-typeset .px-intro .px-head > p:not(.px-lead, .px-codeline) { font-size: 17px; }
+@media screen and (min-width: 76.25em) { .md-typeset .px-intro { margin-top: -40px; } }
+
+/* The opening figure: across under the header (dark, or white with px-light), or in a dark card
+   beside it. */
+.md-typeset .px-head + * { margin-top: 32px; }
+.md-typeset :is(figure.px, div).px-hero:not(.px-figb) { margin-bottom: 0; padding: clamp(16px, 3vw, 28px); border-radius: 18px; background: var(--px-hero); color: var(--px-hero-text); }
+.md-typeset .px-hero figcaption { margin-top: 12px; color: var(--px-hero-note); font-size: 13px; font-style: normal; text-align: left; opacity: 1; }
+.md-typeset .px-hero a:not(.px-code a) { color: inherit; }
+.md-typeset div.px-wide.px-figb { margin-bottom: 0; padding: clamp(14px, 3vw, 24px); border-radius: 18px; }
+.md-typeset .px-row.px-open { align-items: center; }
+.md-typeset .px-open > .px-head { flex: 1 1 420px; min-width: 0; max-width: none; }
+.md-typeset .px-open > .px-figb.px-hero { flex: 1 1 440px; min-width: 0; padding: 16px; border: 0; border-radius: 18px; background: var(--px-hero); overflow: hidden; }
+
+/* ---- The sections, 64 px apart, without lines. A row: the text beside a card that holds the
+   figures, the sides taking turns. Plain: the text over a figure across. Aside: no figure, the
+   kicker and the title beside the text. */
+.md-typeset .px-sec { margin: 64px 0 0; }
+.md-typeset .px-intro + .px-sec { margin-top: 56px; }
+.md-typeset .px-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px; }
+.md-typeset .px-row.px-flip { flex-direction: row-reverse; }
+.md-typeset .px-txt { display: flex; flex: 1 1 360px; flex-direction: column; gap: 14px; min-width: 0; }
+.md-typeset .px-txt > * { margin: 0; }
+.md-typeset .px-figb { flex: 1.2 1 440px; min-width: 0; padding: 20px; border: 1px solid var(--px-card-line); border-radius: 14px; background: var(--md-default-bg-color); }
+.md-typeset .px-figb :is(figure.px, .highlight, p) { margin: 0; }
+.md-typeset .px-figb > :not(:first-child) { margin-top: 16px; }
+.md-typeset .px-figb svg { display: block; width: 100%; height: auto; }
+.md-typeset .px-plain { display: flex; flex-direction: column; gap: 18px; }
+.md-typeset .px-plain > * { margin: 0; }
+.md-typeset .px-plain > p { max-width: 780px; }
+.md-typeset div.px-wide:not(.px-hero, .px-figb) { padding: clamp(14px, 3vw, 24px); border: 1px solid var(--px-card-line); border-radius: 16px; background: var(--md-default-bg-color); }
+.md-typeset div.px-wide.px-bare:not(.px-hero) { padding: 0; border: 0; background: none; }
+.md-typeset .px-aside { display: flex; flex-wrap: wrap; gap: 40px; }
+.md-typeset .px-aside-head { flex: 1 1 300px; min-width: 0; }
+.md-typeset .px-aside > .px-txt { flex: 2 1 520px; }
+/* A section set apart (data-box on its title): the whole row in a box, its figure bare on it. */
+.md-typeset .px-sec[data-box] { align-items: center; gap: 28px; padding: 24px; border: 1px solid var(--px-card-line); border-radius: 16px; background: var(--md-default-bg-color); }
+.md-typeset .px-sec[data-box="lead-2"] { border-color: var(--px-lead-2-line); background: var(--px-lead-2-tint); }
+.md-typeset .px-sec[data-box="lead-1"] { border-color: var(--px-lead-1-line); background: var(--px-lead-1-tint); }
+.md-typeset .px-sec[data-box] > .px-figb { flex: 0.6 1 320px; padding: 0; border: 0; background: none; }
+
+/* A card that holds a table, or code blocks and nothing else, is that table or those blocks. */
+.md-typeset .px-figb.px-bare, .md-typeset .px-figb:not(.px-pair):not(:has(> :not(div.highlight))) { flex: 1.3 1 460px; padding: 0; border: 0; background: none; }
+.md-typeset .px-figb:not(.px-pair):not(:has(> :not(div.highlight))) .highlight pre { border-radius: 14px; }
+/* One drawing and one code block in one card: side by side, the drawing on a panel, the file light. */
+.md-typeset .px-figb.px-pair { display: flex; flex-wrap: wrap; padding: 0; overflow: hidden; }
+.md-typeset .px-pair > :not(:first-child) { margin-top: 0; }
+.md-typeset .px-pair > :not(.highlight) { display: flex; flex: 1 1 220px; align-items: center; justify-content: center; min-width: 0; padding: 14px; background: var(--px-panel); }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset .px-pair > .highlight { flex: 1.3 1 260px; min-width: 0; --md-code-bg-color: var(--md-default-bg-color); --md-code-fg-color: var(--px-text); --md-code-hl-color: var(--px-lead-1-tint); --md-code-hl-comment-color: var(--px-muted); --md-code-hl-string-color: var(--px-text); --md-code-hl-keyword-color: var(--px-text); --md-code-hl-name-color: var(--px-text); --md-code-hl-number-color: var(--px-text); --md-code-hl-punctuation-color: var(--px-muted); --md-code-hl-operator-color: var(--px-muted); --md-code-hl-constant-color: var(--px-text); --md-code-hl-special-color: var(--px-text); --md-code-hl-variable-color: var(--px-text); --md-code-hl-function-color: var(--px-text); --md-code-hl-generic-color: var(--px-text); }
+.md-typeset .px-pair > .highlight pre { margin: 0; border-radius: 0; }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset .px-pair > .highlight pre > code { padding: 16px; font-size: 12px; line-height: 1.7; }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset .px-pair > .highlight .hll, .md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset .px-pair > .highlight .hll * { color: var(--px-lead-1-deep); font-weight: 600; }
+[data-md-color-scheme="slate"] .md-typeset .px-pair > .highlight .hll, [data-md-color-scheme="slate"] .md-typeset .px-pair > .highlight .hll * { color: var(--px-lead-1); }
+
+/* ---- Tables: a white card, a panel-filled head, lines between rows; code in a cell is plain. */
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset :is(.md-typeset__scrollwrap, .md-typeset__table), .md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset :is(.md-typeset__scrollwrap, .md-typeset__table) { display: block; margin: 0; padding: 0; }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset table:not([class]), .md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset table:not([class]) { display: table; width: 100%; margin: 0; border: 1px solid var(--px-card-line); border-collapse: separate; border-spacing: 0; border-radius: 12px; overflow: clip; background: var(--md-default-bg-color); box-shadow: none; font-size: 14.5px; line-height: 1.5; }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset table:not([class]) :is(th, td), .md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset table:not([class]) :is(th, td) { padding: 11px 14px; border: 0; border-bottom: 1px solid var(--px-line); text-align: left; vertical-align: top; }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset table:not([class]) thead th, .md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset table:not([class]) thead th { background: var(--px-panel); color: var(--px-ink); font-size: 13px; font-weight: 600; }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset table:not([class]) tbody tr:last-child > *, .md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset table:not([class]) tbody tr:last-child > * { border-bottom: 0; }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset table:not([class]) tbody tr:hover, .md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset table:not([class]) tbody tr:hover { background: none; box-shadow: none; }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset table:not([class]) td code, .md-content:not(:has(:is(h1, h2)[data-kicker], .parallax-story)) .md-typeset table:not([class]) td code { padding: 0; background: none; color: inherit; font-size: .95em; }
+
+/* ---- Code blocks: dark, in the code face, the same on every page. */
+.md-typeset :is(.px-figb, .px-hero) :is(.highlight pre, .px-tabs pre) { margin: 0; border-radius: 12px; }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset :is(.highlight, .px-tabs pre), .md-typeset .px-hero { --md-code-bg-color: var(--px-hero); --md-code-fg-color: var(--px-hero-text); --md-code-hl-color: color-mix(in srgb, var(--px-lead-2) 22%, transparent); --md-code-hl-comment-color: var(--px-hero-note); --md-code-hl-string-color: color-mix(in srgb, var(--px-lead-2) 75%, #fff); --md-code-hl-keyword-color: color-mix(in srgb, var(--px-lead-1) 50%, #fff); --md-code-hl-name-color: var(--px-hero-text); --md-code-hl-number-color: color-mix(in srgb, var(--px-lead-2) 75%, #fff); --md-code-hl-punctuation-color: var(--px-hero-note); --md-code-hl-operator-color: var(--px-hero-note); --md-code-hl-variable-color: color-mix(in srgb, var(--px-accent) 45%, #fff); --md-code-hl-function-color: color-mix(in srgb, var(--px-lead-1) 50%, #fff); --md-code-hl-constant-color: color-mix(in srgb, var(--px-lead-2) 75%, #fff); --md-code-hl-special-color: color-mix(in srgb, var(--px-lead-2) 75%, #fff); --md-code-hl-generic-color: var(--px-hero-text); }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset .highlight code { color: var(--px-hero-text); }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset .highlight pre { border-radius: 12px; }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .md-typeset .highlight pre > code { padding: 14px 16px; font-size: 13px; line-height: 1.7; }
+.md-typeset .px-figb pre > code { white-space: pre-wrap; word-break: break-word; }
+.md-typeset :is(.px-figb, .px-hero) :is(.md-clipboard, .md-code__nav, .md-code__button) { display: none; }  /* a figure's code is read, not copied: no button over its lines */
+
+/* ---- The switches, one look per role on every page. Pills: a value or an option (tabs,
+   choices, a filter). Mode tabs (.px-switch.px-modes): a mode or a case that redraws the figure.
+   aria-pressed="true" marks the one picked. */
+.px-switch { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.px .px-switch button, .px-switch button { min-height: 40px; padding: 0 14px; border: 1.5px solid var(--px-control-line); border-radius: 20px; background: var(--md-default-bg-color); color: var(--px-text); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1.2; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
+.px-switch button:hover { border-color: var(--px-lead-1); }
+.px-switch button:focus-visible { outline: 2px solid var(--px-lead-2); outline-offset: 2px; }
+.px .px-switch button[aria-pressed="true"], .px-switch button[aria-pressed="true"] { border-color: var(--px-lead-1); background: var(--px-lead-1); color: #fff; }
+.px .px-switch.px-modes button, .px-switch.px-modes button { min-height: 44px; padding: 0 16px; border-radius: 10px; font-family: var(--px-heading-font); font-size: 14px; font-weight: 700; }
+.px .px-switch.px-modes button[aria-pressed="true"], .px-switch.px-modes button[aria-pressed="true"] { border-color: var(--px-lead-1-deep); background: var(--px-lead-1-deep); color: #fff; }
+[data-md-color-scheme="slate"] .px-switch.px-modes button[aria-pressed="true"] { border-color: var(--px-lead-1); }
+.md-content:has(:is(h1, h2)[data-kicker], .parallax-story) .px-slider input { accent-color: var(--px-lead-1); }
+@media (prefers-reduced-motion: reduce) { .px-switch button { transition: none; } }
+
+/* ---- A drawing whose frames take turns (svg.parallax-fig data-play="<ms>"): each frame shows at
+   once, as a step. */
+.parallax-fig[data-play] .px-pose { transition: none; }
+
+/* ---- The next page: a deep band under the content (overrides/partials/footer.html), "N · Title"
+   and the page's description; the last chapter's band leads back to the first. On a framed page
+   it sits beside the menu, in the page's column. */
+.px-next { display: block; border-top: 4px solid var(--px-lead-2); background: var(--px-lead-1-deep); color: #fff; }
+.px-next:hover, .px-next:focus-visible { color: #fff; filter: brightness(1.08); }
+.px-next__inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 1080px; margin: 0 auto; padding: 36px clamp(16px, 4vw, 40px); box-sizing: border-box; }
+.px-next__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.px-next__kick { color: var(--px-lead-2); font: 700 12px var(--px-heading-font); letter-spacing: .12em; text-transform: uppercase; }
+.px-next__title { font: 800 24px/1.25 var(--px-heading-font); }
+.px-next__desc { color: var(--px-hero-text); font-size: 15px; line-height: 1.5; }
+.px-next__arrow { flex: none; font-size: 32px; line-height: 1; }
+body .md-footer { background: transparent; }
+/* The credit line stays: small and quiet, under the band, in the page's column. */
+body .md-footer-meta { background: transparent; color: var(--px-muted); }
+body .md-footer-meta__inner.md-grid { max-width: 1080px; margin: 0 auto; padding: 14px clamp(16px, 4vw, 40px) 20px; box-sizing: border-box; }
+body .md-footer-meta .md-copyright { width: auto; margin: 0; padding: 0; color: var(--px-muted); font-size: 12px; }
+body .md-footer-meta.md-typeset .md-copyright a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+body .md-footer-meta.md-typeset .md-copyright a:hover { color: var(--px-lead-1); }
+@media screen and (min-width: 76.25em) {
+  body .md-footer { padding-left: 240px; background: linear-gradient(90deg, var(--md-default-bg-color) 239px, var(--px-card-line) 239px 240px, transparent 240px); }
+}
+/* The repository, at the foot of the wide menu, under a line as between the menu's groups: the
+   theme's own widget (partials/source.html, from `repo_url`), with the facts it reads from the
+   host (the latest release when there is one, stars, forks). On a narrow screen it stays in the
+   top bar and the drawer, as the theme puts it. */
+@media screen and (min-width: 76.25em) {
+  body .md-sidebar--primary .md-sidebar__inner { display: flex; flex-direction: column; min-height: 100%; box-sizing: border-box; }
+  body .md-sidebar--primary .md-nav--primary { display: flex; flex: 1 0 auto; flex-direction: column; }
+  body .md-sidebar--primary .md-nav--primary > .md-nav__source { display: block; order: 99; margin: auto 0 0; padding: 14px 0 0; border: 0; border-top: 1px solid var(--px-line); border-radius: 0; background: none; }
+  body .md-sidebar--primary .md-nav--primary > .md-nav__list { margin-bottom: 22px; }
+  body .md-nav__source .md-source { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; color: var(--px-muted); font: 400 13px/1.4 var(--md-text-font-family); }
+  body .md-nav__source .md-source:hover { background: var(--px-panel); color: var(--px-text); }
+  body .md-nav__source .md-source__icon { flex: none; width: 20px; height: 20px; color: var(--px-lead-1); }
+  body .md-nav__source .md-source__icon svg { width: 20px; height: 20px; margin: 0; }
+  body .md-nav__source .md-source__icon + .md-source__repository { margin: 0; padding: 0; max-width: none; }
+  body .md-nav__source .md-source__repository { color: var(--px-text); font-weight: 600; }
+  body .md-nav__source .md-source__facts { margin-top: 2px; color: var(--px-muted); font-size: 12px; font-weight: 400; opacity: 1; }
+}
+/* The phone header. The boards show no bar over a chapter, so on a phone the top bar scrolls away
+   with the page: it keeps the menu opener at the top, and a sticky figure sticks at the top edge,
+   as on the boards. */
+body { --px-sticky-top: 0px; }
+@media screen and (max-width: 76.234375em) {
+  body .md-header { position: relative; }
+}
+/* The menu's tools under the logo (parallax.js, menuTools): a search field that opens the theme's
+   search, and the light/dark switch. On a narrow screen the top bar keeps both, as the theme has
+   them. */
+.px-tools { display: none; }
+@media screen and (min-width: 76.25em) {
+  .px-tools { display: flex; gap: 8px; margin: 0 0 22px; }
+  .px-tools button { display: flex; align-items: center; height: 36px; border: 1px solid var(--px-card-line); border-radius: 9px; background: var(--px-ground); color: var(--px-muted); font: 400 13px var(--md-text-font-family, inherit); cursor: pointer; }
+  .px-tools button:hover { border-color: var(--px-lead-1-line); color: var(--px-text); }
+  .px-tools__search { flex: 1 1 auto; justify-content: space-between; gap: 8px; min-width: 0; padding: 0 8px 0 12px; }
+  .px-tools__search kbd { padding: 1px 6px; border: 1px solid var(--px-card-line); border-radius: 5px; background: var(--md-default-bg-color); color: var(--px-muted); font: 500 11px var(--md-text-font-family, inherit); box-shadow: none; }
+  .px-tools__scheme { flex: none; justify-content: center; width: 36px; padding: 0; }
+  .px-tools__scheme svg { width: 18px; height: 18px; fill: currentColor; }
+}
+
+/* A plain page's list of titles, at the right on a wide screen: small and quiet, the title read in
+   lead-1. */
+@media screen and (min-width: 76.25em) {
+  .md-sidebar--secondary .md-nav--secondary { font-size: 13px; }
+  .md-sidebar--secondary .md-nav--secondary > .md-nav__title { padding: 0 0 8px; background: none; box-shadow: none; color: var(--px-muted); font: 700 11px/1.3 var(--px-heading-font); letter-spacing: .12em; text-transform: uppercase; }
+  .md-sidebar--secondary .md-nav--secondary .md-nav__link { margin-top: 6px; color: var(--px-text-2); }
+  .md-sidebar--secondary .md-nav--secondary .md-nav__link:hover { color: var(--px-text); }
+  .md-sidebar--secondary .md-nav--secondary .md-nav__link--active, .md-sidebar--secondary .md-nav--secondary .md-nav__link--active:hover { color: var(--px-lead-1); font-weight: 600; }
+}
+/* ==== end of the page frame ==== */

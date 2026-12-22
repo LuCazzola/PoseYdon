@@ -1,0 +1,42 @@
+/* parallax component `status`: its look. Checks as lamp cards in a grid (`data-layout="grid"`),
+   or measures as rows (`data-layout="list"`). The mode switch is the shared `px-switch px-modes`;
+   its look is the page frame's. The tone of a lamp comes from --px-tone / --px-tone-ink. */
+.px-status-fig { --px-status-panel: var(--px-panel, color-mix(in srgb, var(--px-lead-1-tint) 40%, var(--px-ground)));
+  --px-status-ring: color-mix(in srgb, var(--px-card-line) 60%, var(--px-muted)); }
+.md-typeset figure.px.px-status-fig { display: flex; flex-direction: column; gap: 14px; }
+/* in a card (a figure card, a wide figure) the card's padding is the only space around it */
+.md-typeset :is(.px-figb, div.px-wide) > figure.px-status-fig { margin: 0; }
+.md-typeset .px-status-fig > :is(div, figcaption) { margin: 0; }
+.md-typeset .px-status-fig > .px-switch { gap: 6px; }
+
+/* grid: a lamp card per check */
+.px-status { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 10px; }
+.px-lamp { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px; border: 1px solid var(--px-card-line); border-radius: 12px; background: var(--md-default-bg-color); color: var(--px-text); transition: opacity .2s; }
+.px-lamp-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.px-lamp-label { font-family: var(--md-code-font-family, var(--md-code-font, monospace)); font-size: 13px; font-weight: 700; color: var(--px-ink); }
+.px-dot { flex: 0 0 auto; width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--px-tone-ink, var(--px-lead-1-deep)); background: var(--px-tone, var(--px-lead-1)); }
+.px-state { margin-left: auto; font-size: 11px; line-height: 1.3; color: var(--px-muted); text-align: right; }
+.px-lamp-text { font-size: 13.5px; line-height: 1.45; }
+/* a state that does not apply: a hollow lamp on a faded card */
+.px-lamp[data-tone="muted"] { opacity: .55; }
+.px-lamp[data-tone="muted"] .px-dot { border-color: var(--px-status-ring); background: var(--md-default-bg-color); }
+@media (prefers-reduced-motion: reduce) { .px-lamp { transition: none; } }
+
+/* list: one row per item, the label left, the state or value right in its tone */
+.px-status[data-layout="list"] { grid-template-columns: 1fr; gap: 8px; }
+.px-status[data-layout="list"] .px-lamp { gap: 2px; padding: 12px 14px; border: 0; border-radius: 10px; background: var(--px-status-panel); opacity: 1; }
+.px-status[data-layout="list"] .px-lamp-head { justify-content: space-between; gap: 10px; }
+.px-status[data-layout="list"] .px-lamp-label { font-family: inherit; font-size: 16px; font-weight: 400; color: var(--px-text); }
+.px-status[data-layout="list"] :is(.px-state, .px-value) { margin-left: auto; font-family: var(--md-code-font-family, var(--md-code-font, monospace)); text-align: right; color: var(--px-tone-ink, var(--px-ink)); }
+.px-status[data-layout="list"] .px-state { font-size: 13px; }
+.px-status[data-layout="list"] .px-value { font-size: 16px; font-weight: 700; }
+.px-status[data-layout="list"] .px-lamp[data-tone="lead-2"]:has(.px-state) { background: var(--px-lead-2-tint); }
+.px-status[data-layout="list"] .px-lamp-text { font-size: 13px; color: var(--px-muted); }
+/* labels in the code face: compact rows, as the keys of a file */
+.px-status[data-labels="code"] .px-lamp-label { font-family: var(--md-code-font-family, var(--md-code-font, monospace)); font-size: 13px; }
+.px-status[data-layout="list"][data-labels="code"] .px-lamp { padding: 9px 12px; border-radius: 8px; }
+.px-status[data-layout="list"][data-labels="code"] .px-lamp-label { color: var(--px-ink); }
+
+/* A list stands without a figure card in a set-apart section: on a tinted box its rows are white. */
+.md-typeset :is(.px-row, .px-plain)[data-box] .px-figb:has(> figure.px-status-fig[data-layout="list"]:only-child) { padding: 0; border: 0; background: none; }
+.md-typeset :is(.px-row, .px-plain)[data-box]:not([data-box="muted"]) .px-status[data-layout="list"] .px-lamp { background: var(--md-default-bg-color); }

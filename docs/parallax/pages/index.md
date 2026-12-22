@@ -1,25 +1,36 @@
-# PoseYdon
+---
+description: Where to start in these docs, for people and for agents.
+hide:
+  - toc
+---
 
-Research infrastructure for neural motion (the `poseydon` package): generation,
-in-betweening, blending and cross-topology retargeting on characters of any shape,
-taking a vendor's rig in and giving motion back on that same rig. It is written for
-the people who build, train and supervise it, and for the agents working on it.
-In-betweening and blending are built from a config like the other operations
-(`--operation {type: inbetween, ...}` or `{type: blend, ...}`; see [Generation](user-guide/generation.md)).
+![PoseYdon](assets/logo.png){ .px-logo }
 
-The repo has two sides. The **library** (`src/poseydon/`) owns every contract but the file
-layouts of the FBX cache and the rest assets, which tooling writes
-([Design rationale](user-guide/index.md#two-sides-library-and-tooling)). The
-**tooling** around it (`scripts/`, `tools/`, `configs/`, `tests/`, `data/`) prepares
-the data, runs the library and checks its output. Around both sit the repo's infrastructure:
-`.github/` (CI, and the review status on the owner's pull requests), `.githooks/` (the pre-push checks) and
-`.skills/` (the azimuth development rules and ticket tools; the pulsar agents and their rules).
+# PoseYdon { data-kicker="Start here" }
 
-**The code is the oracle, docs follow, and neither implies correctness.** These docs
-describe what the code does. They make wrong behaviour easier to spot; they do not
-prove anything is right.
+PoseYdon is a comprehensive toolbox for neural motion synthesis and editing: the `poseydon`
+package. It provides a framework to process a vendor's characters and clips, train motion models
+on them and run generation, in-betweening, blending and retargeting, to produce controlled and
+scalable pipelines. These docs are for the people who build, train and supervise it, and for the
+agents working on it.
+{ .px-lead }
 
-## Map of these docs
+A few key features it aims for by design:
+
+- **Any shape.** A character of any skeleton goes in; the model reads each skeleton as a map of
+  how its joints relate, not as a fixed joint order.
+- **Back onto the same rig.** Each preparation step records what it changed, so the way back puts
+  new motion onto the vendor's own rig.
+- **Parts, not flags.** One YAML config picks the noise process, the model, the feature blocks and
+  the losses; one override swaps one part.
+- **A recipe in every checkpoint.** A checkpoint records how it was made. Sampling stops when the
+  config in force disagrees with it on a part that must match.
+- **A second opinion.** A verifier judges each written file against the source character, with laws
+  that never import the code they check.
+
+## Map of these docs { data-kicker="Where to start" }
+
+Each part of the docs answers one kind of question. Pick the row that matches yours.
 
 | Section | Read it when you want to... |
 |---|---|
@@ -27,3 +38,8 @@ prove anything is right.
 | [Agent Guide](agent-guide/index.md) | get something done in the repo: find code, run things, add things. |
 | [Ideas](ideas.md) | see the ideas kept for later; bugs are GitHub issues. |
 | [API](api/poseydon/index.md) | read a package's docstrings, one page per package. |
+
+## The code is the oracle { data-kicker="Read every page with this" data-box="lead-2" }
+
+**The code is the oracle, docs follow, and neither implies correctness.** These docs describe what
+the code does. They make wrong behaviour easier to spot; they do not prove anything is right.

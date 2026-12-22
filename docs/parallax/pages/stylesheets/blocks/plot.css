@@ -1,0 +1,15 @@
+/* parallax component `plot`: its look. A curve on two axes, or a number line with marks; a
+   slider under it. */
+.md-typeset figure.px-plot { display: flex; flex-direction: column; gap: 12px; }
+.md-typeset figure.px-plot > * { margin: 0; }
+.md-typeset .px-plot .px-slider { font-size: 13px; color: var(--px-muted); }
+
+/* The number line: the axis, fixed marks labelled under, the moving mark labelled above. */
+.px-line-fig { display: block; width: 100%; height: auto; overflow: visible; }
+.px-line-fig .px-axis { stroke: var(--px-control-line, color-mix(in srgb, var(--px-muted) 25%, var(--px-card-line))); stroke-width: 2; }
+.px-line-fig .px-mark { fill: var(--px-tone, var(--px-lead-1)); }
+.px-line-fig .px-mark.is-moving { transition: cx .12s ease-out; }
+.px-line-fig text { font-family: var(--md-code-font-family, var(--md-code-font, monospace)); }
+.px-line-fig .px-mark-label { font-size: 11px; fill: var(--px-muted); }
+.px-line-fig .px-mark-value { font-size: 12px; fill: var(--px-tone-ink, var(--px-text)); transition: x .12s ease-out; }
+@media (prefers-reduced-motion: reduce) { .px-line-fig :is(.px-mark, .px-mark-value) { transition: none; } }

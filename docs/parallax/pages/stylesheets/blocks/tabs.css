@@ -1,0 +1,17 @@
+/* parallax component `tabs`: its look. The switch is the shared pill switch (`px-switch`); the
+   pane is code, or words on a panel; `facts` sit at the right of words, under code. */
+.md-typeset .px-tabs [role="tabpanel"][hidden] { display: none; }
+.md-typeset .px-tabs pre { margin: 0; padding: 10px 12px; background: var(--md-code-bg-color); overflow-x: auto; font-size: .72rem; }
+.px-tabs .px-line { display: block; }
+.px-tabs .px-line.is-marked { background: color-mix(in srgb, var(--px-lead-2) 28%, transparent); }
+
+/* A tab of words, not code: text on a panel. */
+.md-typeset .px-tab-plain { padding: 12px 14px; background: var(--px-panel, color-mix(in srgb, var(--px-lead-1-tint) 40%, var(--px-ground))); border-radius: 10px; color: var(--px-text); font-size: 14px; line-height: 1.55; }
+.md-typeset .px-tab-plain p { margin: 0 0 .5em; } .md-typeset .px-tab-plain p:last-child { margin: 0; }
+
+/* Facts: one line in the code face. Beside words, the panel holds both; under code, a line. */
+.px-tabs .px-facts { color: var(--px-lead-1-deep); font-family: var(--md-code-font-family, var(--md-code-font, monospace)); font-size: 13px; }
+[data-md-color-scheme="slate"] .px-tabs .px-facts { color: var(--px-lead-1); }
+.md-typeset .px-tab-facts.is-plain { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; padding: 12px 14px; border-radius: 10px; background: var(--px-panel, color-mix(in srgb, var(--px-lead-1-tint) 40%, var(--px-ground))); }
+.md-typeset .px-tab-facts.is-plain .px-tab-plain { padding: 0; background: none; }
+.md-typeset .px-tab-facts:not(.is-plain) .px-facts { display: block; margin-top: 8px; }

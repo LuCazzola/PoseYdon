@@ -1,0 +1,20 @@
+/* parallax component `compare`: its look. The labels over the two ends in their tone; the stage
+   with the two panes, each on the tint of its tone; a 2 px ink divider at the split; the slider;
+   a note in small text. */
+.md-typeset figure.px-compare { display: flex; flex-direction: column; gap: 8px; }
+.md-typeset figure.px-compare > * { margin: 0; }
+.px-compare .px-ends { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; font-weight: 600; }
+.px-compare .px-ends span { color: var(--px-tone-ink, var(--px-text)); }
+.px-compare .px-stage { --px-split: 50%; position: relative; display: grid; border: 1px solid color-mix(in srgb, var(--px-tone, var(--px-card-line)) 50%, var(--px-tone-tint, var(--px-card-line))); border-radius: 10px; overflow: hidden; }
+.px-compare .px-pane { --px-pane-ink: var(--px-tone); grid-area: 1 / 1; position: relative; min-width: 0; background: var(--px-tone-tint, var(--md-default-bg-color)); }
+.px-compare .px-pane[data-tone="lead-2"] { --px-pane-ink: color-mix(in srgb, var(--px-lead-2) 35%, var(--px-lead-2-deep)); }
+.px-compare .px-pane.px-before { clip-path: inset(0 calc(100% - var(--px-split)) 0 0); }
+.px-compare .px-divider { position: absolute; top: 0; bottom: 0; left: calc(var(--px-split) - 2px); width: 2px; background: var(--px-ink); pointer-events: none; }
+.md-typeset .px-compare .px-pane img { display: block; width: 100%; margin: 0; }
+.px-compare .px-text { display: grid; place-items: center; min-height: 6em; padding: 16px; color: var(--px-tone-ink, var(--px-text)); font-size: 1.1rem; font-weight: 700; }
+/* A sketch: drawn with `s0`/`f0`, which take the pane's tone. */
+.md-typeset .px-compare .px-sketch svg { display: block; width: 100%; height: 170px; }
+.px-compare .px-sketch .s0 { stroke: var(--px-pane-ink); stroke-width: 4; stroke-linecap: round; }
+.px-compare .px-sketch .f0 { fill: var(--px-pane-ink); }
+.px-compare > input[type="range"] { display: block; width: 100%; height: 32px; accent-color: var(--px-lead-1); }
+.md-typeset .px-compare .px-compare-note { color: var(--px-muted); font-size: 12px; line-height: 1.5; }

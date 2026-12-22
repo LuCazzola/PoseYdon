@@ -1,59 +1,209 @@
-# Design rationale
+---
+description: What PoseYdon is, why it exists, and how its parts connect.
+hide:
+  - toc
+---
 
-This guide is for a person supervising the system. It explains how the system is
-structured and why, so you can compare it with your own picture. Noticing "that is not
-how I imagined it" is the point: it may be a stale page, a bug, a design flaw, or a
-misunderstanding, and each of those is worth finding.
+![PoseYdon](../assets/logo.png){ .px-logo }
 
-Most reasons here are quoted from the module docstrings that record them, and each
-page names its code. A reason nobody has written down is marked as inferred.
+# A toolbox for neural motion, on characters of any shape
 
-| Page | The question it answers |
-|---|---|
-| [The round trip](round-trip.md) | How does a user's rig become training data, and how does generated motion get back onto that rig? |
-| [Motion representation](representation.md) | What does the model see of a clip, and how is it turned back into a skeleton? |
-| [Generation](generation.md) | How are processes, models, samplers, controls and operations kept apart? |
-| [Configuration](configuration.md) | Why is every component named in config, and where do per-character facts live? |
-| [Verification](verification.md) | How do the checks avoid testing the pipeline against itself? |
+PoseYdon is a framework for deep motion synthesis and editing. It holds every part a motion
+model needs. The path starts at the vendor's file, goes through a trained model, and ends on that same file.
+{ .px-lead }
 
-## Two sides: library and tooling
+The parts are file readers, a preparation that can be undone, feature blocks and noise
+processes. Models, losses, samplers and operations are parts too. A YAML config picks the parts and joins
+them. Swap one, and the rest stays as it was.
 
-`src/poseydon/` is the library and owns every contract: file formats, containers,
-the dataset-to-model batch and the registries. `scripts/`, `tools/`, `configs/`,
-`tests/` and `data/` are tooling that drives the library and must not define contracts
-of their own. This split was stated by the project owner (rule P1 in `.skills/azimuth/RULES.md`).
+## Every new dataset was a fork { data-kicker="Why it exists" }
 
-The code keeps one exception: some file layouts the library reads are defined by tooling. The
-FBX-cache `.npz` layout is written only by `scripts/build_fbx_cache.py` and read by
-`src/poseydon/build/sources.py`, and the fields of each rig's `rest.npz` and `rest_mesh.npz` are
-written by `tools/build_rest_fbx.py` and read by `src/poseydon/build/sources.py` and
-`src/poseydon/build/prepare.py`.
+MDM is where this field starts. Its code also fixes many choices in constants and forward
+passes. The feature layout, the joint count, the skeleton data, the losses and the sampler are all fixed.
 
-The repo is meant to be foundational: new rigs, datasets, representations, models and
-processes keep arriving. So what a character or dataset needs lives in data and configs,
-not in code. That is also the owner's stated reason (rule P7 in `.skills/azimuth/RULES.md`).
+So each new dataset became a fork, and each experiment a patch. Two follow-up projects
+prepared the same data in two slightly different ways. Nobody saw the difference until their
+numbers disagreed.
 
-## The quickstart: commands or a few lines of Python
+PoseYdon keeps what that line of work got right: the diffusion formulation, the per-joint
+representation and the graph-attention backbone. It rebuilds the rest as parts with clear
+contracts.
 
-The owner asks that the quickstart (prepare, train, sample, export) be reachable as one
-command each or as a few lines of Python (`GOALS.md`, goal 2). Both are the same code:
-`poseydon prepare`, `train`, `sample` and `export` (`src/poseydon/cli.py`) load a config and
-call the function of the same name in `src/poseydon/api.py`, which takes that config.
+## One clip's path through the toolbox { data-kicker="How the parts connect" }
 
-```python
-from poseydon.api import export, prepare, sample, train
-from poseydon.config import CorpusConfig, SampleConfig, TrainConfig, load
+Select a stage. The panel shows what it does, the code that does it and the files it writes.
+Blue is the way in; gold is the way back.
 
-overrides = ["--data", "<dataset>"]   # any `--key value` a command takes
-prepare(load(CorpusConfig, "build", overrides))
-run = train(load(TrainConfig, "train", overrides))
-clips = sample(load(SampleConfig, "sample", [*overrides, "--skeleton", "<Rig>"]),
-               checkpoint=run / "checkpoints" / "last.ckpt")
-export(clips[0], corpus="<the dataset's paths.root>", rig="<Rig>", out="clip.bvh",
-       representation="source")
+<div class="px-wide" markdown>
+
+```parallax
+kind: flow
+layout: row
+selected: prepare
+above:
+  label: Configuration
+  code: configs/
+  text: names every stage below
+  link: user-guide/configuration.md
+below:
+  label: Verification
+  code: [tests, tools/verify]
+  text: judge each arrow against the source file
+  link: user-guide/verification.md
+steps:
+  - id: sources
+    label: Sources
+    tone: lead-1
+    note: vendor files
+    text: "An FBX, GLB or BVH file from a vendor, and one manifest per character. The manifest names what a file does not record: the up axis, the left and right joints, the feet and the rest pose. Joints go by name, never by number."
+    code: src/poseydon/io
+    fields:
+      Writes: nothing yet
+    link: user-guide/configuration.md
+  - id: prepare
+    label: Prepare
+    tone: lead-1
+    note: prepare · stage 1
+    text: "Steps that can be undone bring every character to one standard form: Y up, facing +Z, centred, scaled and on the ground. Each step saves the values it fitted, so the way back can undo it."
+    code: src/poseydon/build
+    fields:
+      Writes: clips/<Rig>/*.bvh · rigs/<Rig>/preproc.npz · report.json
+    link: user-guide/round-trip.md
+  - id: corpus
+    label: Corpus
+    tone: lead-1
+    note: prepare · stage 2
+    text: Each clip as a rigid animation in the standard form. Beside it are the skeleton with its reduction map, the feature statistics of the character, and one index row per clip.
+    code: src/poseydon/build/pipeline.py
+    fields:
+      Writes: clips/<Rig>/*.npz · skeleton.npz · stats.npz · index.jsonl
+    link: user-guide/representation.md
+  - id: model-view
+    label: Model view
+    tone: lead-1
+    note: at read time
+    text: "Each time a clip is read: remove joints that never move, turn each joint into 15 numbers, normalize with the statistics of that character, and cut a window of 40 frames."
+    code: [src/poseydon/features, src/poseydon/data]
+    fields:
+      Writes: "a batch: motion, masks, conditioning"
+    link: user-guide/representation.md
+  - id: train
+    label: Train
+    tone: lead-1
+    note: train
+    text: One loop for every mix of noise process, model and losses. A full run is 600,000 steps, with a checkpoint every 25,000 steps and the recipe it trains with.
+    code: src/poseydon/training
+    fields:
+      Writes: runs/<run>/checkpoints/*.ckpt · recipe.yaml
+    link: user-guide/training.md
+  - id: operate
+    label: Operate
+    tone: lead-2
+    note: sample · retarget
+    text: "A sampler walks from noise to motion in 100 steps. A control holds what the task fixes: the ends of a clip, or the summary of an action. Sampling refuses a checkpoint whose recipe differs."
+    code: [src/poseydon/sampling, src/poseydon/ops]
+    fields:
+      Writes: samples/<Rig>__sample_NNN.anim.npz · .bvh
+    link: user-guide/operations.md
+  - id: export
+    label: Export
+    tone: lead-2
+    note: export
+    text: The removed joints come back, then each preparation step is undone in reverse order. The file has the vendor's joint names and channels. An FBX character gets an FBX file.
+    code: src/poseydon/export
+    fields:
+      Writes: <name>.bvh · .fbx · .glb
+    link: user-guide/round-trip.md
 ```
 
-`prepare` returns what each stage wrote, warned and failed on; `train` returns its run's
-directory; `sample` returns one file per sample, the `.anim.npz` that `export` reads. Where
-`train`, `sample` or `export` would print an error and exit non-zero, its function raises. `test_wheel_outside_the_checkout` runs these steps from the installed
-wheel both ways ([Verification](verification.md)).
+</div>
+
+## Swap one part, keep the rest { data-kicker="Parts, not flags" }
+
+The noise process, the feature blocks and the model are separate objects. The config composes
+them, so a change is one override on the command line.
+
+A new feature list needs new statistics, but not a new corpus. The features come from the
+stored animation each time a clip is read.
+
+```parallax
+kind: choices
+text: "uv run poseydon train{process}{model}{blocks}"
+values:
+  process: ""
+  model: ""
+  blocks: ""
+same: "# the defaults"
+note: One rotation block is required. Contact and velocity each cost the last frame of a clip.
+groups:
+  - id: process
+    label: Noise process
+    pick: one
+    options:
+      - label: gaussian
+      - label: flow
+        sets:
+          process: " --process flow"
+  - id: model
+    label: Model
+    pick: one
+    options:
+      - label: modiffae
+      - label: anytop
+        sets:
+          model: " --model anytop"
+  - id: blocks
+    label: Feature blocks
+    pick: many
+    count: "{n} numbers per joint"
+    form: " --features.blocks [{picked}]"
+    sep: ","
+    bar: true
+    options:
+      - label: ric_pos
+        width: 3
+        tone: lead-1
+      - label: rot6d_joint
+        width: 6
+        tone: deep
+        fixed: true
+        note: required
+      - label: heading
+        width: 2
+        tone: accent
+      - label: local_vel
+        width: 3
+        tone: lead-2
+      - label: foot_contact
+        width: 1
+        tone: muted
+```
+
+## The same numbers as the work it builds on { data-kicker="Measured, not claimed" data-figure="right" }
+
+During the port, parity tools ran this code and the published code with the same weights and
+the same noise. The table shows how closely they agree.
+
+Three changes are deliberate. The preparation can be undone, and normalization is centred per
+channel. A guard also leaves near-constant channels unscaled.
+
+| What was compared | Agreement |
+|---|---|
+| Features, 7 rigs, every block | `about 1e-6` |
+| Foot contact | `bit-exact` |
+| DDPM sampling, 200 frames × 100 steps | `2.97e-06 relative` |
+| DDIM sampling, 200 frames × 100 steps | `8.39e-07 relative` |
+
+## Follow one clip, chapter by chapter { data-kicker="How to read this guide" }
+
+Each chapter opens one part of the toolbox, in the order a clip meets it. Read them in order:
+each one starts where the last one stops.
+
+<div class="px-wide px-bare" markdown>
+
+```parallax
+kind: cards
+from: chapters
+```
+
+</div>

@@ -1,101 +1,160 @@
+---
+description: How one YAML file, and one manifest per character, decide every stage.
+hide:
+  - toc
+---
+
 # Configuration
 
-Code: `src/poseydon/config.py`, `src/poseydon/core/registry.py`, `src/poseydon/core/skeleton.py`, `src/poseydon/training/build.py`, `configs`
+Code: `src/poseydon/config.py`, `src/poseydon/core/registry.py`, `src/poseydon/core/skeleton.py`, `configs`
 
-## Every component is a registered name
+What a character or a dataset needs lives in files, not in code. Two kinds of file decide every
+stage of chapters 2 to 5.
+{ .px-lead }
 
-Each config slot that builds an object names a registered class by `type:`. The rest of
-the entry becomes its arguments, as in mmengine's `build_from_cfg`
-(`src/poseydon/core/registry.py`). An entry that sets no argument may be the bare name,
-read as `{type: <name>}`. `features.blocks` lists bare names only,
-and `losses:` maps each name to its weight. `conditioners:` is a `type:` slot:
-`[{type: topology, max_path: 3}, tpose]` builds `topology` with its own hop cap, which
-must equal the model's `max_path`, and `{type: joint_names, cache: <file>}` points at another
-embedding table. Batching needs no configured instance: `Conditioner.collate` is a classmethod
-(`src/poseydon/data/collate.py`). The default for `cache` is
-`JOINT_NAME_CACHE` in the corpus's own `cache_dir`, so `<paths.root>/cache/joint_names_t5.npz`. It is read
-on the first clip and built per corpus by `tools/build_joint_name_cache.py --corpus <paths.root>`, which cleans
-each name with the rig-specific rules of `configs/text/t5_joint_names.yaml` (`--rules`): the reference's prefixes
-to strip and tails to trim. `reconstruct:` in `configs/sample.yaml` is a `type:`
-slot of `RECONSTRUCTORS`: `{type: positions_ik, learning_rate: 0.2}` sets the solver's own
-arguments, and an argument a reconstructor does not take (`iterations` on `fk`) fails when the
-config loads. It defaults to `null`, which takes the reconstruction the checkpoint's recipe
-records. Each slot has
-its own registry, so short names only need to be unique within that slot. The registry
-generates each class's config dataclass from its constructor signature. In a `type:`
-slot, an unknown key or an unknown type fails when the config loads; values are coerced
-rather than checked, so a `str` field takes anything, `null` passes for any field, and an
-unannotated constructor argument takes any value. Bare names in `features.blocks`
-and `losses:` fail only when the object is built.
-`poseydon list [kind]` prints every registry and the names in it (`registries()` in
-`src/poseydon/cli.py`), and `--custom_imports <module>` (repeatable) imports a module first; a kind it does not have exits 2 and names the kinds it has.
+A YAML config describes a run: the data, the features, the model, the process. A manifest
+describes one character: the facts its file does not record. This chapter opens both.
 
-A config's `custom_imports` (top level and `data`) are imported before it is decoded, so
-a user can register a class of their own and name it the same way, without editing the
-library. One module given on the command line (`--custom_imports my.module`) is read as a
-list of one. `test_stage1_survives_a_broken_rig` (`tests/test_roundtrip.py`) runs stage 1 with
-a prepare stage and a clip filter (`clips:`, the `CLIP_OPS` registry) registered by a module
-outside the library, named only through `--custom_imports`, and checks the clips it wrote
-went through the stage, and that the clip the filter drops is not written but listed, with
-the filter's reason, in `<paths.root>/dropped.json`. The same test builds with `paths.rigs`
-away from `<paths.root>/rigs`, then exports one of those clips with `--rigs-dir` pointing at that
-folder and checks it equals the export from the default build. It also checks that the `ground`
-stage that `chain_for` builds with a corpus root finds the rest mesh under that root, not beside
-the manifest. The `quickstart-user-model` case of `test_wheel_outside_the_checkout` (`tests/test_quickstart.py`) does the same from the installed
-wheel for a model, a prepare stage and a clip op, all registered by one module beside the run: `prepare`
-runs the stage and the clip op, `train` and `sample` the model. `sample` needs the same `--custom_imports`
-as `train`: the checkpoint's recipe does not record them. `poseydon export` and `poseydon list` take
-`--custom_imports` too: `export` rebuilds the clip's prepare chain, and `list` then prints the module's
-components beside the library's.
+<div class="px-wide px-light" markdown>
 
-Configs are draccus dataclasses (`src/poseydon/config.py`: `TrainConfig`, `SampleConfig`,
-`CorpusConfig`) filled from `configs/train.yaml`, `configs/sample.yaml` and
-`configs/build.yaml`, which pull in one file per group with `!include`. Overrides are
-`--key value` on the command line, applied in this order: a group name swaps the whole
-block for its file (`--data unimate` reads `configs/data/unimate.yaml`); a changed
-`.type` clears the block's other keys; on a group block it then loads the group's one
-file with that `type:`, so `--model.type anytop` is `--model anytop`
-(`configs/model/anytop.yaml`). A type no file has, such as a custom component, starts
-from its constructor defaults, and two files of one type is an error naming both;
-then dotted values set single keys (`--data.loader.batch_size 32`).
-`poseydon train --print-config` shows the result. The folder is the working folder's
-`configs/`; where there is none, an installed wheel reads its own copy (`pyproject.toml`
-packs `configs/` into it as `poseydon/configs`), and `--config-dir` names another. `tests/test_config.py` decodes every
-file of every group (all but `configs/verify/`, which has its own loader) in each command
-that includes the group, so a renamed field fails in the gate even for a dataset whose
-files only the owner's machine holds. A dataset is one file under
-`configs/data/`, and it reads top to bottom as the life of one clip: `paths`, `source`,
-`prepare` (stage 1), `clips`, `reduce` and `labels` (stage 2), `corpus` (where stage 2 finds the
-prepared clips), `filter`, `loader`. The order is not quite the run's: stage 1 applies the `clips`
-ops that work on the source clip (head trim, fps halving) before `prepare`, and the rest on the
-prepared clip after it (`scripts/process_dataset_truebones.py`). A variant
-starts from `<<: !include truebones.yaml`, a shallow merge, and overrides below it.
+```parallax
+kind: choices
+file: configs/train.yaml
+file_note: one file per entry point
+lang: yaml
+text: |
+  data: !include {data}
+  features: !include features/default.yaml
+  model: !include {model}
+  process: !include process/gaussian.yaml
+  trainer: !include trainer/default.yaml
 
-## Per-character facts live in manifests, named by joint
+  custom_imports: []
+  conditioners: [topology, tpose, norm_stats, joint_names]
+  {batch}
+values:
+  data: data/truebones.yaml
+  model: model/modiffae.yaml
+  batch: ""
+note: The highlighted line in the file shows what each one changes.
+groups:
+  - id: way
+    label: Three ways to change it
+    pick: one-or-none
+    options:
+      - label: "--data unimate"
+        text: "Group swap: the whole data block becomes configs/data/unimate.yaml."
+        sets:
+          data: data/unimate.yaml
+      - label: "--model.type anytop"
+        text: "Type switch: the model block starts again from the anytop preset, so no old argument leaks in."
+        sets:
+          model: model/anytop.yaml
+      - label: "--data.loader.batch_size 32"
+        text: "One value: a dotted path, read as YAML."
+        sets:
+          batch: "# data.loader.batch_size: 32   (was 16)"
+```
 
-Facts the reference kept as Python literals (facing joints, foot joints, taxonomy) are
-per-rig YAML here: `data/<dataset>/rigs/<Rig>/manifest.yaml`, read by
-`SkeletonManifest`. Joints are named, never indexed, so a re-exported rig fails loudly.
-Contact thresholds (`max_height`, `max_speed`) come from the dataset's `labels.contact` as a
-default: a manifest may set its own `contact:`, which wins (`SkeletonManifest.load` fills only the
-keys a manifest leaves out, `src/poseydon/core/skeleton.py`).
-A manifest also declares the rest-pose clip, the up axis, an optional `promote_root`, and
-which vendor file is authoritative for skeleton, motion and surface (`authority:`,
-`artifacts:`).
+</div>
 
-Adding a character is therefore a data change, which matches the owner's rule in
-`.skills/azimuth/RULES.md` (P7) to keep what a character or dataset needs in data and configs.
+## One file per character { data-kicker="1 · The manifest" data-figure="right" }
 
-## A blacklist that matches nothing is an error
+Each character has `rigs/<Rig>/manifest.yaml`. It names the left and right joint pairs and the
+feet. It may also name the rest-pose clip and the up axis, +Y when it does not. A BVH file does
+not record which way is up.
 
-`filter.blacklist` in a dataset config drops rigs or clips before anything reads the
-index. An entry that matches nothing raises an error. The config comment gives the
-reason: a misspelled name that quietly matched nothing would train the very clips it was
-written to exclude.
+Joints are named, never numbered. Each read binds the names to the joint order of the file, so a
+re-exported rig is not mirrored. A renamed or missing joint fails loudly. Truebones manifests are
+written by hand. UniMate and Objaverse manifests are generated.
 
-`filter.blacklist.files` lists skip-list files instead (one `Rig` or `Rig-Action` first on
-each line, as UniMate's filtered-clips and filtered-objects lists, which ship with its export). A line of such a
-file that matches nothing is passed over, because the list was written for another build of
-the corpus; a file that matches nothing at all is still an error. `configs/data/objaverse.yaml`
-uses it: every asset is built, and UniMate's two lists keep their clips and rigs out of
-training only.
+<div markdown="0">
+<svg class="parallax-fig" viewBox="0 0 220 180" role="img" aria-label="The goat's skeleton with its left and right thighs in blue, its feet in gold, an up arrow and the ground line.">
+<line class="axis" x1="10" y1="160" x2="210" y2="160"/>
+<line class="axis" x1="206" y1="150" x2="206" y2="104"/>
+<path class="axis" d="M201,110 L206,102 L211,110"/>
+<text class="note" x="200" y="96" text-anchor="end">+Y up</text>
+<path class="s6 s0" d="M38,80 L60,90 L150,88 L172,58"/>
+<line class="s6 s0" x1="56" y1="124" x2="54" y2="156"/>
+<line class="s6 s0" x1="72" y1="124" x2="74" y2="156"/>
+<line class="s6 s0" x1="142" y1="88" x2="140" y2="156"/>
+<line class="s6 s0" x1="152" y1="88" x2="156" y2="156"/>
+<line class="s1" x1="60" y1="90" x2="56" y2="124"/>
+<line class="s1" x1="68" y1="90" x2="72" y2="124"/>
+<circle class="f3" cx="54" cy="156" r="5"/>
+<circle class="f3" cx="74" cy="156" r="5"/>
+<circle class="s6 s0" cx="178" cy="52" r="10"/>
+</svg>
+</div>
+
+```yaml hl_lines="5 6 8"
+skeleton: Goat
+promote_root: Hips
+facing:
+  hips:
+    right: Bip01_R_Thigh
+    left:  Bip01_L_Thigh
+foot_joints:
+  - Bip01_L_Foot
+  - Bip01_L_Toe0 …
+tags: [quadruped, mammal]
+```
+
+## The life of one clip, written down { data-kicker="2 · The dataset file" data-figure="right" }
+
+`configs/data/truebones.yaml` lists the path of a clip in order. It names the files, the prepare
+steps, the clip filters, the reduction, the labels and the loader. Some clip filters run before
+the prepare steps, on the source clip. Chapter 2, [the round trip](round-trip.md), walks the
+prepare steps one by one.
+
+A blacklist entry that matches no clip is an error, not a warning. A stale entry would hide a clip
+the owner meant to drop.
+
+```parallax
+kind: cards
+edge: left
+titles: code
+cards:
+  - title: paths
+    text: raw, root, rigs, index
+    tone: muted
+  - title: source
+    text: fbx_cache or bvh_files
+    tone: muted
+  - title: prepare
+    text: 9 steps that can be undone
+    tone: lead-1
+  - title: clips
+    text: filters that keep windows
+    tone: lead-1
+  - title: reduce
+    text: still joints, end sites
+    tone: deep
+  - title: labels
+    text: joint names, contact
+    tone: accent
+  - title: loader
+    text: batch 16, balanced, 40 frames
+    tone: lead-2
+```
+
+## Register a class, then name it { data-kicker="3 · Your own parts" data-figure="right" }
+
+Each slot has a registry (a table of named classes for that slot). A class joins it with one line,
+and a config names it by `type:`. The registry turns the arguments of the class into the config
+schema. So a wrong key fails when the file is read.
+
+A module named in `custom_imports` that fails to import is an error too. A silently missing class
+would surface later as an unknown name.
+
+```python
+from poseydon.models import MODELS, AnyTop
+
+@MODELS.register("mine")
+class Mine(AnyTop): ...
+```
+
+```text hl_lines="2"
+# in a config:  process: {type: gausian}
+poseydon train: `process`: Couldn't find a choice class for 'gausian' in <class 'poseydon.core.registry.ProcessConfig'>
+```

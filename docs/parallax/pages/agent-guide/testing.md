@@ -78,7 +78,7 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   trains a few steps, exports one clip with `--format glb`, and checks the node names, parents and frame count read back.
 
 `tests/test_sampling.py` needs no corpus: every registered process and sampler runs against the exact
-denoiser of Gaussian data ([Generation](../user-guide/generation.md)), so a broken schedule, `to_z0` or
+denoiser of Gaussian data ([Operations](../user-guide/operations.md)), so a broken schedule, `to_z0` or
 sampler step shows up without training a model.
 
 A known gap is reported as an expected failure, and the test requires the gap's own error first, so
@@ -118,8 +118,8 @@ something other than a lowercase letter, so `Catalog` does not match the `Cat` r
 Nor does a library string start with a dataset's name, the stem of a `configs/data/*.yaml` file such as `truebones`:
 a corpus's name is the folder of its `paths.root`, so overriding `paths.root` renames it.
 
-Inside the library, the generation layers keep to the "Knows nothing about" column of the
-[Generation](../user-guide/generation.md) page. `LAYERS` in the test maps that column to modules a
+Inside the library, the generation layers keep to what each part must know nothing about, as the
+[Generation contracts](generation.md) page says. `LAYERS` in the test maps that column to modules a
 layer may not import, and every `import` in the layer's files is read with `ast`, relative ones and
 ones inside a function included:
 

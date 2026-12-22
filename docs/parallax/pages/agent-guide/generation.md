@@ -1,6 +1,11 @@
-# Generation
+# Generation contracts
 
 Code: `src/poseydon/process`, `src/poseydon/models`, `src/poseydon/sampling`, `src/poseydon/ops`, `src/poseydon/conditioners`, `src/poseydon/losses`, `src/poseydon/training`
+
+The contracts behind the [Training](../user-guide/training.md) and [Operations](../user-guide/operations.md)
+chapters, at the level an agent changing them needs.
+
+## Separate concepts, each with its own registry
 
 The reference implementation (the published code this was ported from and measured
 against) folds sampling, editing and the user-facing task into the model.
@@ -16,7 +21,7 @@ PoseYdon splits them into separate concepts, each with its own registry.
 
 The last column is checked as imports: no layer imports a module that stands for what it knows nothing about
 (`test_layers_know_nothing_of_what_they_ignore` in `tests/test_rules.py`; the map is in
-[Testing](../agent-guide/testing.md)). An operation still calls the denoiser contract in
+[Testing](testing.md)). An operation still calls the denoiser contract in
 `src/poseydon/models/base.py`, but no concrete network.
 
 Every registered process and sampler is checked without a trained network

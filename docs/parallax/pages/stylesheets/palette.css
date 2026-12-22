@@ -16,7 +16,15 @@
   --px-lead-2-tint: #fbf1d9;   /* tint of lead 2: soft fills */
   --px-accent: #6d4bc2;        /* a third series in data */
   --px-ink: #101418;           /* headings */
-  --px-heading-font: Montserrat, var(--md-text-font-family), sans-serif;  /* a face that fits the logo's lettering, or the body face */
+  --px-heading-font: Montserrat, sans-serif;  /* a face that fits the logo's lettering, or the body face */
+  --px-text: #2b3138;          /* body text of a chapter */
+  --px-muted: #5a6470;         /* small labels, the Code: line */
+  --px-ground: #f7f8fa;        /* the page behind a chapter */
+  --px-line: #e3e7ec;          /* the line between sections */
+  --px-card-line: #dde2e8;     /* the edge of a figure card */
+  --px-hero: #0b1b30;          /* the dark band of a chapter's opening figure */
+  --px-hero-line: #2a4468;     /* the edges of its parts */
+  --px-hero-text: #dce6f2;     /* its text */
 }
 [data-md-color-scheme="slate"] {
   --px-lead-1: #6ea8fe;
@@ -27,4 +35,9 @@
   --px-lead-2-tint: #3a2f17;
   --px-accent: #b48ce0;
   --px-ink: #e6e9ef;
+  --px-text: #d3d8e0;
+  --px-muted: #9aa4b2;
+  --px-ground: var(--md-default-bg-color);
+  --px-line: #2c3340;
+  --px-card-line: #2c3340;
 }

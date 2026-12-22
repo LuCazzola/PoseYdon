@@ -1,21 +1,42 @@
-{#- parallax: Material's footer, with the next page as a band across the whole width. The band
-    shows the next page's title and the `description` of its front matter. -#}
+{#- parallax: Material's footer; on a User Guide chapter, the next chapter as a band across the page's column. The band
+    shows "N · Title" for a chapter (N: its place among the User Guide's pages, in nav order) and
+    the `description` of the next page's front matter. The last chapter's band leads back to the
+    first: "Back to the start". Other pages (Ideas, the Agent Guide) get no band. -#}
 <footer class="md-footer">
-  {% if page.next_page and not (page.meta and page.meta.hide and "footer" in page.meta.hide) %}
+  {% if not (page.meta and page.meta.hide and "footer" in page.meta.hide) %}
     {#- slicing, not startswith: Zensical's template engine has no string methods -#}
-    {% set chapter = page.url[:11] == "user-guide/" and page.next_page.url[:11] == "user-guide/" %}
-    <a href="{{ page.next_page.url | url }}" class="px-next" aria-label="{{ 'Next chapter' if chapter else 'Next page' }}: {{ page.next_page.title | e }}">
-      <span class="px-next__inner md-grid">
-        <span class="px-next__text">
-          <span class="px-next__kick">{{ "Next chapter" if chapter else "Next page" }}</span>
-          <span class="px-next__title">{{ page.next_page.title }}</span>
-          {% if page.next_page.meta and page.next_page.meta.description %}
-            <span class="px-next__desc">{{ page.next_page.meta.description }}</span>
-          {% endif %}
+    {% set ns = namespace(n=0, first=none, here=0, next=0) %}
+    {% for top in nav.items %}
+      {% for item in ([top] if top.url else (top.children or [])) %}
+        {% if item.url and item.url[:11] == "user-guide/" %}
+          {% set ns.n = ns.n + 1 %}
+          {% if ns.first is none %}{% set ns.first = item %}{% endif %}
+          {% if item.url == page.url %}{% set ns.here = ns.n %}{% endif %}
+          {% if page.next_page and item.url == page.next_page.url %}{% set ns.next = ns.n %}{% endif %}
+        {% endif %}
+      {% endfor %}
+    {% endfor %}
+    {% if ns.here and ns.next %}
+      {% set target = page.next_page %}{% set kick = "Next chapter" %}{% set number = ns.next %}
+    {% elif ns.here and ns.first and ns.here > 1 %}
+      {% set target = ns.first %}{% set kick = "Back to the start" %}{% set number = 1 %}
+    {% else %}
+      {% set target = none %}
+    {% endif %}
+    {% if target %}
+      <a href="{{ target.url | url }}" class="px-next" aria-label="{{ kick }}: {{ target.title | e }}">
+        <span class="px-next__inner">
+          <span class="px-next__text">
+            <span class="px-next__kick">{{ kick }}</span>
+            <span class="px-next__title">{% if number %}{{ number }} · {% endif %}{{ target.title }}</span>
+            {% if target.meta and target.meta.description %}
+              <span class="px-next__desc">{{ target.meta.description }}</span>
+            {% endif %}
+          </span>
+          <span class="px-next__arrow" aria-hidden="true">→</span>
         </span>
-        <span class="px-next__arrow" aria-hidden="true">→</span>
-      </span>
-    </a>
+      </a>
+    {% endif %}
   {% endif %}
   <div class="md-footer-meta md-typeset">
     <div class="md-footer-meta__inner md-grid">
