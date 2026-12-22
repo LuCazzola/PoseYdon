@@ -4,25 +4,94 @@
 .md-typeset .mermaid-diagram { text-align: center; }
 .md-typeset img { display: block; margin: 0 auto; }
 
-/* Sidebar group titles (User Guide, Agent Guide, ...) stand out from their pages. */
+/* The colours come from stylesheets/palette.css: the logo's two leads, a deeper step and a
+   tint of each, the ink and one more accent. Material's own colours follow them. */
+:root, [data-md-color-scheme="slate"] {
+  --md-primary-fg-color: var(--px-lead-1-deep);
+  --md-primary-fg-color--dark: var(--px-lead-1-deep);
+  --md-accent-fg-color: var(--px-lead-2);
+  --md-typeset-a-color: var(--px-lead-1);
+}
+.md-typeset :is(h1, h2, h3) { font-family: var(--px-heading-font); color: var(--px-ink); }
+.md-typeset h1 { font-weight: 800; letter-spacing: -.01em; }
+.md-typeset h2 { font-weight: 700; }
+
+/* The header is a quiet white bar: the logo and the colour live in the menu and the page. */
+.md-header { background: var(--md-default-bg-color); color: var(--px-ink); box-shadow: 0 1px 0 var(--md-default-fg-color--lightest); }
+.md-header[data-md-state="shadow"], .md-header--shadow { box-shadow: 0 1px 0 var(--md-default-fg-color--lightest); }
+.md-header .md-search__form { background: var(--md-code-bg-color); }
+.md-header .md-search__input, .md-header .md-search__input::placeholder, .md-header .md-search__icon { color: var(--px-ink); }
+@media screen and (min-width: 76.25em) { .md-header .md-logo { display: none; } }  /* the menu shows it */
+
+/* What a page of the User Guide may use (no page sets its own styles):
+   - ![name](logo.png){ .px-logo } the logo in the opening of the home chapter;
+   - a paragraph with { .px-lead }: the opening sentence, larger;
+   - ## Title { data-kicker="Why it exists" }: a small label over a section title;
+   - the "Chapter N" label over the title and the numbers in the menu come from parallax.js. */
+.md-typeset .px-logo { display: block; max-width: min(340px, 70%); margin: 0 0 20px; }
+.md-typeset .px-logo + .px-kick { margin-top: 8px; }
+.md-typeset .px-lead { font-size: 1.05rem; line-height: 1.6; color: var(--px-ink); font-weight: 500; }
+.md-typeset .px-kick, .md-typeset [data-kicker]::before { display: block; margin-bottom: 6px; color: var(--px-lead-1); font-family: var(--md-text-font-family); font-size: .62rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.md-typeset [data-kicker]::before { content: attr(data-kicker); }
+.md-typeset h2[data-kicker] { margin-top: 2.4em; }
+.md-typeset .grid.cards > ul > li { border-left: 4px solid var(--px-lead-1); }
+.md-typeset .grid.cards > ul > li:first-child { border-left-color: var(--px-lead-2); }
+.px-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.3rem; height: 1.3rem; margin-right: .5rem; border-radius: 5px; background: var(--px-lead-1-tint); color: var(--px-lead-1-deep); font-size: .6rem; font-weight: 800; }
+.md-nav__link--active .px-badge { background: var(--px-lead-2); color: var(--px-ink); }
+.md-nav__link:has(.px-badge) { display: flex; align-items: center; }
+
+/* The menu on the left stays in view (Material keeps it sticky). On a wide screen it opens
+   with the logo, as on a phone. Group titles (User Guide, Ideas, Agent Guide) stand out. */
+@media screen and (min-width: 76.25em) {
+  .md-nav--primary > .md-nav__title { height: auto; padding: 8px .6rem 16px; }
+  .md-nav--primary > .md-nav__title .md-nav__button.md-logo { display: block; margin: 0 0 8px; padding: 0; }
+  .md-nav--primary > .md-nav__title .md-nav__button.md-logo :is(img, svg) { height: auto; max-height: 4rem; max-width: 100%; }
+  .md-nav--primary > .md-nav__title:has(.md-logo img) { font-size: 0; }  /* an image logo carries the name */
+}
 .md-nav--primary > .md-nav__title,
 .md-nav--primary .md-nav__item--section > .md-nav__link {
-  color: var(--md-typeset-a-color);
+  color: var(--px-ink);
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
 }
-
-/* Sidebars: the page you are on is ochre; the link under the cursor is underlined. */
 .md-nav { --md-accent-fg-color: currentColor; }  /* hover keeps each link's own colour */
 .md-nav__link:hover { text-decoration: underline; }
-.md-nav__item .md-nav__link--active,
-.md-nav__item .md-nav__link--active:hover { color: #c8891b; }
+/* The page you are on: a filled row in the deep lead colour, edged with the second lead. */
+.md-sidebar--primary .md-nav__item .md-nav__link--active,
+.md-sidebar--primary .md-nav__item .md-nav__link--active:hover {
+  margin-left: -.4rem; padding: 4px .4rem; border-left: 3px solid var(--px-lead-2); border-radius: 4px;
+  background: var(--px-lead-1-deep); color: #fff; font-weight: 600;
+}
+.md-sidebar--secondary .md-nav__link--active { color: var(--px-lead-2-deep); }
+
+/* The next page, as a band across the whole width under the content (overrides/partials/footer.html),
+   so it reads as part of the site, not of the page. */
+.px-next { display: block; background: var(--px-lead-1-deep); border-top: 4px solid var(--px-lead-2); color: #fff; }
+.px-next:hover, .px-next:focus-visible { color: #fff; filter: brightness(1.08); }
+.px-next__inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 28px .8rem; }
+.px-next__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.px-next__kick { color: var(--px-lead-2); font-size: .62rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.px-next__title { font-family: var(--px-heading-font); font-size: 1.15rem; font-weight: 800; }
+.px-next__desc { font-size: .74rem; opacity: .85; }
+.px-next__arrow { flex: none; font-size: 1.6rem; }
+
+/* Ideas (pages/ideas.md, filled by tools/ideas.py from azimuth's table): one card per idea. */
+.px-ideas-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0; }
+.px-ideas-filter button { min-height: 36px; padding: 0 14px; border: 1.5px solid var(--md-default-fg-color--lighter); border-radius: 999px; background: none; font: inherit; font-size: .68rem; font-weight: 600; color: inherit; cursor: pointer; }
+.px-ideas-filter button[aria-pressed="true"] { border-color: var(--px-lead-1-deep); background: var(--px-lead-1-deep); color: #fff; }
+.md-typeset .px-idea { margin: 12px 0; padding: 12px 16px; border: 1px solid var(--md-default-fg-color--lightest); border-left: 4px solid var(--px-lead-2); border-radius: 8px; }
+.md-typeset .px-idea[hidden] { display: none; }
+.md-typeset .px-idea__head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; font-size: .68rem; }
+.md-typeset .px-idea__id { padding: 1px 8px; border-radius: 4px; background: var(--px-lead-2-tint); color: var(--px-lead-2-deep); font-family: var(--md-code-font-family); font-weight: 700; }
+.md-typeset .px-idea__date { opacity: .7; }
+.md-typeset .px-idea__where { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
+.md-typeset .px-idea p { margin: 0; }
 
 /* Inline SVG sketches in the guides: <svg class="parallax-fig">. Text and axes take the page
-   colour; s1-s6 stroke and f1-f6 fill use the palette of javascripts/mermaid.js. */
-.parallax-fig { --c1: #2f6db3; --c2: #2e8b57; --c3: #b8860b; --c4: #7b4fa0; --c5: #c0504d; --c6: #8a8a8a; }
-[data-md-color-scheme="slate"] .parallax-fig { --c1: #6ea8fe; --c2: #5cc98a; --c3: #e0b44c; --c4: #b48ce0; --c5: #ff8a80; --c6: #9a9a9a; }
+   colour; s1 and s3 are the two leads of palette.css, s4 its accent. */
+.parallax-fig { --c1: var(--px-lead-1); --c2: #2e8b57; --c3: var(--px-lead-2); --c4: var(--px-accent); --c5: #c0504d; --c6: #8a8a8a; }
+[data-md-color-scheme="slate"] .parallax-fig { --c2: #5cc98a; --c5: #ff8a80; --c6: #9a9a9a; }
 .parallax-fig text { font-size: 15px; fill: currentColor; }
 .parallax-fig .note { font-size: 13.5px; opacity: .7; }
 .parallax-fig .grid { stroke: currentColor; stroke-width: 1; opacity: .12; fill: none; }
@@ -54,15 +123,16 @@
 .px[data-direction="down"] .px-chain li + li::before { content: "↓"; }
 .px-states .px-chain li + li::before { content: none; }
 .px .px-part { padding: 6px 12px; border: 1.5px solid var(--md-default-fg-color--lighter); border-radius: 6px; background: var(--md-default-bg-color); font-size: .72rem; line-height: 1.3; transition: background-color .15s, border-color .15s, color .15s; }
+.md-typeset .px-flow .px-part { padding: 10px 16px; font-size: .78rem; font-weight: 600; border-color: var(--px-lead-1); background: var(--px-lead-1-tint); color: var(--px-ink); }
 .px-part:hover { border-color: var(--md-typeset-a-color); }
-.px-part.is-active { border-color: #c8891b; background: #c8891b; color: #fff; font-weight: 700; }
-.px-detail { min-height: 3.2em; margin-top: 12px; padding: 8px 12px; border-left: 3px solid #c8891b; background: var(--md-code-bg-color); font-size: .72rem; }
+.md-typeset .px .px-part.is-active, .px-part.is-active { border-color: var(--px-lead-2); background: var(--px-lead-1-deep); color: #fff; font-weight: 700; }
+.px-detail { min-height: 3.2em; margin-top: 12px; padding: 8px 12px; border-left: 3px solid var(--px-lead-2); background: var(--md-code-bg-color); font-size: .72rem; }
 .md-typeset .px-detail p { margin: 2px 0 0; }
 .px-rails { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: .66rem; opacity: .75; }
 .px-forward::after { content: " →"; } .px-back::before { content: "← "; }
 .md-typeset .px ul.px-moves { margin: 12px 0 0; padding: 0; list-style: none; font-size: .7rem; }
 .md-typeset .px .px-moves li { margin: 0; padding: 2px 8px; opacity: .55; }
-.px-moves li.is-active { opacity: 1; border-left: 3px solid #c8891b; }
+.px-moves li.is-active { opacity: 1; border-left: 3px solid var(--px-lead-2); }
 .px-moves li span { margin-left: .6em; opacity: .75; }
 .px-moves li span::before { content: "— "; }
 
@@ -75,7 +145,7 @@
 
 /* A plot with one slider; before and after under one slider; a clip or picture. */
 .px-slider { display: flex; align-items: center; gap: 10px; font-size: .72rem; }
-.px-slider input, .px-compare > input { flex: 1; accent-color: #c8891b; }
+.px-slider input, .px-compare > input { flex: 1; accent-color: var(--px-lead-2); }
 .px-compare > input { display: block; width: 100%; margin-top: 8px; }
 .px-stage { display: grid; --px-split: 50%; border: 1px solid var(--md-default-fg-color--lightest); border-radius: 6px; overflow: hidden; }
 .px-pane { grid-area: 1 / 1; position: relative; background: var(--md-default-bg-color); }
@@ -90,13 +160,13 @@
 /* ---- A page told as a story: overview, step by step, summary. ---------------------------- */
 .md-typeset :is(.parallax-overview, .parallax-story, .parallax-end)[data-label]::before { content: attr(data-label); display: block; margin-bottom: 12px; color: var(--md-typeset-a-color); font-size: .64rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .md-typeset :is(.parallax-story, .parallax-end) { margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--md-default-fg-color--lightest); }
-.md-typeset .parallax-short { margin: 24px 0; padding: 12px 16px; border-left: 3px solid #c8891b; background: var(--md-code-bg-color); }
+.md-typeset .parallax-short { margin: 24px 0; padding: 12px 16px; border-left: 3px solid var(--px-lead-2); background: var(--md-code-bg-color); }
 .md-typeset .parallax-short::before { content: "In short"; display: block; font-size: .64rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .md-typeset .parallax-short > :last-child { margin-bottom: 0; }
 .md-typeset .parallax-steps > * { margin-top: 24px; margin-bottom: 0; }
 .md-typeset .parallax-steps > :is(h2, h3, h4) { margin-top: 56px; padding-left: 10px; border-left: 3px solid transparent; transition: border-color .15s; }
 .md-typeset .parallax-steps > :is(h2, h3, h4):first-child { margin-top: 24px; }
-.md-typeset .parallax-steps > :is(h2, h3, h4).is-active { border-left-color: #c8891b; }
+.md-typeset .parallax-steps > :is(h2, h3, h4).is-active { border-left-color: var(--px-lead-2); }
 .md-typeset .parallax-steps > :last-child { padding-bottom: 20vh; }  /* the last section can reach the reading line */
 /* The figure stays in view while the sections scroll: at the top on a phone, at most 40% of the
    screen; beside the text on a wide screen. */

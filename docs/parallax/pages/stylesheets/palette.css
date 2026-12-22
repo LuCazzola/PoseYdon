@@ -1,0 +1,30 @@
+@import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800&display=swap");
+/* PoseYdon: the ocean blue and the gold of assets/media/logo_poseydon.png lead; Montserrat
+   matches the logo's lettering. */
+/* The palette of this site. init fills it from the repository's logo; it is yours after that.
+   The logo's colours are the leads: they mark the main path and the way back, the links, the
+   current page and the next-page band. Around them sit a deeper step of each (text on white,
+   dark fills), a light tint of each (soft fills), the ink, and one more accent for a third
+   series in data. Without a logo the leads are a neutral blue and an ochre.
+   `check_docs.py` fails when a colour that holds text has less than 4.5:1 on its ground. */
+:root {
+  --px-lead-1: #1d5fa6;        /* lead colour 1: the main path, links */
+  --px-lead-1-deep: #0e3a6e;   /* deeper step of lead 1: current page, next-page band */
+  --px-lead-1-tint: #e6eff8;   /* tint of lead 1: soft fills */
+  --px-lead-2: #e2a620;        /* lead colour 2: the way back, highlights, the band's edge */
+  --px-lead-2-deep: #7a5600;   /* deeper step of lead 2: lead-2 text on white */
+  --px-lead-2-tint: #fbf1d9;   /* tint of lead 2: soft fills */
+  --px-accent: #6d4bc2;        /* a third series in data */
+  --px-ink: #101418;           /* headings */
+  --px-heading-font: Montserrat, var(--md-text-font-family), sans-serif;  /* a face that fits the logo's lettering, or the body face */
+}
+[data-md-color-scheme="slate"] {
+  --px-lead-1: #6ea8fe;
+  --px-lead-1-deep: #0e3a6e;
+  --px-lead-1-tint: #182638;
+  --px-lead-2: #e2a620;
+  --px-lead-2-deep: #e2a620;
+  --px-lead-2-tint: #3a2f17;
+  --px-accent: #b48ce0;
+  --px-ink: #e6e9ef;
+}

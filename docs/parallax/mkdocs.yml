@@ -14,18 +14,23 @@ validation:
 
 theme:
   name: material
+  custom_dir: overrides  # the next-page band (overrides/partials/footer.html)
+  logo: assets/logo.png
   features:
     - navigation.sections
-    - navigation.indexes
     - navigation.top
     - content.code.copy
     - search.highlight
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
+      primary: custom  # the colours are in stylesheets/palette.css
+      accent: custom
       toggle: {icon: material/weather-night, name: Dark mode}
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
+      primary: custom
+      accent: custom
       toggle: {icon: material/weather-sunny, name: Light mode}
 
 markdown_extensions:
@@ -67,7 +72,11 @@ plugins:
             show_signature_annotations: true
             separate_signature: true
 
+hooks:
+  - tools/ideas.py  # fills pages/ideas.md from azimuth's ideas table
+
 extra_css:
+  - stylesheets/palette.css
   - stylesheets/extra.css
 
 extra_javascript:
@@ -79,22 +88,21 @@ extra_javascript:
 nav:
   - Home: index.md
   - User Guide:
-      - user-guide/index.md
+      - Design rationale: user-guide/index.md
       - The round trip: user-guide/round-trip.md
       - Motion representation: user-guide/representation.md
       - Generation: user-guide/generation.md
       - Configuration: user-guide/configuration.md
       - Verification: user-guide/verification.md
+  - Ideas: ideas.md
   - Agent Guide:
-      - agent-guide/index.md
+      - Overview: agent-guide/index.md
       - Map: agent-guide/map.md
       - Recipes: agent-guide/recipes.md
       - Testing: agent-guide/testing.md
       - Glossary: agent-guide/glossary.md
-  - Tickets:
-      - tickets/index.md
   - API:
-      - api/poseydon/index.md
+      - poseydon: api/poseydon/index.md
       - poseydon.augment: api/poseydon/augment/index.md
       - poseydon.build: api/poseydon/build/index.md
       - poseydon.conditioners: api/poseydon/conditioners/index.md

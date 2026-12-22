@@ -348,7 +348,47 @@ function runStories() {
   update();
 }
 
+/* Ideas: a filter by top folder over the cards that tools/ideas.py writes. */
+function filterIdeas() {
+  const box = document.querySelector(".px-ideas");
+  if (!box) return;
+  const cards = [...box.querySelectorAll(".px-idea")];
+  const counts = new Map();
+  for (const card of cards) for (const top of card.dataset.where.split(" ").filter(Boolean)) counts.set(top, (counts.get(top) || 0) + 1);
+  if (counts.size < 2) return;
+  const bar = h("div", { class: "px-ideas-filter", role: "group", "aria-label": "Filter by folder" });
+  const choose = (top) => {
+    for (const card of cards) card.hidden = top !== "all" && !card.dataset.where.split(" ").includes(top);
+    for (const button of bar.children) button.setAttribute("aria-pressed", String(button.dataset.top === top));
+  };
+  for (const [top, n] of [["all", cards.length], ...[...counts].sort()]) {
+    const button = h("button", { type: "button", "data-top": top, "aria-pressed": String(top === "all") }, `${top} · ${n}`);
+    button.addEventListener("click", () => choose(top));
+    bar.append(button);
+  }
+  box.before(bar);
+}
+
+/* The User Guide's pages are its chapters: a number before each in the menu, in nav order, and
+   "Chapter N" over the title of the page you read. */
+function numberChapters() {
+  const links = [...document.querySelectorAll(".md-sidebar--primary .md-nav__link[href]")]
+    .filter((a) => /(^|\/)user-guide\//.test(new URL(a.href, location.href).pathname));
+  const seen = new Map();
+  for (const a of links) {
+    const path = new URL(a.href, location.href).pathname;
+    if (!seen.has(path)) seen.set(path, seen.size + 1);
+    if (a.querySelector(".px-badge")) continue;
+    a.prepend(h("span", { class: "px-badge", "aria-hidden": "true" }, String(seen.get(path))));
+  }
+  const number = seen.get(location.pathname.replace(/index\.html$/, ""));
+  const title = document.querySelector(".md-content h1");
+  if (number && title && !title.previousElementSibling?.classList.contains("px-kick")) title.before(h("div", { class: "px-kick" }, `Chapter ${number}`));
+}
+
 if (typeof document !== "undefined") {
   drawBlocks();
   runStories();
+  filterIdeas();
+  numberChapters();
 }
