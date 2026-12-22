@@ -73,7 +73,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   commands, once as Python through `poseydon.api`, and once as commands on a model, a prepare stage and a clip op the user
   registers from a module in that folder (`--custom_imports`), with `poseydon list` printing them beside the library's names.
   With `POSEYDON_WHEEL_DECLARED_DEPS=1` it also runs the quickstart with the wheel's declared
-  dependencies installed alone (off in `gate`; meant for the nightly run).
+  dependencies installed alone (off in `gate`; meant for the nightly run). A subprocess that a signal
+  kills fails the test with its return code and, when Python could write it, its Python stack.
 - `test_generated_glb`, once per registered model, in the default `synthetic` run. It builds `synthetic_glb` itself,
   trains a few steps, exports one clip with `--format glb`, and checks the node names, parents and frame count read back.
 

@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tomllib
@@ -345,6 +346,16 @@ export(clip, corpus={str(synthetic.ROOT)!r}, rig={WHEEL_RIG!r}, out="generated.b
 """
 
 
+def _ended(run: subprocess.CompletedProcess[str]) -> str:
+    """How a failed subprocess ended: the end of its stderr, or, killed by a signal, its return code, the end of its
+    stderr and the Python stack `PYTHONFAULTHANDLER` left there, without the long module list that follows it."""
+    if run.returncode >= 0:
+        return run.stderr[-500:]
+    before, fatal, stack = run.stderr.partition("Fatal Python error")
+    shown = before[-500:] + fatal + stack.split("\nExtension modules:")[0]
+    return f"return code {run.returncode} ({signal.strsignal(-run.returncode)})\n{shown}"
+
+
 # Off in `gate`: it installs torch and the CUDA wheels. Meant for the nightly run (milestone 2).
 DECLARED_DEPS = os.environ.get("POSEYDON_WHEEL_DECLARED_DEPS") == "1"
 @pytest.mark.parametrize(("commands", "missing", "declared"), [
@@ -411,8 +422,11 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
         subprocess.run(["uv", "pip", "install", "--python", str(python), "--no-deps", str(wheel)], check=True,
                        capture_output=True)
         env = {**os.environ, "PYTHONPATH": str(Path(np.__file__).parents[1]), "WANDB_MODE": "disabled"}
-    where = subprocess.run([python, "-c", "import poseydon; print(poseydon.__file__)"], cwd=empty, env=env,
-                           capture_output=True, text=True, check=True).stdout
+    env["PYTHONFAULTHANDLER"] = "1"  # a subprocess killed by a signal leaves its Python stack in stderr
+    probe = subprocess.run([python, "-c", "import poseydon; print(poseydon.__file__)"], cwd=empty, env=env,
+                           capture_output=True, text=True, check=False)
+    assert probe.returncode == 0, f"`import poseydon` from the wheel: {_ended(probe)}"
+    where = probe.stdout
     assert str(tmp_path) in where, f"poseydon was imported from {where.strip()}, not from the wheel"
     listed = ""
     for command in commands:
@@ -425,7 +439,7 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
         if missing:
             assert run.returncode != 0 and missing in run.stderr, f"{what} no longer fails on {missing}: {run.stderr[-500:]}"
             pytest.xfail(f"{what} reads {missing} from the working folder, and the wheel carries none")
-        assert run.returncode == 0, f"{what}: {run.stderr[-500:]}"
+        assert run.returncode == 0, f"{what}: {_ended(run)}"
         if declared and isinstance(command, list) and command[0] == "train":
             assert UNLOGGED in run.stderr, f"{what}: a wandb key with no wandb did not say it trains unlogged: {run.stderr[-500:]}"
         if command == USER_LIST:
