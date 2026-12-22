@@ -35,15 +35,18 @@ front to back, and must be able to see where the system differs from what they e
    which problem it solves. A page does not open with a sentence about the page itself.
 2. **A flow starts with one block diagram.** A page that describes a path or a process opens with
    one diagram of the whole path, as wide as the text. Each box links to its section.
-3. **Sections take the diagram apart, in its order.** Each section is one step of the story, numbered
-   `## 1) Title`. Each section has its picture and its reasons.
+3. **Sections take the diagram apart, in its order.** Each section is one step of the story. Each
+   section has its picture and its reasons. A `data-kicker` label on its `##` title names its role.
+   Only a story, or a page too long for one picture, numbers its sections: `## 1) Title {#anchor}`.
+   A story needs no label.
 4. **Say what is lost by design.** When a process does not keep everything, a section lists what it
    gives up, and what checks the rest.
-5. **End with a summary, then where next.** A section "In short" tells the whole story again in a few
-   lines: what the subject gives the reader, then one list item for each section, with a link to it.
-   After it, the last line of the page names the next page and the question it answers. Both use the
-   full width of the page, below the figure. A labelled divider starts the body ("Step by step") and
-   the end ("Summary"), so the page reads as three parts: the overview, the body and the end.
+5. **End a story with a summary.** On a story page, a section "In short" tells the whole story again
+   in a few lines: what the subject gives the reader, then one list item for each section, with a
+   link to it. It uses the full width of the page, below the figure. The page writes no closing
+   link: the "Next chapter" band shows the next page's `description`, the question that page
+   answers. On a story page, a labelled divider starts the body ("Step by step") and the end
+   ("Summary"), so the page reads as three parts: the overview, the body and the end.
 
 ### The sentences
 
@@ -89,6 +92,6 @@ front to back, and must be able to see where the system differs from what they e
     does not run.
 20. **Motion stops when the reader asks.** With reduced motion on, nothing plays by itself.
 
-Parts of rules 12, 15, 16, 17 and 19 need components that parallax does not supply yet: a block
-that reads the config, a media block, the switch, the slider and the figure that follows the story.
-Until they exist, a page uses Mermaid and SVG sketches, and follows every other rule.
+One part of rule 12 needs a component that parallax does not supply yet: a block that reads the
+config. Until it exists, a block holds a copy of the config's values, and a change to the config
+must change the block too. `parallax:sync` describes the components for the other rules.

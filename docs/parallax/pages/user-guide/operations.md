@@ -1,5 +1,5 @@
 ---
-description: How one trained model generates, in-betweens, blends and retargets with a single sampler.
+description: How does one sampling loop generate, in-between, blend and retarget?
 hide:
   - toc
 ---
@@ -13,7 +13,8 @@ Every operation runs the same sampling loop. What changes is what its controls h
 
 Chapter 4 left a trained model. A sampler starts from pure noise and removes a little at each
 step. A control, a small hook, can change the clip or the model's input before or after each
-step. That is how one model generates, in-betweens, blends and retargets.
+step. The model decides which operations run: AnyTop generates and in-betweens, and MoDiffAE
+blends and retargets.
 
 <div class="px-wide px-light" markdown>
 

@@ -1,5 +1,5 @@
 ---
-description: How one YAML file, and one manifest per character, decide every stage.
+description: How do one YAML file, and one manifest per character, decide every stage?
 hide:
   - toc
 ---

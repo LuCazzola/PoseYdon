@@ -8,6 +8,8 @@ hide:
 
 Code: `src/poseydon/build`, `src/poseydon/features/reduce.py`, `src/poseydon/export/rig.py`, `src/poseydon/io`
 
+<div class="parallax-overview" data-label="Overview" markdown>
+
 The round trip is the path of an animation from the user's file to the model. Then it goes back
 into the same file.
 { .px-lead }
@@ -19,6 +21,15 @@ changes each animation to one standard form.
 But the user wants the result on their own character, not on the standard form. So the way back
 must undo each change exactly. This need shapes all of the preparation: each step records what it
 changed. This chapter follows one clip from the first chapter's toolbox to the model and back.
+
+<div class="parallax-short" markdown>
+
+Preparation changes each clip to one standard form, and writes down each change. The reduction then
+hides the joints that carry no motion. The way back undoes each step, last step first, so the result
+returns on the user's own character.
+
+</div>
+</div>
 
 <div class="px-wide px-light" markdown>
 

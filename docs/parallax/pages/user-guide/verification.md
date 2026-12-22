@@ -8,12 +8,16 @@ hide:
 
 Code: `tests/test_roundtrip.py`, `tests/synthetic.py`, `tests/synthetic_glb.py`, `tests/test_verify.py`, `tools/verify`, `scripts/verify_motion.py`, `configs/verify/verify.yaml`
 
-A check is only worth something if its answer comes from outside the code it checks.
+Verification is two checks on the motion that PoseYdon gives back: the round-trip test and the
+motion verifier. They exist to find an error before it reaches the user's character.
 { .px-lead }
 
 Chapters 2 to 6 followed the clip out and back. This chapter asks how we know the way back is
-exact, and the motion right. The rule is the same in every test: compare with a source PoseYdon
-did not make.
+exact, and the motion right.
+
+When a clip has a source, the rule is the same: compare with that source, which PoseYdon did not
+make. A check is only worth something if its answer comes from outside the code it checks. A
+generated clip has no source, so fewer checks apply to it.
 
 ```parallax
 kind: flow
