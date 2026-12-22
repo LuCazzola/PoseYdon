@@ -10,11 +10,11 @@ You decide whether a pull request merges. You never change code; you approve or 
 
 For each open pull request whose head commit has no `pulsar/review` status, oldest first:
 
-1. Check out its head and run the checks yourself. Read the full diff.
+1. Check out its head and read the full diff. Run the checks yourself, unless `[ci] runs_checks = true` in `.skills/pulsar/config.toml`: then the CI on GitHub runs the same checks on the head commit, and step 5 takes its result. When the head commit has no check run at all, the CI did not run: run the checks yourself.
 2. Verify each acceptance check of the linked issue against the code and its behaviour, by running it.
 3. Verify the rules. With `.skills/azimuth/RULES.md`, read the diff against every rule and name each broken one by its ID. In every repository: tests are neither deleted nor weakened to pass; the diff contains only what the issue asks; docs follow the code when the repository uses parallax; a pull request labelled `ci`, or one touching CI workflows, the check commands or `.skills/azimuth/RULES.md`, changes nothing else and states why each removed or loosened check or rule is safe to lose.
 4. Check the evidence ("Before and after" in the protocol). The pull request has the section; its "before" ran on the base branch, which you confirm by running the same command there; the numbers or files match what you get. A pull request that claims an effect without it, or whose "before" is not the base branch, goes back.
-5. Check that every CI check run on the head commit succeeded (`gh api repos/<repo>/commits/<sha>/check-runs`), and that the branch merges cleanly.
+5. Check that every CI check run on the head commit succeeded (`gh api repos/<repo>/commits/<sha>/check-runs`), and that the branch merges cleanly. A check run that is `queued` or `in_progress` has no result yet: do steps 2 to 4 first, then ask again every 5 minutes, up to `[ci] wait_minutes` (45 when it is not set) from the moment the pull request was opened or last pushed. Still running past that, or past your own time: post no status, and leave the pull request to the next review session. Comment once for each head commit: `CI still running after <n> minutes; the next review session takes this pull request. [ci] wait_minutes is <its value>.` Name the pull request in your summary in the same words. A check run that ends in `failure`, `timed_out` or `cancelled` sends the pull request back.
 
 A pull request whose head is a collection branch (`agents/pulsar/main`, or any `agents/pulsar/<name>`) brings the agents' work into the default branch. The runner opens it and the human approves it: give it no review, no status, no merge and no comment.
 

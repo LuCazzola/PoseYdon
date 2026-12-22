@@ -1,11 +1,24 @@
 # pulsar configuration for this repository
 
-version = "0.1.6"  # the plugin version that set up or last updated this repository
+version = "0.1.7"  # the plugin version that set up or last updated this repository
 
 [checks]
 # Used only when the repository has no .skills/azimuth/azimuth.toml, which otherwise defines the checks.
 # Commands that must pass before a pull request is opened and before it is merged.
 # test = "pytest -q"
+
+[ci]
+# How long the full checks take on this machine, in minutes. `pulsar verify` measures it.
+# A session may run one shell command 1.5 times as long, and never less than 10 minutes:
+# without it, Claude Code stops a command after 2 minutes.
+check_minutes = 4
+# true when the CI on GitHub runs the same full checks on every pull request. The reviewer
+# then takes the CI's result for the head commit and does not run the checks again.
+# tests.yml and docs.yml run every command of check.py --full on each pull request.
+runs_checks = true
+# How long the reviewer waits for CI checks that are still running, in minutes. Past it,
+# the pull request waits for the next review session.
+wait_minutes = 45
 
 [environment]
 # Shell command run in the fresh working copy before each session.
