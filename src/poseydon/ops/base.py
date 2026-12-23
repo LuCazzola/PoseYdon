@@ -90,12 +90,12 @@ def first_frames(clip: MotionBatch | None, name: str, frames: int) -> tuple[torc
 
 
 def semantic_latent(model: Denoiser, x: torch.Tensor, cond: Cond, masks: Masks | None = None) -> torch.Tensor:
-    """The clip's semantic latent from ``model.encode``; what `blend` and `retarget` need of a model.
+    """The clip's semantic latent from ``model.encode``; what `inbetween`, `blend` and `retarget` need of a model.
 
     ``encode(x, cond)`` returns the latent as one tensor, as `LatentDenoiser` declares, or a tuple with that tensor
     first, as `MoDiffAE` does with its KL terms; anything else is a `TypeError`. The latent's first axis is the frames.
-    A blend given another ``frame_dim`` reads that axis; `MotionPipeline.blend` has no such argument. An ``encode``
-    with an argument named ``masks``, with a default, gets the clip's masks from a blend; a retarget passes none.
+    An ``encode`` with an argument named ``masks``, with a default, gets the clip's masks from a blend and the sample's
+    from an in-between; a retarget passes none.
 
     ``forward`` gets a ``z_t`` in feature space, ``(B, J, D, T)``, and must read the latent at ``cond["z_sem"]``.
     ``decode`` is not called. A model that ignores ``z_sem`` ignores the input clips, and nothing here can detect that.

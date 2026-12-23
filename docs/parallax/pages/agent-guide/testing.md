@@ -66,7 +66,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   `operation: {type: blend, ...}` naming a clip of each rig and sampling on the second, and both samples
   must be finite and as long as asked, and the first is exported and checked. Then `poseydon sample` in-betweens a clip named in
   `operation: {type: inbetween, ...}` in 4 strided steps, whose last is not step 0, and the held frames must be within
-  `HELD` of the clip's frames, root-relative, as a fraction of its extent. Last the model generates on each rig. Every
+  `HELD` of the clip's frames, root-relative, as a fraction of its extent. Every model in-betweens. Last the model
+  generates on each rig. Every
   exported file must have the source rig's structure and the frame count asked.
 - `test_pipeline_matches_sample`, on `synthetic` only: `MotionPipeline.generate` gives the clip `poseydon sample`
   writes, on both rigs, and another seed gives another clip. In `test_guide_snippets`, the first block that calls
@@ -75,14 +76,18 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   clip. Neither block may leave a new file in the folder.
 - `test_pipeline_operations_match_commands`, on `synthetic` only: with `keep_last=False`, `inbetween` and `blend` give
   the clips of `poseydon sample`, and `retarget` that of `poseydon retarget`, within `SAME` of the clip's extent;
-  another seed gives another clip. With the default, each result has its input's frames. The frames `inbetween` holds
+  another seed gives another clip. `inbetween` runs with `anytop` and with `modiffae`. With the default, each result
+  has its input's frames. The frames `inbetween` of `anytop` holds
   are within `HELD_FK` of the clip's under `fk` and within `HELD` under the recorded reconstruction; the tail is
-  compared with each side's root XZ taken off. The middle is new.
+  compared with each side's root XZ taken off. The middle is new. With `modiffae`, a clip that differs only in the
+  middle gives the same in-between, so its encoder does not read the frames to generate.
   `decode_positions` refuses a reconstruction without rotations, with the reason.
-- `test_pipeline_operations_refuse`, on `synthetic` only: a model without an encoder, MoDiffAE in-betweening, a rig or
+- `test_pipeline_operations_refuse`, on `synthetic` only: a model without an encoder (in-betweening too, when it has
+  `clean_motion` in `requires`), a rig or
   a clip prepared by another chain, impossible `head` and `tail` counts, and a one-frame clip with `keep_last=False`.
   A model of the user's own whose `encode` returns one tensor blends and retargets, and one whose `encode` returns a
-  dict is refused.
+  dict is refused. A model of the user's own shows what the encoder of an in-between gets: the held frames, zeros
+  elsewhere, the sample's masks and `temporal_valid`. Its latent changes the result.
 - `test_pipeline_refusals`, on `synthetic` only: what a `MotionPipeline` refuses, a checkpoint with no recorded chain,
   and one trained with joint names.
 - `test_commands_run_through_the_pipeline`, on `synthetic` only: with no checkpoint, `poseydon sample` writes three
@@ -91,7 +96,7 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   positions only. The command and `from_config` refuse a checkpoint of another recipe, and no file is written.
   `from_config` keeps the `prepare` chain the checkpoint records.
 - `test_pipeline_takes_own_parts`, on `synthetic` only: a control given to `generate`, `inbetween`, `blend` or
-  `retarget` runs at every step, after the operation's own. A model put into the pipeline is refused by a method that
+  `retarget` runs at every step, after the operation's own. It sees a pinned latent with `modiffae`. A model put into the pipeline is refused by a method that
   cannot use it, with the reason.
 - `test_rig_matches_the_dataset`: a `Rig` made from the raw files and one loaded from the prepared corpus give the
   features `MotionDataset` gives, on every moving clip of `synthetic`. A loaded one gives them on `synthetic_glb` too,
@@ -152,7 +157,7 @@ sampler step shows up without training a model.
 
 A known gap is reported as an expected failure, and the test requires the gap's own error first, so
 it fails once the gap is fixed and its entry has to be removed with the fix: `modiffae` cannot run
-`generate` or in-between (`CANNOT_GENERATE`).
+`generate` (`CANNOT_GENERATE`).
 
 `tests/test_rules.py` holds the written repo rules a scan can check (`.skills/azimuth/RULES.md` names each one's test). Today it holds sixteen:
 no tracked file under `src`, `configs`, `scripts`, `tools`, the docs pages or `README.md` sends the reader to a

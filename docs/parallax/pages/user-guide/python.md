@@ -117,7 +117,7 @@ clip = second.restore(retargeted)
 ```
 
 - `model.ckpt` is an AnyTop checkpoint, and it in-betweens. `autoencoder.ckpt` is a MoDiffAE checkpoint, and it
-  blends and retargets. The other model refuses each operation with an error.
+  in-betweens, blends and retargets. AnyTop refuses to blend and to retarget, with an error.
 - Both checkpoints come from corpora that were prepared the same way. Thus one `Rig` serves both.
 - Each result has as many frames as its input clip. A blend has as many frames as the shorter clip.
 - In-betweening keeps the poses, the facing and the height of both ends.
@@ -225,5 +225,7 @@ motion = pipe.generate(rig, frames=60, controls=[MyControl()])
 - `blend` and `retarget` need a model with a method `encode(x, cond)`. It returns the summary of the clip as one tensor,
   with its frames on the first axis. It can also return a tuple that starts with that tensor. Its `forward` must read
   the summary from `cond["z_sem"]`. A model that does not read it gives a clip that ignores the input clips.
-- When `encode` has an argument `masks=None`, a blend gives it the masks of the clip. A retarget does not.
+- `inbetween` needs `encode` too when your model has `clean_motion` in `requires`.
+- When `encode` has an argument `masks=None`, a blend gives it the masks of the clip. An in-between gives it the masks
+  of the sample. A retarget gives none.
 - A registration is needed only to name a part in a config.

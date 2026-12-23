@@ -7,19 +7,22 @@ from collections.abc import Callable, Sequence
 import torch
 
 from poseydon.core.batch import Cond, Masks, MotionBatch
-from poseydon.models.base import Denoiser
-from poseydon.ops.base import OPERATIONS, Operation, first_frames
+from poseydon.models.base import CLEAN_MOTION, TEMPORAL_VALID, Denoiser
+from poseydon.ops.base import OPERATIONS, Operation, first_frames, semantic_latent
 from poseydon.process.base import Process
 from poseydon.process.gaussian import GaussianDiffusion
 from poseydon.sampling.base import Control, Sampler
 from poseydon.sampling.controls.inbetween import Inbetween as InbetweenControl
+from poseydon.sampling.controls.latent_pin import LatentPin
 
 
 class Inbetween(Operation):
     """Fill a gap between known frames.
 
     Nothing about the model changes: the known frames are imputed at every
-    sampling step, so any denoiser trained for synthesis can do this.
+    sampling step, so any denoiser trained for synthesis can do this. A model that
+    denoises around a clip's own latent gets the latent of the held frames, pinned
+    at each step.
     """
 
     def __init__(
@@ -28,6 +31,7 @@ class Inbetween(Operation):
         self.reference = reference
         self.known = known
         self.process = process
+        self._latent: torch.Tensor | None = None
 
     @classmethod
     def from_endpoints(
@@ -52,11 +56,44 @@ class Inbetween(Operation):
         return cls(reference=reference, known=known, process=process)
 
     def build_controls(self, cond: Cond) -> Sequence[Control]:
-        return [
-            InbetweenControl(
-                reference=self.reference, known=self.known, process=self.process
-            )
-        ]
+        hold = InbetweenControl(reference=self.reference, known=self.known, process=self.process)
+        return [hold] if self._latent is None else [hold, LatentPin(self._latent)]
+
+    def run(
+        self,
+        model: Denoiser,
+        process: Process,
+        sampler: Sampler,
+        shape: tuple[int, ...],
+        cond: Cond,
+        device: torch.device | str = "cpu",
+        generator: torch.Generator | None = None,
+        masks: Masks | None = None,
+        controls: Sequence[Control] = (),
+    ) -> torch.Tensor:
+        self._latent = None
+        if CLEAN_MOTION in getattr(model, "requires", ()):
+            if getattr(model, "encode", None) is None:
+                raise TypeError(
+                    f"{type(model).__name__} has no `encode`, so there is no semantic "
+                    "latent of the held frames. Sampling anyway would produce an in-between "
+                    "from a model that lacks the clip latent it denoises around."
+                )
+            self._latent = self._held_latent(model, cond, device, masks)
+        return super().run(model, process, sampler, shape, cond, device, generator, masks, controls)
+
+    def _held_latent(
+        self, model: Denoiser, cond: Cond, device: torch.device | str, masks: Masks | None
+    ) -> torch.Tensor:
+        """The latent of the held frames alone: with the whole clip in it, the model would copy the middle."""
+        known = self.known.to(device)
+        batch, frames = known.shape
+        # Row by column, index 0 the rest frame: each frame reads the rest frame and the held ones, the rest frame itself alone.
+        visible = torch.cat([known.new_ones(batch, 1), known], dim=1)[:, None].repeat(1, frames + 1, 1)
+        visible[:, 0, 1:] = False
+        # The mask hides a frame from the others; its own latent still reads its features, so those go to 0 too.
+        held = self.reference.to(device) * known[:, None, None]
+        return semantic_latent(model, held, Cond({**cond.to(device).payloads, TEMPORAL_VALID: visible}), masks)
 
 
 @OPERATIONS.register("inbetween")
