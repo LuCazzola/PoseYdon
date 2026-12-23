@@ -8,6 +8,7 @@ rebuilt, exported with no clip of their own to borrow a facing from.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import json
 import os
@@ -532,6 +533,121 @@ def test_generated_glb(model: str, tmp_path, request, monkeypatch):
     assert back.names == source.names, f"{what}: node names differ from the source GLB"
     np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
     assert len(back.frames()) == frames, f"{what}: {len(back.frames())} frames, asked for {frames}"
+
+
+def _shifted(anim, by, joint: int = 0):
+    """A copy of ``anim`` whose ``joint`` moves by ``by`` (one offset, or one per frame) in its parent's space."""
+    translations = anim.translations.copy()
+    translations[:, joint] += by
+    return dataclasses.replace(anim, translations=translations)
+
+
+def _longer_neck(anim, bone):
+    head = anim.names.index("Head")
+    return _shifted(anim, anim.translations[:, head], head)
+
+
+def _noisy(anim, bone):
+    noise = np.random.default_rng(0).normal(scale=0.1 * bone, size=anim.translations.shape)
+    return dataclasses.replace(anim, translations=anim.translations + noise)
+
+
+def _held(anim, bone):
+    first = np.zeros(anim.n_frames, dtype=int)
+    return dataclasses.replace(anim, rotations=anim.rotations[first], translations=anim.translations[first])
+
+
+# Judge -> (the break it must find, the other judges that fail on that break too). Joint 0 is the root.
+BREAKS = {
+    "foot_skate": (lambda anim, bone: _shifted(anim, np.outer(0.03 * np.arange(anim.n_frames), [1, 0, 0])), set()),
+    "bone_length_drift": (_longer_neck, set()),
+    "ground_penetration": (lambda anim, bone: _shifted(anim, [0, -bone, 0]), set()),
+    "jitter": (_noisy, {"bone_length_drift", "foot_skate", "ground_penetration"}),
+    "frozen_motion": (_held, set()),
+    "root_teleport": (lambda anim, bone: _shifted(
+        anim, np.outer(np.arange(anim.n_frames) >= anim.n_frames // 2, [3 * bone, 0, 0])), {"foot_skate"}),
+}
+
+
+@pytest.mark.parametrize("judge", BREAKS)
+def test_judges(judge: str, tmp_path, request, capsys):
+    """`poseydon judge` passes a clean clip on every judge and fails it once broken: on ``judge``, and on no judge that
+    `BREAKS` does not name for that break. `poseydon.api.judge` gives what the command prints."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the judges are tried on the synthetic corpus")
+    from poseydon import Rig, api  # noqa: PLC0415 - imported here, so a missing name fails these tests alone
+    from poseydon.core.animation import Animation  # noqa: PLC0415 - only the judge tests edit a prepared clip
+    from poseydon.judge import JUDGES  # noqa: PLC0415 - imported here, so a missing module fails these tests alone
+
+    assert set(BREAKS) == set(JUDGES.names()), "every judge has its break in BREAKS"
+    clean = synthetic.ROOT / "clips" / "Biped" / "idle.npz"
+    offsets = Rig.load(synthetic.ROOT, "Biped").template.offsets
+    lengths = np.linalg.norm(offsets[1:], axis=-1)
+    edit, others = BREAKS[judge]
+    broken = tmp_path / "Biped__broken.anim.npz"
+    edit(Animation.load(clean), lengths[lengths > 1e-8].mean()).save(broken)
+
+    def verdicts(clip: Path, code: int) -> list[dict]:
+        capsys.readouterr()
+        assert main(["judge", str(clip), "--corpus", str(synthetic.ROOT)]) == code, capsys.readouterr()
+        printed = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+        assert [v["judge"] for v in printed] == JUDGES.names(), f"{clip}: one line per judge"
+        assert all(set(v) == {"clip", "judge", "value", "threshold", "pass"} for v in printed), printed
+        assert printed == api.judge([clip], synthetic.ROOT), f"{clip}: the API and the command disagree"
+        return printed
+
+    assert all(v["pass"] is True for v in verdicts(clean, 0))
+    printed = verdicts(broken, 1)
+    failed = {v["judge"] for v in printed if not v["pass"]}
+    assert judge in failed, f"{judge} passes its own break: {printed}"
+    assert failed <= {judge} | others, f"{judge}'s break also fails {sorted(failed - {judge} - others)}: {printed}"
+
+
+def test_judge_reads_what_sample_and_export_write(tmp_path, request, capsys):
+    """A generated clip gets the same verdicts from its `.anim.npz` and from its two BVH exports, whichever space they
+    stand in, and values within 1e-6. A clip that is not finite fails every judge; a file that cannot be judged ends in
+    exit code 2 and a line that says why."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the judges are tried on the synthetic corpus")
+    from poseydon import api  # noqa: PLC0415 - only the judge tests call the API in this process
+    from poseydon.core.animation import Animation  # noqa: PLC0415 - only the judge tests edit a prepared clip
+
+    corpus = ["--corpus", str(synthetic.ROOT)]
+    for rig in synthetic.RIGS:
+        assert main(["sample", *RUN, "--model", "anytop", *MAX_PATH, "--skeleton", rig.name, "--sampler.steps", "4",
+                     "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(tmp_path / "samples")]) == 0
+        clip = tmp_path / "samples" / f"{rig.name}__sample_000.anim.npz"
+        want = api.judge([clip], synthetic.ROOT)
+        for space in ("source", "prepared"):
+            out = tmp_path / f"{space}.bvh"
+            assert main(["export", str(clip), *corpus, "--rig", rig.name, "--out", str(out), "--representation", space]) == 0
+            got = api.judge([out], synthetic.ROOT, rig=rig.name)
+            what = f"{rig.name}, its {space} export"
+            for key in ("judge", "threshold", "pass"):
+                assert [v[key] for v in got] == [v[key] for v in want], f"{what}: {key} differs from the .anim.npz"
+            np.testing.assert_allclose([v["value"] for v in got], [v["value"] for v in want], rtol=1e-6, atol=1e-6,
+                                       err_msg=what)
+
+    nameless, text, other = tmp_path / "clip.anim.npz", tmp_path / "Biped__text.npz", tmp_path / "Biped__clip.fbx"
+    shutil.copy(clip, nameless)
+    text.write_text("no motion here")
+    other.write_text("no motion here")
+    for file, said in ((nameless, "--rig"), (text, str(text)), (other, str(other))):
+        capsys.readouterr()
+        assert main(["judge", str(file), *corpus]) == 2, f"{file.name} was judged"
+        printed = capsys.readouterr()
+        assert said in printed.err and not printed.out, f"{file.name}: {printed}"
+
+    lost = Animation.load(synthetic.ROOT / "clips" / "Biped" / "idle.npz")
+    lost.translations[3, 0] = np.nan
+    lost.save(tmp_path / "Biped__lost.anim.npz")
+    verdicts = api.judge(tmp_path / "Biped__lost.anim.npz", synthetic.ROOT)
+    assert len(verdicts) == len(BREAKS) and all(v["value"] is None and v["pass"] is False for v in verdicts), verdicts
+
+    lost.translations[3, 0] = 1e200
+    lost.save(tmp_path / "Biped__far.anim.npz")
+    far = {v["judge"]: v for v in api.judge(tmp_path / "Biped__far.anim.npz", synthetic.ROOT)}
+    assert all(far[k]["value"] is None and far[k]["pass"] is False for k in ("frozen_motion", "root_teleport")), far
 
 
 def test_rig_matches_the_dataset(request):

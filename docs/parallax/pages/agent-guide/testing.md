@@ -52,7 +52,7 @@ part of the library, break that part and watch a synthetic run go red; where rea
 machine, the same break must go red there too. Neither corpus reads an FBX file, grounds on a mesh
 (`ground: mesh`) or builds a Truebones rest asset: those run only on the real corpora.
 
-`tests/test_quickstart.py` holds five tests ([what they assert](../user-guide/verification.md)):
+`tests/test_quickstart.py` holds seven tests ([what they assert](../user-guide/verification.md)):
 
 - `test_quickstart`, once per registered model, on `synthetic` only. The corpus has no joint-name cache,
   so `joint_names` must fail on the first clip and name the cache path in the corpus's own `cache_dir`.
@@ -84,6 +84,12 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   kills fails the test with its return code and, when Python could write it, its Python stack.
 - `test_generated_glb`, once per registered model, in the default `synthetic` run. It builds `synthetic_glb` itself,
   trains a few steps, exports one clip with `--format glb`, and checks the node names, parents and frame count read back.
+- `test_judges`, once per judge, on `synthetic` only. `poseydon judge` must pass a clean clip on every judge and exit 0.
+  The same clip with the break that `BREAKS` names must fail that judge and exit 1. `BREAKS` also names the other judges
+  that may fail on that break. `poseydon.api.judge` must give what the command prints.
+- `test_judge_reads_what_sample_and_export_write`: on each rig, a clip of `poseydon sample` and its two BVH exports
+  (`source` and `prepared`) must get the same verdicts, with values within 1e-6. A clip that is not finite fails every
+  judge. A file that names no rig, holds no motion or has another suffix exits 2, with a line that says why.
 - `test_wheel_outside_the_checkout[quickstart-link-declared-deps]`, only with `POSEYDON_WHEEL_DECLARED_DEPS=1`: the
   same quickstart, with poseydon installed from the repository link that `README.md` shows, at the commit of `HEAD`
   and with the dependency versions of `uv.lock`. It tests the commit, not the working copy. A commit that is not on
