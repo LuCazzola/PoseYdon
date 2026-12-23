@@ -6,12 +6,14 @@ Nothing is authored: the facing pair is the species' entry in UniMate's ``face_j
 is read from its cached FBX clips. ``body_axis: true`` (Anaconda alone) marks a head and tail pair, the body's
 forward axis; it gives ``extra_yaw_deg`` 90. ``rest_pose:`` is null: ``fbx_cache`` takes the rest from the clips'
 bind poses. A species with no cached clip is reported and skipped; rerun once it is cached.
+``--feet`` adds ``foot_joints``, the joints of ``<built>/<rig>/skeleton.npz`` whose name matches.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -23,6 +25,16 @@ from poseydon.build.sources import FbxCache
 BODY_AXIS_YAW_DEG = 90.0
 
 
+def _pattern(text: str) -> re.Pattern[str]:
+    try:
+        pattern = re.compile(text, re.IGNORECASE)
+    except re.error as error:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a regular expression: {error}") from error
+    if pattern.search(""):
+        raise argparse.ArgumentTypeError(f"{text!r} matches the empty string")
+    return pattern
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     raw = "data/_raw/UniML3D"
@@ -31,11 +43,27 @@ def main() -> None:
     parser.add_argument("--skip", default=f"{raw}/export/truebones/filtered_clips.txt")
     parser.add_argument("--cache", default="data/unimate/cache/fbx")
     parser.add_argument("--out", default="data/unimate/rigs")
+    parser.add_argument("--feet", metavar="PATTERN", type=_pattern, help="name rule for foot_joints, any case")
+    parser.add_argument("--built", metavar="DIR", help="with --feet, the built rigs to read joint names from [--out]")
     args = parser.parse_args()
+    if args.built is not None and args.feet is None:
+        parser.error("--built needs --feet")
 
     faces = json.loads(Path(args.faces).read_text())
     source = FbxCache(args.index, args.cache, args.skip)
-    pending = []
+    found = {}
+    if args.feet:
+        built = Path(args.built if args.built is not None else args.out)
+        for species in source.rigs():
+            path = built / species / "skeleton.npz"
+            if path.is_file():
+                with np.load(path) as z:
+                    found[species] = [str(n) for n in z["names"] if args.feet.search(str(n))]
+        if not found:
+            parser.error(f"no skeleton.npz under {built}")
+        if not any(found.values()):
+            parser.error(f"pattern {args.feet.pattern!r} matches no joint under {built}")
+    pending, footed, unknown = [], 0, []
     for species in source.rigs():
         cached = sorted((Path(args.cache) / species).glob("*.npz"))
         if species not in faces or not cached:
@@ -51,10 +79,21 @@ def main() -> None:
         if pair.get("body_axis"):
             facing["extra_yaw_deg"] = BODY_AXIS_YAW_DEG
         manifest = {"skeleton": species, "rest_pose": None, "up_axis": up_axis, "facing": facing}
+        if args.feet and species not in found:
+            unknown.append(species)
+        if found.get(species):
+            manifest["foot_joints"] = found[species]
+            footed += 1
         path = Path(args.out) / species / "manifest.yaml"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump(manifest, sort_keys=False))
-    print(f"wrote {len(source.rigs()) - len(pending)} manifests -> {args.out}")
+    written = len(source.rigs()) - len(pending)
+    print(f"wrote {written} manifests -> {args.out}")
+    if args.feet:
+        print(f"feet: {footed} of {written} manifests name foot_joints (pattern {args.feet.pattern})")
+    if unknown:
+        more = ", ..." if len(unknown) > 10 else ""
+        print(f"feet unknown, no skeleton.npz ({len(unknown)}): {', '.join(unknown[:10])}{more}")
     if pending:
         print(f"skipped, no face pair or no cached clip yet ({len(pending)}): {', '.join(pending)}")
 
