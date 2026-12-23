@@ -471,6 +471,18 @@ def check_palette():
     return problems
 
 
+def check_explorer(cfg):
+    """With an [explorer] table, its settings and the pointer for agents (tools/explorer.py). A map
+    of the code (agent-guide/map.md) is never asked for here."""
+    if "explorer" not in cfg:
+        return []
+    try:
+        import explorer
+    except ImportError:
+        return ["parallax.toml: [explorer] needs docs/parallax/tools/explorer.py: update parallax"]
+    return explorer.problems(REPO)
+
+
 def main():
     cfg = load_config()
     if "--style" in sys.argv[1:]:
@@ -488,6 +500,7 @@ def main():
         problems += check_page(page, rel, needs_code, names)
     problems += check_api_stubs(cfg)
     problems += check_palette()
+    problems += check_explorer(cfg)
     print("\n".join(problems) or "docs check passed")
     return 1 if problems else 0
 
