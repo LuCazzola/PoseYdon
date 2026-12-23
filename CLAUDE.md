@@ -53,3 +53,10 @@ the ticket scripts (standard library and the host's `gh` login).
 ## pulsar
 
 This repository is advanced by scheduled agents. `@.skills/pulsar/RULES.md` is binding in every session. A session started as a pulsar agent follows `.skills/pulsar/PROTOCOL.md`.
+
+<!-- parallax-explorer:start -->
+## Finding code
+
+To find code, or what calls it, ask the code graph: `python3 docs/parallax/tools/explorer.py "<question or names>"`.
+For what code does not say (decisions, measured facts, recipes, how to test), read `docs/parallax/pages/agent-guide/`.
+<!-- parallax-explorer:end -->
