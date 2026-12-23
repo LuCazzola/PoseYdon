@@ -34,7 +34,8 @@ import yaml
 
 from poseydon.build.sources import FbxCache
 
-BODY_AXIS_YAW_DEG = 90.0   # derivation in the module docstring
+# derivation in the module docstring
+BODY_AXIS_YAW_DEG = 90.0
 
 
 def main() -> None:
@@ -60,7 +61,8 @@ def main() -> None:
         pair, facing = faces[species], {}
         facing["pair"] = {"right": pair["r_hip"]["raw"], "left": pair["l_hip"]["raw"]}
         if not pair["r_hip"]["raw"] or not pair["l_hip"]["raw"]:
-            facing = None   # UniMate found no pair (`source: empty`) and leaves such a rig unturned
+            # UniMate found no pair (`source: empty`) and leaves such a rig unturned
+            facing = None
         if pair.get("body_axis"):
             facing["extra_yaw_deg"] = BODY_AXIS_YAW_DEG
         manifest = {"skeleton": species, "rest_pose": None, "up_axis": up_axis, "facing": facing}

@@ -33,7 +33,8 @@ for rig, _tpose in [("Crab", "__TPOSE.bvh"), ("Ant", None), ("Deer", None), ("Ja
     for n in missing:
         j = clip_names.index(n)
         off = np.linalg.norm(clip.offsets[j])
-        q = clip.rotations[:, j]                      # (T,4)
+        # q: (T,4)
+        q = clip.rotations[:, j]
         ang = 2 * np.degrees(np.arccos(np.clip(np.abs(q[:, 3]), -1, 1)))
         print(f"    {n:28s} |offset|={off:9.4f}  leaf={not children[n]:5}  "
               f"rot deg: max={ang.max():7.2f} mean={ang.mean():7.2f}")

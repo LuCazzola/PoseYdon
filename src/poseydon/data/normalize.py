@@ -86,8 +86,10 @@ _SCALE_MODES = ("channel", "joint_block", "block", "none")
 
 @dataclass(frozen=True)
 class Normalizer:
-    mean: np.ndarray  # (J, D)
-    std: np.ndarray  # (J, D)
+    #: (J, D)
+    mean: np.ndarray
+    #: (J, D)
+    std: np.ndarray
     spec: FeatureSpec
 
     def __post_init__(self) -> None:
@@ -149,11 +151,14 @@ class Normalizer:
 
             # Pool the VARIANCE, not the std: pooling std would average
             # magnitudes rather than energies and is not the same statistic.
-            variance = stacked[:, :, block].var(axis=0)  # (J, W)
+            # variance: (J, W)
+            variance = stacked[:, :, block].var(axis=0)
             if entry.scale == "joint_block":
-                pooled = np.sqrt(variance.mean(axis=-1, keepdims=True))  # (J, 1)
+                # pooled: (J, 1)
+                pooled = np.sqrt(variance.mean(axis=-1, keepdims=True))
                 std[:, block] = pooled + STD_EPSILON
-            else:  # "block": one scalar for the root, one for everything else
+            else:
+                # "block": one scalar for the root, one for everything else
                 root = np.sqrt(variance[0].mean())
                 rest = np.sqrt(variance[1:].mean()) if variance.shape[0] > 1 else root
                 std[0, block] = root + STD_EPSILON

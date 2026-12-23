@@ -81,7 +81,8 @@ def calibrate(bvh: np.ndarray, fbx: np.ndarray):
 
 
 def _fbx():
-    from poseydon.io.fbx import FBX   # the FBX SDK; a GLB rig builds without it
+    # the FBX SDK; a GLB rig builds without it
+    from poseydon.io.fbx import FBX
     return FBX
 
 

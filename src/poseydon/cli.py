@@ -84,7 +84,8 @@ def _sample(args: argparse.Namespace) -> int:
     try:
         sample(_config(SampleConfig, args), checkpoint=args.checkpoint, out=args.out, render=args.render, zoom=args.zoom)
     except KeyError:
-        raise  # a missing key inside generation is a bug to trace, not a skeleton the corpus lacks
+        # a missing key inside generation is a bug to trace, not a skeleton the corpus lacks
+        raise
     except (LookupError, ValueError) as failure:
         print(failure, file=sys.stderr)
         return 1

@@ -94,7 +94,8 @@ class ContactPinTerm(IKTerm):
     name = "contact_pin"
 
     def __init__(self, contact: torch.Tensor) -> None:
-        self.contact = contact  # (F, J) in {0, 1}
+        #: (F, J) in {0, 1}
+        self.contact = contact
 
     def __call__(self, positions, rotations, targets, skeleton) -> torch.Tensor:
         if positions.shape[0] < 2:

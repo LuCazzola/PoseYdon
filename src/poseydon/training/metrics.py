@@ -91,14 +91,16 @@ def contact_flags(positions: np.ndarray, resolved: ResolvedSkeleton) -> np.ndarr
     """
     positions = np.asarray(positions, dtype=np.float64)
     ctx = FeatureContext(
-        anim=None,  # FootContact reads only `resolved`, `positions` and `n_joints`
+        # FootContact reads only `resolved`, `positions` and `n_joints`
+        anim=None,
         resolved=resolved,
         positions=positions,
         root_quats=facing_quats(
             positions, resolved.facing_indices, resolved.manifest.extra_yaw_deg
         ),
     )
-    flags = FootContact()(ctx)[..., 0] > 0.5  # (F-1, J), describing frames 1..F-1
+    # flags: (F-1, J), describing frames 1..F-1
+    flags = FootContact()(ctx)[..., 0] > 0.5
     return np.concatenate([np.zeros((1, flags.shape[1]), dtype=bool), flags], axis=0)
 
 
@@ -123,9 +125,10 @@ def foot_skate(positions: np.ndarray, contacts: np.ndarray, *, scale: float = 1.
     if positions.shape[0] < 2:
         return 0.0
 
+    # step: (F-1, J)
     step = np.linalg.norm(
         positions[1:, :, XZ] - positions[:-1, :, XZ], axis=-1
-    )  # (F-1, J)
+    )
     planted = contacts[:-1]
     if not planted.any():
         return 0.0

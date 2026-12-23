@@ -222,7 +222,8 @@ def expected_steps(pose: SourcePose, stages: Sequence[str], params: dict) -> lis
     if "bone_relative" in stages and {"drop_still", "fold_into_root"} & set(stages):
         return MissingLaw("bone_relative with drop_still or fold_into_root (their constants are bone-relative)")
     outside = pose.held
-    if outside:   # nodes no stage drives: at the asset, under their parents as the laws find them...
+    # nodes no stage drives: at the asset, under their parents as the laws find them...
+    if outside:
         pose = _hold(replace(pose, held=()), outside)
     steps, source = [], pose.world
     removed = params.get("prune_unskinned", {}).get("removed", ())
@@ -233,11 +234,13 @@ def expected_steps(pose: SourcePose, stages: Sequence[str], params: dict) -> lis
                 given = {**given, "source": source, "removed": removed}
             pose = LAWS[stage](pose, given)
             steps.append((stage, pose))
-    if outside:   # ...and as the laws left them (a node below a removed leaf)
+    # ...and as the laws left them (a node below a removed leaf)
+    if outside:
         pose = _hold(replace(pose, held=tuple(n for n in pose.held if n not in outside)), outside)
     world, at = pose.world.copy(), pose.placed
     depth = [len(_chain(pose.parents, j)) for j in range(len(pose.names))]
-    for j in sorted(range(len(pose.names)), key=depth.__getitem__):   # a local scale sits on its parent's
+    # a local scale sits on its parent's
+    for j in sorted(range(len(pose.names)), key=depth.__getitem__):
         p = int(pose.parents[j])
         if pose.names[j] in pose.held:
             continue

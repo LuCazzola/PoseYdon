@@ -33,8 +33,10 @@ class FeatureContext:
 
     anim: RigidBodyAnimation
     resolved: ResolvedSkeleton
-    positions: np.ndarray  # (F, J, 3) global joint positions
-    root_quats: np.ndarray  # (F, 4) per-frame rotation taking forward onto +Z
+    #: (F, J, 3) global joint positions
+    positions: np.ndarray
+    #: (F, 4) per-frame rotation taking forward onto +Z
+    root_quats: np.ndarray
 
     @classmethod
     def build(cls, anim: RigidBodyAnimation, resolved: ResolvedSkeleton) -> FeatureContext:

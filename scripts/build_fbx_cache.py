@@ -46,8 +46,10 @@ from poseydon.config import load_data
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBES = ROOT / "data" / "_raw" / "UniML3D" / "truebones_annotations" / "scripts" / "probes"
-FRAME_RANGE_EPS = 1e-3  # UniMate's action_frame_range rounding
-DONOR = "run.fbx"  # for KingCobra's walk.fbx, see the module docstring
+# UniMate's action_frame_range rounding
+FRAME_RANGE_EPS = 1e-3
+# for KingCobra's walk.fbx, see the module docstring
+DONOR = "run.fbx"
 
 
 def repaired(source: Path, cache: Path) -> Path:
@@ -104,13 +106,15 @@ def read(path: Path, animation: tuple[int, ...] = (0,)) -> dict:
         from poseydon.io.gltf import GLB
 
         return _read(GLB.read(path, animation=animation))
-    from poseydon.io.fbx import FBX   # needs the FBX SDK (`uv sync --group fbx`)
+    # needs the FBX SDK (`uv sync --group fbx`)
+    from poseydon.io.fbx import FBX
 
     fbx = FBX.read(path)
     try:
         return _read(fbx)
     finally:
-        fbx.close()  # ~1,100 scenes in one process
+        # ~1,100 scenes in one process
+        fbx.close()
 
 
 def _read(fbx) -> dict:

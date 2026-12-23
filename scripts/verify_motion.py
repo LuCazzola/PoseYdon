@@ -73,7 +73,8 @@ def build(data_name: str, rig: str, clip: str | None, out: Path, all_frames: boo
     data = load_data(data_name)
     skin = rig_take(data, rig)
     stage = out / f".stage_{rig}"
-    shutil.rmtree(stage, ignore_errors=True)  # a failed earlier build leaves one
+    # a failed earlier build leaves one
+    shutil.rmtree(stage, ignore_errors=True)
     action = build_stages(data, rig, stage, clip)
     run = out / f"{rig}__{action}"
     shutil.rmtree(run, ignore_errors=True)
@@ -100,7 +101,8 @@ def build(data_name: str, rig: str, clip: str | None, out: Path, all_frames: boo
     source.close()
     # The clip's recorded window, in the vendor file's frames; the floor file keeps every frame.
     window = None if floor else record.clip_params.get(action, {}).get("frames", {}).get("window")
-    if floor and is_glb(clip_take.path):  # a written file counts from frame 0, a vendor GLB's keys need not
+    # a written file counts from frame 0, a vendor GLB's keys need not
+    if floor and is_glb(clip_take.path):
         window = (0, len(numbers), 1)
     window = None if window is None else tuple(int(x) for x in window)
     numbers = numbers[slice(*window)] if window is not None else numbers
@@ -123,7 +125,8 @@ def judge(run: Path, accept_changed: bool = False, sheets: bool = True) -> Repor
     case = load_case(run)
     case.draw_sheets = sheets
     if sheets:
-        for old in (run / "sheets").glob("*.png"):  # a sheet from an earlier judge must not pass for this one
+        # a sheet from an earlier judge must not pass for this one
+        for old in (run / "sheets").glob("*.png"):
             old.unlink()
     recorded = json.loads((run / "case.json").read_text())["sha256"]
     named = {"clip_fbx": case.clip_fbx, "skin_fbx": case.skin_fbx, **case.files}
@@ -136,7 +139,8 @@ def judge(run: Path, accept_changed: bool = False, sheets: bool = True) -> Repor
                      "changed_since_build": changed, "built_by": meta["commit"], "verifier": commit(),
                      "host": os.environ.get("HOSTNAME", "unknown")})
     cfg = load_config() | {"limits": yaml.safe_load((CONFIG / "limits.yaml").read_text()) or {}}
-    if case.files.get("file", Path()).suffix == ".bvh":  # a BVH has no mesh: the joints decide
+    # a BVH has no mesh: the joints decide
+    if case.files.get("file", Path()).suffix == ".bvh":
         kind = "GLB" if is_glb(case.skin_fbx) else "FBX"
         report.run["not_applicable"] = ("C1, C2a, C6, C7-sheets: no mesh in this input; B3-mesh: needs a pipeline BVH in the asset's frames (bvh_checks with a case); C5: reads " + kind + " files, not BVH; "
                                         "C2b, C3, C4: a file has no source clip or stages"
@@ -149,7 +153,8 @@ def judge(run: Path, accept_changed: bool = False, sheets: bool = True) -> Repor
         return report
     report.checks += c1_inventory(case, cfg["inventory_tol"], report.run)
     report.checks += c2a_skin(case, cfg)
-    if "file" in case.files:  # a file with no source: what needs the source or the stages is not claimed
+    # a file with no source: what needs the source or the stages is not claimed
+    if "file" in case.files:
         report.run["not_applicable"] = "C2b, C3, C4: a file has no source clip or stages"
         generated = meta.get("generated")
         if generated:
@@ -203,7 +208,8 @@ def _c5(case: Case, cfg: dict, run: dict, generated: str | None = None) -> list[
         return [Check(f"C5-{k}", Status.NOT_RUN, None, note="needs --rig and --data for the rig's vendor limits") for k in (*C5, "joints", "stability")]
     try:
         limits = rig_limits(case.data_name, case.rig, cfg)
-    except Exception as error:  # a GLB rig whose bind or records cannot be read has no limits
+    except Exception as error:
+        # a GLB rig whose bind or records cannot be read has no limits
         if not is_glb(path):
             raise
         out = [Check(f"C5-{k}", Status.NOT_RUN, None, note=f"no limits: {type(error).__name__}: {error}") for k in (*C5, "joints")]
@@ -251,7 +257,8 @@ def file_case(file: Path, reference: Path | None, out: Path, data_name: str = ""
     run = out / f"{file.stem}_{hashlib.sha256(str(file.resolve()).encode()).hexdigest()[:8]}"
     run.mkdir(parents=True, exist_ok=True)
     try:
-        if file.suffix == ".bvh":  # B4's frames: evenly spaced, the first and last included
+        # B4's frames: evenly spaced, the first and last included
+        if file.suffix == ".bvh":
             frames = np.unique(np.linspace(0, len(BVH.read(file).rotations) - 1, load_config()["n_frames"]).round().astype(int))
         else:
             scene = open_scene(file)

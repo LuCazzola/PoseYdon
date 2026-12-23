@@ -40,7 +40,8 @@ def main() -> None:
         asset, _, action = clip.partition("-")
         wanted.setdefault(asset, []).append(action)
     source = Path(args.source)
-    files = {re.sub(r"[-\s]", "_", p.stem): p for p in sorted(source.rglob("*.glb"))}   # UniMate's `asset_name`
+    # UniMate's `asset_name`
+    files = {re.sub(r"[-\s]", "_", p.stem): p for p in sorted(source.rglob("*.glb"))}
     rows, unmatched, rule = [], [], {"name": 0, "name + node": 0, "only take": 0, "length": 0}
     for asset, actions in sorted(wanted.items()):
         if asset not in files:

@@ -24,7 +24,8 @@ import numpy as np
 from poseydon.core.animation import Animation
 from poseydon.core.registry import Registry
 
-Window = tuple[int, int, int]   # (start, stop, step), as in ``range``
+#: (start, stop, step), as in ``range``
+Window = tuple[int, int, int]
 
 CLIP_OPS: Registry[ClipOp] = Registry("clip op")
 
@@ -69,7 +70,8 @@ def apply_clip_ops(
             for start, stop, step in result:
                 piece = replace(
                     sub, rotations=sub.rotations[start:stop:step], translations=sub.translations[start:stop:step],
-                    fps=sub.fps / step,   # a halved clip plays at half the rate, not twice the speed
+                    # a halved clip plays at half the rate, not twice the speed
+                    fps=sub.fps / step,
                 )
                 first, every = b0 + bstep * start, bstep * step
                 kept.append((piece, (first, first + every * piece.n_frames, every)))

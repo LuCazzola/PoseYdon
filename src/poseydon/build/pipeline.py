@@ -42,7 +42,8 @@ from poseydon.io.bvh import BVH
 
 @dataclass(frozen=True)
 class BuildConfig:
-    root: Path                      # the prepared corpus this reads
+    #: the prepared corpus this reads
+    root: Path
     schema: tuple[str, ...]
     corpus: PerRigDirectory
     names: Humanize
