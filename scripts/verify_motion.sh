@@ -30,10 +30,17 @@ if [ "${args[0]:-}" = file ]; then  # one file: make the case, read it in Blende
 fi
 built=$("${sdk[@]}" build "${args[@]}" --out "$out") || code=1
 grep FAILED <<<"$built" >&2
-for run in $(grep -v FAILED <<<"$built"); do
+runs=0 judged=0
+for run in $(grep -v -e FAILED -e '^smoke: ' <<<"$built"); do
   [ -f "$run/case.json" ] || continue  # build prints a run directory per rig, and `<rig>: FAILED ...` lines
+  runs=$((runs + 1))
   # Blender is a side reader (C6): its failure is the report's line, not the exit status.
   "${blender[@]}" "$run" >/dev/null || true
   "${sdk[@]}" judge "$run" || code=1
+  # A judge that crashes prints no line of its own, and `build` started the directory with no report.
+  if [ -f "$run/report.txt" ]; then judged=$((judged + 1)); else echo "$run: ERROR the judge left no report"; code=1; fi
 done
+# The last lines: each dataset of the smoke set, built or skipped, then the count of runs that got a verdict.
+grep '^smoke: ' <<<"$built"
+echo "judged $judged of $runs runs"
 exit $code

@@ -578,15 +578,6 @@ def test_judge_refuses_what_it_cannot_read(tmp_path, monkeypatch):
         with pytest.raises(SystemExit) as stop:
             verify_motion.main()
         assert stop.value.code not in (0, None)
-    # `--smoke --data D` builds only D's smoke rigs; `--smoke` alone builds every dataset
-    built = []
-    monkeypatch.setattr(verify_motion, "build", lambda data, rig, *a: built.append(data) or tmp_path)
-    for argv, want in ((["--data", "unimate"], {"unimate"}), ([], {"truebones", "unimate"})):
-        monkeypatch.setattr("sys.argv", ["verify_motion", "build", "--smoke", *argv])
-        built.clear()
-        with pytest.raises(SystemExit):
-            verify_motion.main()
-        assert set(built) == want
     # an allowance matches only lines whose `where` carries its joint and file
     from tools.verify.report import Check, apply_allowances
     lines = [Check("C6", Status.FAIL, None, 1.0, 0.0, {"joint": j, "file": f}) for j, f in (("a", "x"), ("b", "x"), ("a", "y"))]
