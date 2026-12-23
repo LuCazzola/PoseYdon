@@ -80,10 +80,10 @@ uv sync --group fbx
 
 | | |
 |---|---|
-| [Design rationale](https://lucazzola.github.io/PoseYdon/user-guide/) | how the pieces fit, and why they are separate |
-| [The round trip](https://lucazzola.github.io/PoseYdon/user-guide/round-trip/) | a character in, generated motion back out on that same character |
-| [Agent Guide](https://lucazzola.github.io/PoseYdon/agent-guide/) | the map of the repo, recipes, testing, glossary |
-| [Documentation](https://lucazzola.github.io/PoseYdon/) | the whole site: guides, the map of the repo, issues & ideas, API |
+| [Design rationale](https://lucazzola-docs.github.io/PoseYdon/user-guide/) | how the pieces fit, and why they are separate |
+| [The round trip](https://lucazzola-docs.github.io/PoseYdon/user-guide/round-trip/) | a character in, generated motion back out on that same character |
+| [Agent Guide](https://lucazzola-docs.github.io/PoseYdon/agent-guide/) | the map of the repo, recipes, testing, glossary |
+| [Documentation](https://lucazzola-docs.github.io/PoseYdon/) | the whole site: guides, the map of the repo, issues & ideas, API |
 
 ## Layout
 

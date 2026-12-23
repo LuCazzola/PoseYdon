@@ -412,7 +412,7 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
         ("License-Expression: Apache-2.0" in lines, "Apache-2.0 licence"),
         (any(n.endswith(".dist-info/licenses/LICENSE") for n in names), "LICENSE file"),
         ("Project-URL: Repository, https://github.com/LuCazzola/PoseYdon" in lines, "Repository link"),
-        ("Project-URL: Documentation, https://lucazzola.github.io/PoseYdon/" in lines, "Documentation link"),
+        ("Project-URL: Documentation, https://lucazzola-docs.github.io/PoseYdon/" in lines, "Documentation link"),
         (all(src.startswith("https://") for src in re.findall(r'src="([^"]*)"', metadata)), "image src that is an absolute https:// URL"),
         (all(to.startswith("https://") for to in re.findall(r"\]\(([^)]*)\)", metadata)), "Markdown links that are all absolute https:// URLs"),
     ]:
