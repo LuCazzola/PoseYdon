@@ -1,15 +1,10 @@
 """Conditioners.
 
-A conditioner owns its whole data path -- read, collate, move to device -- and
-may ship a default encoder when the conditioning needs one. How the result is
-INJECTED stays the model's business, because injection is genuinely
-model-specific: AnyTop concatenates the T-pose as an extra frame and adds joint
-name embeddings to per-joint tokens, which no generic mechanism captures
-honestly.
+A conditioner owns its data path: ``extract`` reads one clip's payload and ``collate`` batches them. It may ship
+a default ``encoder``. The model decides how the result is INJECTED, because injection is model-specific.
 
-Only declared conditioners are loaded. A fixed-skeleton text-conditioned corpus
-declares ``[text]``; an unconditional one declares nothing. An entry is a bare
-name or ``{type: topology, max_path: 3}``, its constructor's arguments.
+Only declared conditioners are loaded: a config lists them (``[topology, tpose]``), and an unconditional model
+declares none. An entry is a bare name or ``{type: topology, max_path: 3}``, its constructor's arguments.
 """
 
 from __future__ import annotations

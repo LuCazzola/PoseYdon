@@ -1,17 +1,12 @@
-"""Read and write a binary glTF (``.glb``) scene: nodes, one animation, meshes, skin binds and weights.
+"""Read and write a binary glTF (``.glb``) scene: nodes, one animation, meshes, skin binds and weights, with numpy alone.
 
-`GLB` gives a clip cache (`scripts/build_fbx_cache.py`) what `poseydon.io.fbx.FBX`
-gives it, read with numpy alone: node names and parents, the world matrix of every
-node at any frame, the world bind of every skin joint and a per-node skin-weight
-summary. Everything after the cache is format-blind. `GLB.from_animation` writes a
-clip back onto a rig's own file, as `FBX.from_animation` does. `GLB.skin_data` and
-`GLB.inventory` give the motion verifier (`tools/verify`) what the FBX reader's do.
+`GLB` gives a clip cache and the motion verifier what `poseydon.io.fbx.FBX` gives them, so everything after it is
+format-blind. `GLB.from_animation` writes a clip back onto a rig's own file.
 
-Supported: embedded binary buffers, ``matrix`` or ``TRS`` nodes, ``LINEAR`` and
-``STEP`` samplers, any number of skins. Refused by raising: ``CUBICSPLINE`` samplers,
-external buffers, sparse accessors (read), a second buffer (write). A Draco or meshopt
-compressed mesh is named by `GLB.inventory` and read without its vertices. glTF is +Y up, metres, time in seconds; ``fps``
-is the rate a clip is sampled at (the format has none).
+Supported: embedded binary buffers, ``matrix`` or ``TRS`` nodes, ``LINEAR`` and ``STEP`` samplers, any number of
+skins. Refused by raising: ``CUBICSPLINE`` samplers, external buffers, sparse accessors (read), a second buffer
+(write). A Draco or meshopt compressed mesh is named by `GLB.inventory` and read without its vertices. glTF is +Y
+up, metres, time in seconds; ``fps`` is the rate a clip is sampled at (the format has none).
 """
 
 from __future__ import annotations

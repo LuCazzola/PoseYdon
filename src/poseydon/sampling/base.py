@@ -1,14 +1,8 @@
 """Sampling: how a trajectory is solved, and what is applied along the way.
 
-Three concepts, deliberately separate:
-
 * a :class:`Sampler` solves the reverse trajectory;
 * a :class:`Control` modifies state or conditioning at each step;
 * an :class:`~poseydon.ops.base.Operation` is the user-facing verb.
-
-The reference collapses all three. Its blending lives inside ``MoDiffAE.forward``
-as a ``_mix`` method, which is why in-betweening is unreachable from that
-codebase without editing the model.
 """
 
 from __future__ import annotations

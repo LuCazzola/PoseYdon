@@ -1,28 +1,12 @@
-"""BVH reading and writing.
+"""BVH reading and writing: :class:`BVH` holds a parsed file, and converts to and from an `Animation`.
 
-One class, :class:`BVH`, holds a parsed file and converts both ways:
-``BVH.read`` -> :class:`~poseydon.core.animation.Animation`, and
-``BVH.from_animation`` -> a file.
+Reading is LOSSLESS: position channels on any joint are kept, and the rigid-bone assumption is a later,
+explicit :meth:`~poseydon.core.animation.Animation.as_rigid_body` call.
 
-Reading is LOSSLESS and total. BVH permits position channels on any joint,
-not just the root, and exporters use them -- so the parser records whatever
-the file declares instead of rejecting it. PoseYdon's rigid-bone assumption
-is a property of ``RigidBodyAnimation``, applied by an explicit
-:meth:`~poseydon.core.animation.Animation.as_rigid_body` call at the point
-a caller actually needs it, not a rule the parser enforces.
-
-End Sites are treated as ordinary joints with an offset, a name and no channels.
-A name may be given in a nonstandard ``#name:`` comment; where it is missing --
-the usual case, and every Truebones file -- one is derived from the parent.
-
-A leaf that is a real joint (not an End Site) has no channels in a plain file, so
-its own rotation is lost. ``BVH.from_animation(..., leaf_rotations=True)`` writes
-it as a JOINT with rotation channels and a zero-offset ``End Site #synthetic``
-below it; ``read`` drops exactly those marked End Sites, so the joint list is the
-animation's own. Without the option no file carries the marker.
-
-The MOTION block is parsed in a single vectorized pass rather than line by line,
-which is where a naive parser spends nearly all its time.
+An End Site is an ordinary joint with an offset, no channels and a name: from its ``#name:`` comment, else
+from its parent. A leaf that is a real joint has no channels in a plain file, so its rotation is lost.
+``BVH.from_animation(..., leaf_rotations=True)`` keeps it: it writes a zero-offset ``End Site #synthetic``
+below the leaf, which ``read`` drops.
 """
 
 from __future__ import annotations

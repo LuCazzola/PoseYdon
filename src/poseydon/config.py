@@ -1,16 +1,12 @@
 """The typed configs every entry point reads, and how they are loaded.
 
-A config is a YAML file under ``configs/`` decoded into these dataclasses with draccus, so an
-unknown key, a wrongly typed value or an unregistered ``type:`` fails when the file is read.
-Slots that build an object are annotated with their registry's `Registry.Config`: the schema
-of such an entry is the registered class's own constructor.
-
-A run's file includes its parts (``data: !include data/truebones.yaml``) and the command line
-changes them, applied in this order:
+A config is a YAML file under ``configs/`` decoded into these dataclasses with draccus: an unknown key, a wrong
+type or an unregistered ``type:`` fails when the file is read. A slot that builds an object is annotated with
+its registry's `Registry.Config`. A file includes its parts (``data: !include data/truebones.yaml``), and the
+command line changes them, in this order:
 
 - ``--data unimate`` replaces a whole block with ``configs/data/unimate.yaml``;
-- ``--model.type anytop`` starts that block afresh as the new type, so none of the old
-  type's arguments leak into it;
+- ``--model.type anytop`` starts that block afresh as the new type, with none of the old type's arguments;
 - ``--data.loader.batch_size 32`` sets one value, read as YAML (``[a, b]``, ``null``).
 """
 

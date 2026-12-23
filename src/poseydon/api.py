@@ -1,9 +1,6 @@
 """The quickstart as Python: `prepare`, `train`, `sample` and `export`, the work behind the commands of those names.
 
-Each takes the config its command loads (`poseydon.config.load` with the same ``--key value`` overrides), so::
-
-    from poseydon.api import export, prepare, sample, train
-    from poseydon.config import CorpusConfig, SampleConfig, TrainConfig, load
+Each takes the config its command loads (`poseydon.config.load`, with the same ``--key value`` overrides)::
 
     prepare(load(CorpusConfig, "build", ["--data", "truebones"]))
     run = train(load(TrainConfig, "train", ["--data", "truebones"]))

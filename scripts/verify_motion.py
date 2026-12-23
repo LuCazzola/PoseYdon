@@ -1,16 +1,12 @@
 """Judge the FBX or GLB files the pipeline returns against the user's vendor rig.
 
-    build  --data D --rig R [--clip C] [--smoke] [--all-frames] [--floor] [--out DIR]   write the stage files of a round trip
-    file   FILE.fbx|FILE.glb|FILE.bvh (--reference REF | --rig R --data D [--clip C.npz]) [--out DIR]
-                                                                              one file with no source: an FBX or a GLB gets C1, C2a, C5, C6 (C5 needs --rig);
-                                                                              a BVH gets B1, B2, B4; it also judges (the shell script runs Blender in between)
-    judge  DIR                                                                run the checks, write report.json / report.txt
+    build --data D --rig R [--clip C] [--smoke] [--all-frames] [--floor] [--out DIR]           write the stage files of a round trip
+    file  FILE.fbx|FILE.glb|FILE.bvh (--reference REF | --rig R --data D [--clip C.npz]) [--out DIR]   judge a file with no source
+    judge DIR                                                             run the checks, write report.json / report.txt
 
-An FBX needs the FBX SDK (`uv sync --group fbx`), a GLB needs nothing; the run directory is `<out>/<Rig>__<clip>/`, `--out` defaults to
-`tmp/verify`. Exit status is non-zero unless every check is PASS or ALLOWED
-(docs/parallax/pages/user-guide/verification.md).
-
-    uv run scripts/verify_motion.py build --data truebones --rig Camel
+`file` gives an FBX or a GLB C1, C2a, C5 (with --rig) and C6, a BVH B1, B2 and B4. An FBX needs the FBX SDK.
+The run directory is `<out>/<Rig>__<clip>/`; `--out` defaults to `tmp/verify`. Exit status is non-zero unless
+every check is PASS or ALLOWED (docs/parallax/pages/user-guide/verification.md).
 """
 
 from __future__ import annotations
@@ -312,7 +308,8 @@ def main() -> None:
         wanted, gone = [], {}
         if args.smoke:
             smoke = load_config()["smoke"]
-            extra = smoke.pop("extra", {})  # what is left is dataset -> rigs
+            # what is left is dataset -> rigs
+            extra = smoke.pop("extra", {})
             if args.data and args.data not in smoke:
                 parser.error(f"--smoke: no dataset {args.data} under `smoke:` in {CONFIG / 'verify.yaml'} (it has {', '.join(smoke)})")
             wanted = [args.data] if args.data else list(smoke)

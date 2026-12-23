@@ -38,9 +38,11 @@ steps:
 A clip is an `Animation`: joint rotations as quaternions (F, J, 4), and joint positions (F, J, 3).
 Bone offsets are (J, 3), and parents (J). Joint 0 is the root, and its position is the path of the whole body.
 
-Before any feature is made, the clip becomes a rigid body animation. Only the root moves, so bone lengths stay fixed.
-The object checks this when it is built. Every dataset config pins the other joints to their rest offsets.
-Ingest never cuts a clip into pieces.
+Before any feature is made, the clip becomes a rigid body animation. Only the root moves, so bone
+lengths stay fixed. The object checks this when it is built. A BVH file can move any joint, and each
+Biped character of Truebones does. So the reader keeps every move, and this separate step makes the
+bones rigid. Every dataset config pins the other joints to their rest offsets. Ingest never cuts a
+clip into pieces.
 
 <div markdown="0">
 <svg class="parallax-fig" viewBox="0 0 440 170" role="img"
@@ -73,6 +75,18 @@ Feet and the left and right joints that give the facing always stay.
 Each dataset config picks these rules: Truebones uses them, Objaverse and UniMate do not.
 
 Reduction is a lens, not an edit. The corpus keeps every joint, and export puts each removed joint back at its fixed rotation.
+
+A generated clip cannot move a still joint. No clip of the character moves it either.
+
+A joint with no length sits exactly on its parent. Truebones characters have ten or more of them. They would add about
+a fifth to the block of numbers, with columns that repeat a neighbour.
+
+The numbers decide which tips can leave. In the `rot6d_joint` form, each joint stores its own rotation, so a tip that
+turns stays. In the `rot6d_bone` form, a joint stores the rotation of its parent. So a tip that is the only child of
+its parent stays too.
+
+A joint with no length in the middle of the skeleton can only merge into its parent. The merge turns the parent, and
+with it each other child of the parent. So PoseYdon merges only the single child of the root.
 
 <div markdown="0">
 <svg class="parallax-fig" viewBox="0 0 440 190" role="img"
@@ -251,6 +265,9 @@ The **fk** reading uses only rotations: rigid and exact.
 The **positions** reading uses the raw positions: bones stretch, and no BVH comes out.
 The **positions_ik** reading fits the rigid skeleton to the positions in 150 steps.
 Height comes back exactly; the path starts at the origin. The default is **positions_ik**, and a checkpoint records the choice.
+
+The fit never reaches zero error. A bone that turns about its own axis moves no child, so positions alone do not show that
+turn. On the Truebones clips, the mean error settles near 1% of a bone length. The worst joint is near 15%.
 
 ```parallax
 kind: tabs

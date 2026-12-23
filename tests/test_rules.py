@@ -4,7 +4,7 @@ docs hold no home path, email address, private IP, internal host name or credent
 names it, a dataset or one rig, in a string, and the docs tools import only the standard library; git tracks no vendor or derived data file; every
 third-party module the library imports is a declared dependency of the wheel, an opt-in group's only where guarded; process, models, sampling and ops import none of
 what the Generation contracts page says each knows nothing about; every tracked rig manifest names its joints, never indexes them; every `noqa` names its rule and its reason; no
-comment block runs past three lines; every numeric key in `configs/verify/verify.yaml` names its unit; the docs map names every
+comment block runs past three lines; no comment follows code in `src/`, `tools/` or `scripts/`; every numeric key in `configs/verify/verify.yaml` names its unit; the docs map names every
 package, script and test file; `poseydon list` shows every registry the library defines; every package declares `__all__`
 and each name it lists imports; every row of the rule table names its check, each test it cites exists and each test here
 is cited; and the docs check passes."""
@@ -321,6 +321,26 @@ def test_comment_blocks_stay_short():
                 runs.append([line])
         found += [f"{path}:{run[0]}: {len(run)} lines" for run in runs if len(run) > 3]
     assert not found, "a comment block longer than three lines; cut it or move it into the docstring:\n" + "\n".join(found)
+
+
+def test_no_comment_follows_code():
+    """No comment follows code on the same line in a tracked Python file under `src/`, `tools/` or `scripts/`
+    (`.skills/azimuth/RULES.md`, D5); `# noqa` and `# type:` stay, because tools read them."""
+    files = subprocess.run(
+        ["git", "ls-files", "-z", "--", "src/*.py", "tools/*.py", "scripts/*.py"], capture_output=True, check=True, text=True
+    )
+    paths = [p for p in filter(None, files.stdout.split("\0")) if Path(p).exists()]
+    assert len(paths) >= 100, f"the scan found only {len(paths)} Python files"
+    found = []
+    for path in paths:
+        with tokenize.open(path) as source:
+            comments = [t for t in tokenize.generate_tokens(source.readline) if t.type == tokenize.COMMENT]
+        found += [
+            f"{path}:{t.start[0]}: {t.string}"
+            for t in comments
+            if t.line[: t.start[1]].strip() and not NOQA.search(t.string) and not re.match(r"^#\s*type:\s*\S", t.string)
+        ]
+    assert not found, "a comment after code; move it to a line above, or remove it:\n" + "\n".join(found)
 
 
 VERIFY_KEY = re.compile(r"^([a-z_]+):\s*([^#\s]+)\s*(?:#(.*))?$")

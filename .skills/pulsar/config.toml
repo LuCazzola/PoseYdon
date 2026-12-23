@@ -1,6 +1,6 @@
 # pulsar configuration for this repository
 
-version = "0.1.12"  # the plugin version that set up or last updated this repository
+version = "0.3.0"  # the plugin version that set up or last updated this repository
 
 [checks]
 # Used only when the repository has no .skills/azimuth/azimuth.toml, which otherwise defines the checks.
@@ -39,9 +39,10 @@ allowed_domains = ["github.com", "api.github.com", "pypi.org", "files.pythonhost
 deny_read = ["~"]
 # The Python uv installs and the caches, never a folder of installed tools or of credentials
 # (~/.local/bin, ~/.local/share/uv/tools, ~/.local/share/uv/credentials): other projects use those.
-allow_read = ["~/.cache/uv", "~/.local/share/uv/python", "~/.gitconfig", "~/.config/git", "~/Desktop/PoseYdon/third_party", "~/Desktop/PoseYdon/data"]
+# ~/.codegraph is the exception: the code graph, one pinned program, for reading only.
+allow_read = ["~/.cache/uv", "~/.local/share/uv/python", "~/.gitconfig", "~/.config/git", "~/.codegraph", "~/Desktop/PoseYdon/third_party", "~/Desktop/PoseYdon/data"]
 allow_write = ["~/.cache/uv"]
-# Filled in by /pulsar:init. `pulsar sync` refuses to schedule while this is empty.
+# `pulsar setup` writes the date when the checks passed in the sandbox. While it is empty, no agent starts.
 verified = "2026-12-21"
 
 [protect]
@@ -82,8 +83,8 @@ paths = [
 [identity]
 # The GitHub App the agents act as, by the name in its address (github.com/apps/<name>).
 # `pulsar app` makes it with you; /pulsar:init writes the name here. The owner's workflow
-# reads it, so a pull request of the agents never gets the status meant for yours. Empty: the
-# agents act as you, with the personal tokens in ~/.config/pulsar/.
+# reads it, so a pull request of the agents never gets the status meant for yours. Without the
+# app, no agent starts.
 github_app = "pulsar-lucazzola-poseydon"
 
 [trust]
@@ -104,26 +105,13 @@ scope = "agents"
 [merge]
 # The agents' pull requests merge into a collection branch, `agents/pulsar/main`, and the
 # reviewer merges each one it approves. Only you merge into the default branch: the runner
-# keeps one pull request open that brings the collection branch in, and you approve it
-# (`pulsar approve <pr>`) when you want the default branch up to date.
+# keeps one pull request open that brings the collection branch in, and you merge it
+# when you want the default branch up to date.
 # These two lists name what else you merge yourself, also inside the collection branch.
 # A pull request that touches one of these paths (same syntax as [protect] paths):
 owner_merges = []
 # No agent merges into these branches. The default branch needs no entry here.
 owner_branches = []
-
-[report]
-# The page "<repo>:Pulsar" shows the project on a phone: report, milestones, open work,
-# constellations, last runs. After each constellation pass the runner writes the state
-# the page reads to a Claude Sheet in your account: put its link here. /pulsar:init
-# creates the sheet and the page. Each write is one short session. Empty means no page.
-sheet = "https://claude.ai/artifact/9BAVtzHsvKRLMnNDRcL9Yj"
-
-[notify]
-# A push notification to your phone, through the Claude app, when something newly waits for
-# you: an issue that needs you, an approved pull request you merge yourself, a constellation
-# that could not start. Each notice is one short session. Off by default.
-push = false
 
 [budget]
 # Stops new sessions once reached; a session that runs is never cut for it. The amounts are

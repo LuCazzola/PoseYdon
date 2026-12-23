@@ -1,25 +1,13 @@
-"""FBX reading and writing through the Autodesk FBX SDK.
+"""FBX reading and writing through the Autodesk FBX SDK, with rotations keyed in float64.
 
-Blender's FBX exporter is not used for anything that must round-trip: it
-converts every bone rotation to XYZ Euler in float32 with a "compatible Euler"
-step that, near gimbal lock, returns a rotation that is not the one it was
-given. On Flamingo's root (FBX-local Y at 90 degrees) it wrote frames 4.76
-degrees off its own input matrix. This module keys rotations itself, in
-float64, and leaves the file format to Autodesk's own SDK.
+Everything stays in the FILE's native space (units and axes). `FBX.from_animation` writes a clip back by node
+name; `FBX.pose` holds the file in any pose, on its own bind and mesh.
 
-Everything here stays in the FILE's native space (its units and axes). A clip
-read from an FBX (`poseydon.build.sources.FbxCache`) is in that space already,
-so writing it back is by node name (`FBX.from_animation`); `FBX.pose` holds the
-file in any pose, on its own bind and mesh.
+The SDK is proprietary and x86-64 only, and the library imports it here and nowhere else. `uv sync --group fbx`
+installs it in a checkout, `pip install` of the SDK wheel outside one.
 
-The SDK is proprietary and x86-64 only: it is imported here and nowhere else,
-and installed by `uv sync --group fbx` in a checkout (`scripts/fetch_third_party.sh` fetches it),
-or by `pip install` of the SDK wheel outside one.
-
-Supported transform model: per node, ``T @ R @ S`` with XYZ rotation order and
-no pre/post rotation, offsets or pivots -- which is every node of every
-Truebones file. A file using anything else is refused rather than mis-read:
-those are the parts no file here could ever check.
+A file is refused, not mis-read, unless every node is ``T @ R @ S`` with XYZ rotation order and no pre/post
+rotation, offset or pivot.
 """
 
 from __future__ import annotations

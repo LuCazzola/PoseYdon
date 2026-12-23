@@ -1,15 +1,11 @@
 """Augmentation contract and pipeline.
 
-An augmentation is a small class with two independent, individually optional
-hooks: ``apply_structural`` edits the skeleton itself (joint count, order,
-rotations) BEFORE feature extraction, and ``apply_features`` edits the
-already-extracted, already-normalized ``(frames, joints, dim)`` array. Most
-augmentations need only one; the base class no-ops the other so a subclass
-overrides exactly what it changes.
+An augmentation has two optional hooks. ``apply_structural`` edits the skeleton (joint count, order,
+rotations) BEFORE feature extraction. ``apply_features`` edits the extracted, normalized
+``(frames, joints, dim)`` array. The base class makes both no-ops, so a subclass overrides what it changes.
 
-``AugmentPipeline`` composes a config-ordered list, each entry gated by its
-own ``p`` -- an empty list, or every entry's trial failing, is a true no-op:
-the identity ``JointEdit`` and the input array unchanged.
+``AugmentPipeline`` applies a config-ordered list, each entry with probability ``p``. When no entry
+applies, it returns the identity ``JointEdit`` and the input array unchanged.
 """
 
 from __future__ import annotations

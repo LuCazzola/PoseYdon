@@ -1,31 +1,12 @@
 """Read a dataset's FBX or GLB clips once and cache what later stages need (FBX: with the FBX SDK).
 
-    uv run scripts/build_fbx_cache.py \
-        [--data unimate|truebones] [--species Alligator Horse ...] [--clips Alligator-Big_Mouth ...] [--print] [--force]
+    uv run scripts/build_fbx_cache.py [--data unimate|truebones] [--species Alligator ...] [--clips Alligator-Big_Mouth ...] [--print] [--force]
 
-One ``.npz`` per clip of the dataset's clip index (``source.index`` of
-``configs/data/<data>.yaml``, read by `poseydon.build.sources.fbx_index`), at
-``<source.cache>/<Rig>/<Action>.npz``: node names, parents, attribute types, the world
-matrix of EVERY node at every integer frame of the clip's key range (floor(start
-+ 1e-3) .. ceil(stop - 1e-3), UniMate's ``action_frame_range``; which nodes are
-bones is decided later), the world bind, the key range, fps, up axis and a
-per-node skin weight summary. Everything after this runs natively, with no SDK.
+One ``.npz`` per clip of the dataset's clip index, at ``<source.cache>/<Rig>/<Action>.npz``: node names, parents,
+types, the world matrix of EVERY node at every integer frame of the key range, the world bind, the key range, fps,
+up axis and a per-node skin weight summary. Everything after this runs with no SDK.
 
-A ``.glb`` source is read natively (`poseydon.io.gltf`, no SDK): its key range is in frames at
-30 fps, and an index with an ``animation`` column says which of its animations make each clip.
-
-Resumable: a clip whose cache holds the source's size and mtime is skipped.
-
-KingCobra is read from repaired copies under ``<paths.root>/cache/repaired/``
-(raw files are never touched; the probes write in place, so they get copies):
-all 12 clips keep only the ``A01`` colourway (``fbx_strip_variant.py``), and
-``walk.fbx``, exported without geometry, gets the mesh and skin of ``run.fbx``
-(``fbx_graft_mesh.py --bind donor``). Donor choice: ``walk.fbx`` has the
-``run.fbx`` / ``walk fast.fbx`` export's material order (A01 first, the
-``Cobra-*`` files list A02 first) and its 19 bones are those clips' 20 minus
-a ``Null`` root; ``run.fbx`` is the first of the two alphabetically.
-The Cat texture and KingCobra material repairs are skipped: they touch neither
-skeleton nor skin.
+A clip whose cache holds the source's size and mtime is skipped. KingCobra is read from repaired copies.
 """
 
 from __future__ import annotations
@@ -48,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROBES = ROOT / "data" / "_raw" / "UniML3D" / "truebones_annotations" / "scripts" / "probes"
 # UniMate's action_frame_range rounding
 FRAME_RANGE_EPS = 1e-3
-# for KingCobra's walk.fbx, see the module docstring
+# for KingCobra's walk.fbx: docs/parallax/pages/agent-guide/recipes.md, "What the dataset tools decide"
 DONOR = "run.fbx"
 
 
