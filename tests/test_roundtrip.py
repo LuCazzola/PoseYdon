@@ -60,6 +60,7 @@ from poseydon.build.run import chain_for
 
 from poseydon.build.corpus import rest_action, rig_cache
 from poseydon.build.index import CorpusIndex
+from poseydon.build.pipeline import BuildConfig, build_skeleton
 from poseydon.build.prepare import REST_MESH, RigEvidence, RigTransform
 from poseydon.build.sources import SOURCES
 from poseydon.config import CorpusConfig, SampleConfig, load
@@ -542,7 +543,8 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
     run knows only through ``--custom_imports``. The three paths are set apart, and stage 2 and
     training run on the result: each reads and writes where its path says. Export then reads the rig records
     from `paths.rigs` (`--rigs-dir`) and restores a clip as the default build does, and the `ground`
-    stage finds a rest mesh under the corpus root it is given."""
+    stage finds a rest mesh under the corpus root it is given. A corpus built with `--out-root`
+    exports the same bytes with no `--rigs-dir`, its manifest and `preproc.npz` copied from `paths.rigs`."""
     dataset = request.config.getoption("--dataset")
     (tmp_path / "user_stages.py").write_text(USER_MODULE)
     data = _config(dataset).data
@@ -598,19 +600,43 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
     # Export reads the rig's records from paths.rigs and restores the clip as the default build does.
     action = clips[0].stem
     outs = {}
-    for name, corpus, extra in (("apart", tmp_path, ["--rigs-dir", str(manifests)]), ("default", rigs.parent, [])):
+
+    def run_export(name, clips_root, corpus, *extra):
         outs[name] = tmp_path / f"{name}.bvh"
         done = subprocess.run(
             [sys.executable, "-c", "import sys; from poseydon.cli import main; sys.exit(main(sys.argv[1:]))",
-             "export", str(corpus / "clips" / rig / f"{action}.npz"), "--corpus", str(corpus), "--rig", rig,
+             "export", str(clips_root / "clips" / rig / f"{action}.npz"), "--corpus", str(corpus), "--rig", rig,
              "--out", str(outs[name]), "--representation", "source", "--custom_imports", "user_stages", *extra],
             capture_output=True, text=True, check=False, env=env,
         )
         assert done.returncode == 0, f"export ({name}): {done.stderr[-2000:]}"
+
+    run_export("apart", tmp_path, tmp_path, "--rigs-dir", str(manifests))
+    run_export("default", rigs.parent, rigs.parent)
     apart, default = (BVH.read(outs[n]).to_animation().global_positions() for n in ("apart", "default"))
     extent = np.ptp(default[0], axis=0).max()
     np.testing.assert_allclose(apart, default, rtol=0, atol=POS_TOL * extent,
                                err_msg="export from paths.rigs differs from the default build's")
+    # A corpus built with `--out-root` is a whole corpus: export needs no `--rigs-dir`.
+    whole = tmp_path / "whole"
+    built = subprocess.run(
+        [sys.executable, "scripts/build_features.py", "--data", dataset, "--out-root", str(whole), "--rigs", rig],
+        capture_output=True, text=True, check=False,
+    )
+    assert built.returncode == 0, built.stderr[-2000:]
+    run_export("whole", rigs.parent, whole)
+    assert outs["whole"].read_bytes() == outs["default"].read_bytes(), "export from --out-root differs from the default's"
+    copied = whole / "rigs" / rig
+    for name in ("manifest.yaml", "preproc.npz"):
+        assert (copied / name).read_bytes() == (rigs / rig / name).read_bytes(), f"--out-root holds another {name}"
+    # A build into the folder the rigs are read from copies no file onto itself, and copies from `paths.rigs`.
+    with (copied / "manifest.yaml").open("a") as file:
+        file.write("# edited\n")
+    from_whole = load(CorpusConfig, "build", ["--data", dataset, f"--data.paths.rigs={whole / 'rigs'}"])
+    build_skeleton(BuildConfig.from_config(from_whole, out=whole), rig)
+    assert (copied / "manifest.yaml").read_text().endswith("# edited\n"), "the copy did not come from paths.rigs"
+    build_skeleton(BuildConfig.from_config(_config(dataset), out=whole), rig)
+    assert (copied / "manifest.yaml").read_bytes() == (rigs / rig / "manifest.yaml").read_bytes(), "a stale copy stayed"
     # `ground: mesh` finds the rest mesh under paths.root, though the manifest sits under paths.rigs.
     mesh_root = tmp_path / "mesh_root"
     moved = replace(SkeletonManifest.load(manifests / rig / "manifest.yaml"), ground=None, rest_pose="rest.bvh")

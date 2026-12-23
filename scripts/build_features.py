@@ -40,7 +40,8 @@ def main() -> None:
         "--out-root",
         type=Path,
         default=None,
-        help="where artefacts are written, the index and each rig's skeleton and stats files included "
+        help="where artefacts are written, the index, each rig's skeleton and stats files, and copies of its "
+        "manifest.yaml and preproc.npz included "
         "(default: `paths.root` for clips, `paths.rigs` for rig files, `paths.index` for the index)",
     )
     args, overrides = parser.parse_known_args()

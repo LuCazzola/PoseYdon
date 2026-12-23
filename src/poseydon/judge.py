@@ -67,6 +67,10 @@ class Judge(ABC):
     def value(self, clip: JudgedClip) -> float:
         """What this judge measures on ``clip``, in `unit`."""
 
+    def unmeasured(self, rig: Rig) -> str | None:
+        """Why this judge has nothing to measure on ``rig``, or None. It then gives no verdict on the rig's clips."""
+        return None
+
     def passes(self, value: float) -> bool:
         return value >= self.threshold if self.fails_below else value <= self.threshold
 
@@ -130,10 +134,13 @@ def read_thresholds(thresholds: str | Path | Mapping) -> dict[str, float]:
 class FootSkate(Judge):
     """How far a planted foot slides, on average, in bone lengths per frame.
 
-    A rig whose manifest names no feet, or a clip with no planted foot, passes with 0."""
+    It gives no verdict on a rig whose manifest names no feet. A clip with no planted foot passes with 0."""
 
     threshold: float = 0.1
     unit = "bone lengths per frame"
+
+    def unmeasured(self, rig: Rig) -> str | None:
+        return None if rig.manifest.foot_joints else "the rig names no feet"
 
     def value(self, clip: JudgedClip) -> float:
         # Contact does not read the facing, and a body rolled on its side has none.
@@ -253,17 +260,19 @@ def stands_in_source(anim: Animation, rig: Rig) -> bool:
 def judge_clip(
     anim: Animation, rig: Rig, judges: Iterable[Judge], *, source: bool = False
 ) -> list[tuple[Judge, float | None, bool]]:
-    """Each of ``judges`` with its value on ``anim`` and whether that passes, in the order given.
+    """Each of ``judges`` with its value on ``anim`` and whether that passes, in the order given; a judge whose
+    `Judge.unmeasured` gives a reason for ``rig`` is left out.
 
     ``source`` says that the clip stands in the source rig's space: it is placed back in the prepared one, the exact
     inverse of an `export` without ``facing_from``. An export made with ``--facing-from`` can stand at another height on
     a corpus that grounds each clip (`ground_clip`). A clip with a position that is not finite is not measured: every
-    value is None and no judge passes; a value that is not finite (a square that overflows) is None and does not pass
+    value in the list is None and none passes; a value that is not finite (a square that overflows) is None and does not pass
     either. Raises `ValueError` for a clip with no frame or without the rig's joints.
     """
     positions = _template_positions(anim, rig)
     if not len(positions):
         raise ValueError(f"{rig.record.rig}: the clip has no frame to judge")
+    judges = [judge for judge in judges if judge.unmeasured(rig) is None]
     if not np.isfinite(positions).all():
         return [(judge, None, False) for judge in judges]
     if source:

@@ -29,6 +29,7 @@ import pytest
 import synthetic
 import torch
 from lightning.pytorch.loggers import WandbLogger
+from scipy.spatial.transform import Rotation
 
 from poseydon.api import _load_weights
 from poseydon.build.clips import CLIP_OPS
@@ -46,7 +47,8 @@ from poseydon.data.dataset import MotionDataset
 from poseydon.export.rig import RigRecord
 from poseydon.features import reconstruct
 from poseydon.io.bvh import BVH
-from poseydon.models import MODELS, LatentDenoiser, Prediction
+from poseydon.models import MODELS, Denoiser, LatentDenoiser, Prediction
+from poseydon.models.base import CLEAN_MOTION
 from poseydon.ops import Blend
 from poseydon.ops.retarget_run import _whole_clip, decode_positions, find_clip, find_clip_of_rig
 from poseydon.sampling.base import SAMPLERS, Control
@@ -243,21 +245,15 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
     inbetween = ["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--operation",
                  f"{{type: inbetween, clip: {rig}/{clip}, head: {KEEP}, tail: {KEEP}}}", "--sampler.steps", "4",
                  "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(held)]
-    if model in CANNOT_GENERATE:   # in-betweening, like generation, supplies no clip latent
-        with pytest.raises(KeyError, match=CANNOT_GENERATE[model][0]):
-            main(inbetween)
-        with capsys.disabled():
-            print(f"\n{model} on {rig}, inbetween: refused, as it has no clip latent to denoise around")
-    else:
-        assert main(inbetween) == 0
-        item = _whole_clip(dataset, find_clip(dataset, rig, clip))
-        features = dataset._normalizer(rig, item.spec).denormalize(item.features[:FRAMES].astype("float64"))
-        want, _ = reconstruct(recorded, features, item.spec, dataset._anim(find_clip_of_rig(dataset, rig)))
-        got = np.load(held / f"{rig}__sample_000.positions.npy")
-        pose = [*range(KEEP), *range(FRAMES - KEEP, FRAMES)]
-        off = np.abs((got - got[:, :1]) - (want - want[:, :1]))[pose].max() / np.ptp(want[0], axis=0).max()
-        assert off <= HELD, f"{model} on {rig}, in-betweened: its held frames are {off:.2e} of extent off {rig}/{clip}"
-        _exported(model, "inbetween", held / f"{rig}__sample_000.anim.npz", rig, FRAMES, tmp_path / "inbetweened.bvh", capsys)
+    assert main(inbetween) == 0
+    item = _whole_clip(dataset, find_clip(dataset, rig, clip))
+    features = dataset._normalizer(rig, item.spec).denormalize(item.features[:FRAMES].astype("float64"))
+    want, _ = reconstruct(recorded, features, item.spec, dataset._anim(find_clip_of_rig(dataset, rig)))
+    got = np.load(held / f"{rig}__sample_000.positions.npy")
+    pose = [*range(KEEP), *range(FRAMES - KEEP, FRAMES)]
+    off = np.abs((got - got[:, :1]) - (want - want[:, :1]))[pose].max() / np.ptp(want[0], axis=0).max()
+    assert off <= HELD, f"{model} on {rig}, in-betweened: its held frames are {off:.2e} of extent off {rig}/{clip}"
+    _exported(model, "inbetween", held / f"{rig}__sample_000.anim.npz", rig, FRAMES, tmp_path / "inbetweened.bvh", capsys)
     for rig in synthetic.RIGS:
         sample = ["sample", *RUN, "--model", model, *MAX_PATH, "--checkpoint", str(checkpoint), "--skeleton", rig.name,
                   "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(tmp_path / "samples")]
@@ -580,6 +576,19 @@ BREAKS = {
 }
 
 
+def _footless(rigs: Path, *names: str) -> Path:
+    """A copy of the synthetic rigs at ``rigs``, in which the manifest of each rig in ``names`` names no feet."""
+    import yaml  # noqa: PLC0415 - only the judge tests edit a manifest
+
+    shutil.copytree(synthetic.ROOT / "rigs", rigs)
+    for name in names:
+        manifest = rigs / name / "manifest.yaml"
+        content = yaml.safe_load(manifest.read_text())
+        del content["foot_joints"]
+        manifest.write_text(yaml.safe_dump(content, sort_keys=False))
+    return rigs
+
+
 @pytest.mark.parametrize("judge", BREAKS)
 def test_judges(judge: str, tmp_path, request, capsys):
     """`poseydon judge` passes a clean clip on every judge and fails it once broken: on ``judge``, and on no judge that
@@ -613,6 +622,47 @@ def test_judges(judge: str, tmp_path, request, capsys):
     assert judge in failed, f"{judge} passes its own break: {printed}"
     assert failed <= {judge} | others, f"{judge}'s break also fails {sorted(failed - {judge} - others)}: {printed}"
 
+    if judge != "foot_skate":
+        return
+    footless = _footless(tmp_path / "rigs", "Biped")
+    rest = [name for name in JUDGES.names() if name != "foot_skate"]
+    reason = "the rig names no feet"
+
+    def unjudged(clips: list, code: int) -> tuple[list[dict], list[str]]:
+        capsys.readouterr()
+        argv = ["judge", *map(str, clips), "--corpus", str(synthetic.ROOT), "--rigs-dir", str(footless)]
+        assert main(argv) == code, capsys.readouterr()
+        said = capsys.readouterr()
+        return [json.loads(line) for line in said.out.splitlines()], said.err.splitlines()
+
+    printed, lines = unjudged([broken, clean], 0)
+    assert [(v["clip"], v["judge"]) for v in printed] == [(str(c), j) for c in (broken, clean) for j in rest], printed
+    assert all(set(v) == {"clip", "judge", "value", "threshold", "pass"} for v in printed), printed
+    assert f"foot_skate: 0 clips, 0 passed, 0 failed, 2 not judged: {reason}" in lines, lines
+    assert "jitter: 2 clips, 2 passed, 0 failed" in lines, lines
+    records = []
+    assert api.judge([broken, clean], synthetic.ROOT, rigs_dir=footless, not_judged=records) == printed
+    assert records == [{"clip": str(c), "judge": "foot_skate", "reason": reason} for c in (broken, clean)], records
+
+    quad = synthetic.ROOT / "clips" / "Quad" / f"{synthetic.CLIPS[0].action}.npz"
+    # The first clip holds the rest pose, so `frozen_motion` fails it.
+    printed, lines = unjudged([clean, quad], 1)
+    assert [v["clip"] for v in printed if v["judge"] == "foot_skate"] == [str(quad)], printed
+    assert [v["judge"] for v in printed if not v["pass"]] == ["frozen_motion"], printed
+    assert f"foot_skate: 1 clips, 1 passed, 0 failed, 1 not judged: {reason}" in lines, lines
+
+    bone = lengths[lengths > 1e-8].mean()
+    sunk = tmp_path / "Biped__sunk.anim.npz"
+    BREAKS["ground_penetration"][0](Animation.load(clean), bone).save(sunk)
+    printed, _ = unjudged([sunk], 1)
+    assert [v["judge"] for v in printed if not v["pass"]] == ["ground_penetration"], printed
+
+    nan = tmp_path / "Biped__nan.anim.npz"
+    _shifted(Animation.load(clean), [np.nan, 0, 0]).save(nan)
+    printed, _ = unjudged([nan], 1)
+    assert [v["judge"] for v in printed] == rest, printed
+    assert all(v["value"] is None and v["pass"] is False for v in printed), printed
+
 
 def test_thresholds_come_from_the_corpus(tmp_path, request, capsys):
     """`poseydon judge --calibrate` writes a threshold per judge that the corpus's own clips pass at its percentile, and
@@ -632,6 +682,7 @@ def test_thresholds_come_from_the_corpus(tmp_path, request, capsys):
     assert list(entries) == JUDGES.names(), "one entry per judge"
     for name, entry in entries.items():
         assert isinstance(entry["unit"], str) and entry["unit"] and entry["clips"] == 8, f"{name}: {entry}"
+    assert "not_calibrated" not in written, written
 
     def verdicts(clips: list, code: int, *more: str) -> list[dict]:
         capsys.readouterr()
@@ -658,6 +709,27 @@ def test_thresholds_come_from_the_corpus(tmp_path, request, capsys):
     failed = [v["judge"] for v in verdicts([clip], 1, "--thresholds", str(strict)) if not v["pass"]]
     assert failed == ["jitter"], f"only jitter's threshold changed: {failed}"
     assert api.judge(clip, root, thresholds=api.calibrate(root)) == calibrated, "the API and the command disagree"
+
+    def calibration(rigs: Path) -> tuple[dict, str]:
+        capsys.readouterr()
+        out = rigs.with_suffix(".yaml")
+        assert main(["judge", "--calibrate", *corpus, "--rigs-dir", str(rigs), "--out", str(out)]) == 0, (
+            capsys.readouterr())
+        return yaml.safe_load(out.read_text()), capsys.readouterr().err
+
+    footless = _footless(tmp_path / "none", "Biped", "Quad")
+    written, said = calibration(footless)
+    rest = [name for name in JUDGES.names() if name != "foot_skate"]
+    assert list(written["judges"]) == rest, written
+    assert written["not_calibrated"] == {"foot_skate": "the rig names no feet"}, written
+    assert "foot_skate: not calibrated: the rig names no feet" in said.splitlines(), said
+    printed = verdicts([clip], 0, "--thresholds", str(footless.with_suffix(".yaml")), "--rigs-dir", str(footless))
+    assert [v["judge"] for v in printed] == rest, printed
+
+    written, _ = calibration(_footless(tmp_path / "half", "Biped"))
+    quads = sum(r.skeleton == "Quad" for r in CorpusIndex.load(synthetic.ROOT / "index.jsonl").records)
+    assert written["judges"]["foot_skate"]["clips"] == quads, written
+    assert "not_calibrated" not in written, written
 
     unknown = tmp_path / "unknown.yaml"
     unknown.write_text(yaml.safe_dump({"judges": {"no_such_judge": {"threshold": 1.0}}}))
@@ -1039,6 +1111,18 @@ def test_judge_takes_a_checkpoint(anytop_run, modiffae_run, tmp_path, request, c
     lines = stderr.splitlines()
     assert not stdout and len(lines) == 2 and lines[0] == f"checkpoint: {text}" and str(text) in lines[1], stderr
 
+    footless = _footless(tmp_path / "rigs", rigs[0])
+    for checkpoint, code, judged in ((old, (0, 1), None), (tmp_path / "diverged.ckpt", 1, False)):
+        stdout, stderr = judge(code, "--checkpoint", checkpoint, "--n-samples", 1, "--rigs-dir", footless)
+        printed = [json.loads(line) for line in stdout.splitlines()]
+        assert [v["clip"] for v in printed if v["judge"] == "foot_skate"] == [f"{rigs[1]}__sample_000"], printed
+        per_rig = [sum(v["clip"] == f"{rig}__sample_000" for v in printed) for rig in rigs]
+        assert per_rig == [len(JUDGES.names()) - 1, len(JUDGES.names())], printed
+        line = next(line for line in stderr.splitlines() if line.startswith("foot_skate: "))
+        assert line.endswith(", 1 not judged: the rig names no feet"), stderr
+        if judged is False:
+            assert all(v["value"] is None and v["pass"] is False for v in printed), printed
+
     stdout, stderr = judge(0, clip)
     assert [json.loads(line)["judge"] for line in stdout.splitlines()] == JUDGES.names(), stdout
     assert set(counted(stderr).values()) == {(1, 1, 0)}, stderr
@@ -1068,6 +1152,7 @@ def test_pipeline_operations_match_commands(anytop_run, modiffae_run, tmp_path, 
 
     held = f"{{type: inbetween, clip: {one}/walk, head: {KEEP}, tail: {KEEP}}}"
     sample(ANYTOP, anytop_run, held, tmp_path / "inbetween", "--n_frames", str(frames["walk"] - 1))
+    sample(MODIFFAE, modiffae_run, held, tmp_path / "latent", "--n_frames", str(frames["walk"] - 1))
     mix = f"{{type: blend, reference: {one}/walk, target: {two}/hop, schedule: linear}}"
     sample(MODIFFAE, modiffae_run, mix, tmp_path / "blend", "--skeleton", two, "--n_frames", str(frames["hop"] - 1))
     assert main(["retarget", *RUN, *MODIFFAE, *MAX_PATH, "--checkpoint", str(modiffae_run), "--content", f"{one}/walk",
@@ -1077,6 +1162,9 @@ def test_pipeline_operations_match_commands(anytop_run, modiffae_run, tmp_path, 
 
     def inbetween(seed: int, **kw):
         return anytop.inbetween(rigs[one], walk, head=KEEP, tail=KEEP, seed=seed, **kw)
+
+    def latent(seed: int, **kw):
+        return modiffae.inbetween(rigs[one], walk, head=KEEP, tail=KEEP, seed=seed, **kw)
 
     def blend(seed: int, **kw):
         return modiffae.blend(rigs[two], walk, hop, reference_rig=rigs[one], schedule="linear", seed=seed, **kw)
@@ -1090,6 +1178,7 @@ def test_pipeline_operations_match_commands(anytop_run, modiffae_run, tmp_path, 
 
     cases = (
         ("inbetween", inbetween, tmp_path / "inbetween" / f"{one}__sample_000.anim.npz", frames["walk"]),
+        ("inbetween, modiffae", latent, tmp_path / "latent" / f"{one}__sample_000.anim.npz", frames["walk"]),
         ("blend", blend, tmp_path / "blend" / f"{two}__sample_000.anim.npz", frames["hop"]),
         ("retarget", retarget, tmp_path / "retarget" / f"{one}_walk__to__{two}.anim.npz", frames["walk"]),
     )
@@ -1132,6 +1221,23 @@ def test_pipeline_operations_match_commands(anytop_run, modiffae_run, tmp_path, 
         assert tail <= limit, f"{how}: the tail is {tail:.2e} of extent off the clip"
         if how == "fk":
             assert middle > HELD, f"the middle is {middle:.2e} of extent off the clip: it was copied, not generated"
+
+    # The encoder of an in-between reads the held frames only: a clip that differs in its middle gives the same result.
+    # A feature frame reads the next frame for its velocity, so the frames beside the held ones stay.
+    middle_frames = slice(KEEP + 1, walk.anim.n_frames - KEEP - 1)
+    rotations = walk.anim.rotations.copy()
+    turned = rotations[middle_frames, 1:]
+    turn = Rotation.from_euler("x", 40, degrees=True)
+    rotations[middle_frames, 1:] = (Rotation.from_quat(turned.reshape(-1, 4)) * turn).as_quat().reshape(turned.shape)
+    other = dataclasses.replace(walk, anim=dataclasses.replace(walk.anim, rotations=rotations))
+    read, changed = (rigs[one].features(c, keep_last=True) for c in (walk, other))
+    for part in (slice(None, KEEP), slice(-KEEP, None)):
+        np.testing.assert_array_equal(changed[part], read[part], "the change reaches the held frames")
+    assert not np.array_equal(changed[KEEP:-KEEP], read[KEEP:-KEEP]), "the change does not reach the middle"
+    want, got = latent(3), modiffae.inbetween(rigs[one], other, head=KEEP, tail=KEEP, seed=3)
+    for part in ("rotations", "translations"):
+        np.testing.assert_array_equal(
+            getattr(got, part), getattr(want, part), "the encoder read the frames to generate")
 
     # What the training metrics call. A direct call with a method that yields no rotations says so.
     dataset = build_dataset(load(SampleConfig, "sample", RUN))
@@ -1231,8 +1337,17 @@ def test_pipeline_operations_refuse(anytop_run, modiffae_run, request):
         anytop.blend(rig, good, good)
     with pytest.raises(TypeError, match="no `encode`"):
         anytop.retarget(rig, good, rig)
-    with pytest.raises(ValueError, match="MoDiffAE cannot in-between"):
+
+    class NoEncode(Denoiser):
+        requires = (CLEAN_MOTION,)
+
+        def forward(self, z_t, t, cond, masks=None):
+            return Prediction(out=z_t)
+
+    trained, modiffae.model = modiffae.model, NoEncode().eval()
+    with pytest.raises(TypeError, match="no `encode`"):
         modiffae.inbetween(rig, good, head=KEEP, tail=KEEP)
+    modiffae.model = trained
 
     for refused in (
         lambda: anytop.inbetween(rig, bad, head=KEEP, tail=KEEP),
@@ -1279,11 +1394,25 @@ def test_pipeline_operations_refuse(anytop_run, modiffae_run, request):
         def encode(self, x0, cond):
             return {"latent": super().encode(x0, cond)}
 
+    read = []
+
+    class Reads(Own):
+        requires = (CLEAN_MOTION,)
+        scale = 1
+
+        def encode(self, x0, cond, masks=None):
+            read.append((x0, cond["temporal_valid"], masks))
+            # A frame to generate is all zeros, so its mean is 0 at any scale: the 1 lets the scale reach it.
+            return self.scale * (1 + super().encode(x0, cond))
+
+    class TenReads(Reads):
+        scale = 10
+
     turn = rig.prepare(BVH.read(synthetic.RAW / "source" / name / "turn.bvh").to_animation())
 
-    def run(model, method: str, *clips) -> np.ndarray:
+    def run(model, method: str, *clips, **kw) -> np.ndarray:
         modiffae.model = model().eval()
-        got = getattr(modiffae, method)(rig, *clips)
+        got = getattr(modiffae, method)(rig, *clips, **kw)
         place = got.global_positions()
         assert got.n_frames == good.anim.n_frames and np.isfinite(place).all(), f"{model.__name__}.{method}"
         return place
@@ -1300,6 +1429,24 @@ def test_pipeline_operations_refuse(anytop_run, modiffae_run, request):
     for method, clips in (("blend", (good, good)), ("retarget", (good, rig))):
         with pytest.raises(TypeError, match=r"Dict\.encode returned dict"):
             run(Dict, method, *clips)
+
+    # What the encoder of an in-between gets: the held frames, zeros elsewhere, and a mask that hides the rest.
+    ends = {"head": KEEP, "tail": KEEP + 1}
+    between = run(Reads, "inbetween", good, **ends)
+    x0, visible, masks = read[-1]
+    assert masks is not None and masks.frames.all(), "the encoder gets no masks, or padded frames"
+    clip = torch.from_numpy(np.array(rig.features(good, keep_last=True).transpose(1, 2, 0)[None], dtype=np.float32))
+    frames = clip.shape[-1]
+    held = [frame < KEEP or frame >= frames - (KEEP + 1) for frame in range(frames)]
+    for frame in range(frames):
+        want = clip[..., frame] if held[frame] else torch.zeros_like(clip[..., frame])
+        assert torch.equal(x0[..., frame], want), f"feature frame {frame}, held: {held[frame]}"
+    expected = torch.zeros(frames + 1, frames + 1, dtype=torch.bool)
+    for row in range(frames + 1):
+        for column in range(frames + 1):
+            expected[row, column] = column == 0 or (row > 0 and held[column - 1])
+    assert torch.equal(visible[0], expected), "the encoder attends to frames to generate"
+    assert off(run(TenReads, "inbetween", good, **ends), between) > 100 * SAME, "inbetween ignores the latent"
 
 
 def test_pipeline_takes_own_parts(anytop_run, modiffae_run, request):
@@ -1337,6 +1484,8 @@ def test_pipeline_takes_own_parts(anytop_run, modiffae_run, request):
     cases = (
         ("generate", lambda **kw: anytop.generate(one, frames=FRAMES, seed=3, **kw), False),
         ("inbetween", lambda **kw: anytop.inbetween(one, walk, head=KEEP, tail=KEEP, seed=3, **kw), False),
+        ("inbetween, modiffae",
+         lambda **kw: modiffae.inbetween(one, walk, head=KEEP, tail=KEEP, seed=3, **kw), True),
         ("blend", lambda **kw: modiffae.blend(two, walk, hop, reference_rig=one, seed=3, **kw), True),
         ("retarget", lambda **kw: modiffae.retarget(two, walk, one, seed=3, **kw), True),
     )
@@ -1352,8 +1501,8 @@ def test_pipeline_takes_own_parts(anytop_run, modiffae_run, request):
     anytop.model = swapped
     with pytest.raises(ValueError, match="MoDiffAE cannot generate"):
         anytop.generate(one, frames=FRAMES)
-    with pytest.raises(ValueError, match="MoDiffAE cannot in-between"):
-        anytop.inbetween(one, walk, head=KEEP, tail=KEEP)
+    got = anytop.inbetween(one, walk, head=KEEP, tail=KEEP)
+    assert got.n_frames == walk.anim.n_frames and np.isfinite(got.global_positions()).all()
     modiffae.model = plain
     with pytest.raises(TypeError, match="AnyTop has no `encode`"):
         modiffae.blend(two, walk, hop, reference_rig=one)

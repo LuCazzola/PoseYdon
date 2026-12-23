@@ -17,8 +17,8 @@ class Inbetween(Control):
     After every step the known frames are overwritten with the reference,
     re-noised to the level the step brought the state to, and clean after the
     last one, so the trajectory is conditioned on them without the model ever
-    needing an in-betweening mode. This is the whole of in-betweening: a
-    control, not a model change.
+    needing an in-betweening mode. For a model that needs no clip latent, this is
+    the whole of in-betweening: a control, not a model change.
     """
 
     def __init__(

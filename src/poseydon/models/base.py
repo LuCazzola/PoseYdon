@@ -77,9 +77,10 @@ class Denoiser(nn.Module, ABC):
 class LatentDenoiser(Denoiser, ABC):
     """Operates in a learned latent space.
 
-    `Blend` and `Retarget` read `encode` too (`poseydon.ops.base.semantic_latent` states what they need). They want
-    the frames on the first axis, while the inherited `prepare` hands the same result to the process, which wants the
-    batch there: a model for both overrides `prepare`.
+    `Blend` and `Retarget` read `encode` too, and `Inbetween` does for a model with `clean_motion` in `requires`
+    (`poseydon.ops.base.semantic_latent` states what they need). They want the frames on the first axis, while the
+    inherited `prepare` hands the same result to the process, which wants the batch there: a model for both overrides
+    `prepare`.
     """
 
     @abstractmethod

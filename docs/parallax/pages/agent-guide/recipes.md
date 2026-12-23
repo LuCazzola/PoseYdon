@@ -84,13 +84,16 @@ stages, reduce rules and judges.
    `<paths.rigs>/<Rig>/report.json` (`src/poseydon/build/run.py`). Stage 2 writes `skeleton.npz`
    and `stats.npz` to the same `<paths.rigs>/<Rig>/` folder and the index to `paths.index`, which
    training reads (`src/poseydon/build/pipeline.py`). Clips go under `paths.root`. `--out-root` of
-   `scripts/build_features.py` puts every stage-2 file under one folder instead.
+   `scripts/build_features.py` puts every stage-2 file under one folder instead, with a copy of each
+   rig's `manifest.yaml` and `preproc.npz`, so `poseydon export --corpus <out>` writes BVH from it
+   with no `--rigs-dir`.
    `poseydon export --rigs-dir <paths.rigs>` reads the rig folders from there, and without
    `--rigs-dir` from `<corpus>/rigs`. The motion verifier reads them from the `paths.rigs` of
    `configs/data/<name>.yaml`; a command-line override of it does not reach the verifier. The rest
-   asset and rest mesh stay under `<paths.root>/cache/rigs/`. A corpus built with `--out-root`
-   keeps `preproc.npz` in `paths.rigs` and `skeleton.npz` under `<out>/rigs`, so `export` cannot
-   read it yet. The test suite reads
+   asset and rest mesh stay under `<paths.root>/cache/rigs/`. `--out-root` does not copy the rest
+   asset, so an FBX or GLB export takes `--corpus <paths.root> --rigs-dir <out>/rigs`. Edit a
+   manifest in `paths.rigs` and build again; the next build overwrites the copy, but one with
+   `--stats-only` does not. The test suite reads
    `data/<name>/index.jsonl` and `data/<name>/rigs/`, so a dataset it tests keeps both paths at
    those defaults.
 

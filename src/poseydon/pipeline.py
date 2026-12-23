@@ -334,17 +334,15 @@ class MotionPipeline:
     ) -> RigidBodyAnimation:
         """``clip``, a prepared clip of ``rig``, with its first ``head`` and last ``tail`` frames held and the rest new.
 
-        The result is as `generate` gives it: the joints the model sees, in the standard form, starting at the origin;
-        `Rig.restore` brings it back. It writes no file. The held frames keep the clip's poses, facing and height:
-        exactly with ``pipe.reconstruct = "fk"``, and within a few hundredths of the character's size with
-        `positions_ik`, which refits every frame and which checkpoints record by default. The ground path of the tail
-        follows from the generated middle, because features hold steps, not places.
+        The result is as `generate` gives it: the model's joints, in standard form, from the origin; `Rig.restore`
+        brings it back. It writes no file. The encoder of `modiffae` reads the held frames only. Held frames keep the
+        clip's poses, facing and height: exactly with ``pipe.reconstruct = "fk"``, and within a few hundredths of the
+        character's size with `positions_ik`, which refits every frame and which checkpoints record by default. The
+        tail's ground path follows from the generated middle, because features hold steps, not places.
 
         ``keep_last``: features cost the last frame. True holds the last pose for one more frame, so the result has the
         clip's own frame count; False gives one frame less, and is what `poseydon sample` does.
         """
-        self._refuse_autoencoder(
-            "in-between: it denoises around a clip's own latent, and `inbetween` only holds frames of its clip")
         batch = self._batch(rig, clip, keep_last)
         operation = Inbetween.from_endpoints(batch.x, self.process, head, tail)
         return self._run(operation, rig, batch.n_frames, seed, fps=clip.anim.fps, controls=controls)
@@ -462,7 +460,7 @@ class MotionPipeline:
             raise ValueError(f"`{reconstructor.name}` yields no rotations, so no clip: use `fk` or `positions_ik`")
 
         cond = self._cond(rig)
-        # No conditioner gives CLEAN_MOTION: `_refuse_autoencoder` judges it, and `blend` and `retarget` do without it.
+        # No conditioner gives CLEAN_MOTION: `_refuse_autoencoder` judges it; `inbetween`, `blend`, `retarget` do without.
         self.model.check_conditioners(set(cond.payloads) | {CLEAN_MOTION})
         template = rig.template if fps is None else dataclasses.replace(rig.template, fps=fps)
         subject = Subject(template=template, normalizer=rig.normalizer, cond=cond)
