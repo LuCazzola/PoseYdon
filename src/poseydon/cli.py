@@ -93,14 +93,14 @@ def _sample(args: argparse.Namespace) -> int:
 
 
 def _retarget(args: argparse.Namespace) -> int:
+    import functools
+
     import torch
 
-    from poseydon.api import _checkpoint_recipe, _load_weights
     from poseydon.config import SampleConfig
-    from poseydon.ops.retarget_run import run_retarget
-    from poseydon.sampling.diffusion import DDPM
-    from poseydon.training.build import build_dataset, build_model, build_process
-    from poseydon.training.recipe import DEFAULT_RECONSTRUCT, reconstruct_of
+    from poseydon.ops.retarget_run import write_retarget
+    from poseydon.pipeline import MotionPipeline
+    from poseydon.training.build import build_dataset
 
     # AnyTop, `configs/sample.yaml`'s default model, has no semantic encoder and `Retarget.run` refuses it rather than
     # return unconditional motion, so this verb defaults to a model that can; an explicit `--model ...` still wins.
@@ -111,39 +111,22 @@ def _retarget(args: argparse.Namespace) -> int:
     torch.manual_seed(config.seed)
 
     try:
-        state, recorded = _checkpoint_recipe(config, args.checkpoint, "retargeting")
+        # DDPM: retargeting has no transition zone to anchor, so DDIM
+        # inversion buys nothing.
+        pipe = MotionPipeline.from_config(config, args.checkpoint, sampler="ddpm")
     except ValueError as mismatch:
         print(mismatch, file=sys.stderr)
         return 1
 
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
+    pipe.model.to(device)
     dataset = build_dataset(config)
-    model = build_model(config, feature_dim=dataset.spec.dim).eval().to(device)
-    if state is not None:
-        _load_weights(model, state)
-
-    if config.reconstruct is None and recorded is not None and "reconstruct" not in recorded:
-        print(
-            f"{args.checkpoint}'s recipe records no reconstruction; "
-            f"falling back to `{DEFAULT_RECONSTRUCT}`",
-            file=sys.stderr,
-        )
 
     try:
-        result = run_retarget(
-            model=model,
-            process=build_process(config),
-            # DDPM: retargeting has no transition zone to anchor, so DDIM
-            # inversion buys nothing.
-            sampler=DDPM(),
-            dataset=dataset,
-            content=args.content,
-            target_rig=args.target,
-            out_dir=args.out,
-            device=device,
-            generator=torch.Generator(device=device).manual_seed(config.seed),
-            reconstruct=reconstruct_of(config.reconstruct, recorded),
-            guidance_scale=args.guidance_scale,
+        generator = torch.Generator(device=device).manual_seed(config.seed)
+        result = write_retarget(
+            functools.partial(pipe.run, seed=config.seed, generator=generator),
+            pipe.reconstruct, dataset, args.content, args.target, args.out, args.guidance_scale,
         )
     except (LookupError, ValueError) as failure:
         print(failure, file=sys.stderr)

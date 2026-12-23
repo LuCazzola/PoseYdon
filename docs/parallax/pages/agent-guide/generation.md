@@ -46,8 +46,9 @@ own axis. `Blend`, like `Retarget`, raises a `TypeError` on a model with no `enc
 
 ## A config names clips, Python passes tensors
 
-`poseydon sample` builds `operation:` from the config (`src/poseydon/api.py`), and a config
-cannot hold a tensor. So `inbetween` and `blend` are registered as thin operations that name
+`poseydon sample` builds `operation:` from the config (`src/poseydon/api.py`) and hands it to
+`MotionPipeline.run` (`src/poseydon/pipeline.py`), on a pipeline built by `MotionPipeline.from_config`.
+A config cannot hold a tensor. So `inbetween` and `blend` are registered as thin operations that name
 clips as `<rig>/<action>` and build the tensor-taking `Inbetween` and `Blend` at `run`
 (`src/poseydon/ops/inbetween.py`, `src/poseydon/ops/blend.py`):
 
@@ -102,12 +103,14 @@ as an extra frame (`src/poseydon/conditioners/base.py`). The batch contract
 
 ## What is watched in training is what ships
 
-`poseydon retarget` and the training-time `RetargetValidation` callback both call the
-single function in `src/poseydon/ops/retarget_run.py`. Its docstring gives the reason:
+`poseydon retarget` and the training-time `RetargetValidation` callback both end in
+`write_retarget` (`src/poseydon/ops/retarget_run.py`). The module docstring gives the reason:
 what a multi-day run reports on has to be the code path that ships, or nobody can
-reproduce the report afterwards. Both pass the recipe's `reconstruct` (the CLI's own
-`--reconstruct` wins when given); they differ in guidance: the CLI passes one
-`--guidance-scale`, the callback loops over `validation.guidance_scales`.
+reproduce the report afterwards. Every sample of the library is drawn in `run_operation`
+(`src/poseydon/pipeline.py`), those of the pipeline's methods included. Both pass the
+recipe's `reconstruct` (the CLI's own `--reconstruct` wins when given); they differ in
+guidance: the CLI passes one `--guidance-scale`, the callback loops over
+`validation.guidance_scales`.
 
 A checkpoint carries the recipe it was trained with (`src/poseydon/training/recipe.py`).
 Sampling loads its config from `configs/sample.yaml`, and the recipe turns a
@@ -118,3 +121,5 @@ one in force when it trained. A recorded block that no longer decodes (an argume
 removed, a block without its `type:`) is reported as a mismatch.
 The recipe also holds the `prepare` chain and the contact thresholds, which `check_recipe`
 does not compare. `MotionPipeline.from_checkpoint` (`src/poseydon/pipeline.py`) builds from the recipe alone.
+`MotionPipeline.from_config` builds from the config, and refuses a checkpoint whose recipe disagrees.
+`poseydon sample` and `poseydon retarget` still do not compare the `prepare` chain.

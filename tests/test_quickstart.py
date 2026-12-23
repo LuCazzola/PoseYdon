@@ -975,6 +975,78 @@ def test_pipeline_operations_match_commands(anytop_run, modiffae_run, tmp_path, 
             assert middle > HELD, f"the middle is {middle:.2e} of extent off the clip: it was copied, not generated"
 
 
+def test_commands_run_through_the_pipeline(anytop_run, tmp_path, request, capsys):
+    """`MotionPipeline.from_config` samples as `poseydon sample` does: untrained without a checkpoint, several samples at
+    once, without rotations, refusing a checkpoint of another recipe, and holding the chain a checkpoint recorded."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the commands are compared with the pipeline on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
+    from poseydon.core.animation import Animation  # noqa: PLC0415 - only the pipeline's tests read a saved clip
+
+    rig = synthetic.RIGS[1].name
+    asked = [*RUN, *ANYTOP, *MAX_PATH, "--skeleton", rig, "--sampler.steps", "4", "--n_frames", str(FRAMES), "--seed", "3"]
+    trained = ["--checkpoint", str(anytop_run)]
+
+    # No checkpoint, three samples: every file is there, and no two clips are the same.
+    out = tmp_path / "three"
+    capsys.readouterr()
+    assert main(["sample", *asked, "--n_samples", "3", "--out", str(out)]) == 0
+    assert "untrained model" in capsys.readouterr().err
+    stems = [f"{rig}__sample_{i:03d}" for i in range(3)]
+    kinds = (".anim.npz", ".bvh", ".positions.npy")
+    assert sorted(p.name for p in out.iterdir()) == sorted(stem + kind for stem in stems for kind in kinds)
+    places = []
+    for stem in stems:
+        clip = Animation.load(out / f"{stem}.anim.npz")
+        places.append(clip.global_positions())
+        written = (places[-1], BVH.read(out / f"{stem}.bvh").to_animation().global_positions(),
+                   np.load(out / f"{stem}.positions.npy"))
+        for kind, place in zip(kinds, written, strict=True):
+            assert len(place) == FRAMES, f"{stem}{kind}: {len(place)} frames, {FRAMES} asked"
+            assert np.isfinite(place).all(), f"{stem}{kind}: not finite"
+    extent = np.ptp(places[0][0], axis=0).max()
+    for a, b in ((0, 1), (0, 2), (1, 2)):
+        apart = np.abs(places[a] - places[b]).max() / extent
+        assert apart > 100 * SAME, f"samples {a} and {b} are the same clip, {apart:.2e} of extent apart"
+
+    # No checkpoint, one sample: the pipeline of the same config holds the same untrained weights and draws the same noise.
+    assert main(["sample", *asked, "--n_samples", "1", "--out", str(tmp_path / "one")]) == 0
+    place = Animation.load(tmp_path / "one" / f"{rig}__sample_000.anim.npz").global_positions()
+    config = load(SampleConfig, "sample", [*asked, "--n_samples", "1"])
+    loaded, untrained = Rig.load(synthetic.ROOT, rig), MotionPipeline.from_config(config)
+    got = untrained.generate(loaded, frames=FRAMES, seed=3)
+    miss = np.abs(got.global_positions() - place).max() / np.ptp(place[0], axis=0).max()
+    with capsys.disabled():
+        print(f"\nuntrained {rig}: {miss:.2e} of extent off `sample`")
+    assert miss <= SAME, f"untrained: {miss:.2e} of extent off `sample`"
+    torch.manual_seed(3)
+    fresh = build_model(config, feature_dim=loaded.normalizer.spec.dim)
+    held = untrained.model.state_dict()
+    for name, weight in fresh.state_dict().items():
+        assert torch.equal(weight, held[name]), f"untrained weight {name} is not the one the config's seed gives"
+
+    # A reconstruction without rotations writes positions, and no clip.
+    out = tmp_path / "positions"
+    assert main(["sample", *asked, *trained, "--n_samples", "1", "--reconstruct.type", "positions", "--out", str(out)]) == 0
+    assert [p.name for p in out.iterdir()] == [f"{rig}__sample_000.positions.npy"]
+
+    # A checkpoint trained under another recipe is refused by both, with nothing written.
+    out = tmp_path / "refused"
+    other = [*asked, "--process.num_steps", "7"]
+    capsys.readouterr()
+    assert main(["sample", *other, *trained, "--out", str(out)]) == 1
+    with pytest.raises(ValueError) as refusal:
+        MotionPipeline.from_config(load(SampleConfig, "sample", other), anytop_run)
+    for text in (capsys.readouterr().err, str(refusal.value)):
+        assert "trained under a different configuration" in text and "process.num_steps" in text, text
+    assert not list(out.rglob("*")), "a refused checkpoint left files"
+
+    # The chain the checkpoint recorded counts, not the config's.
+    shorter = dataclasses.replace(config, data=dataclasses.replace(config.data, prepare=config.data.prepare[:-1]))
+    pipe = MotionPipeline.from_config(shorter, anytop_run)
+    assert pipe.prepare == MotionPipeline.from_checkpoint(anytop_run).prepare
+
+
 def test_pipeline_operations_refuse(anytop_run, modiffae_run, request):
     """What `inbetween`, `blend` and `retarget` refuse."""
     if request.config.getoption("--dataset") != synthetic.NAME:

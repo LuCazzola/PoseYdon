@@ -82,6 +82,10 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   a clip prepared by another chain, impossible `head` and `tail` counts, and a one-frame clip with `keep_last=False`.
 - `test_pipeline_refusals`, on `synthetic` only: what a `MotionPipeline` refuses, a checkpoint with no recorded chain,
   and one trained with joint names.
+- `test_commands_run_through_the_pipeline`, on `synthetic` only: with no checkpoint, `poseydon sample` writes three
+  finite and different samples, and `MotionPipeline.from_config` with `generate` gives the clip it writes for one,
+  within `SAME`, and the untrained weights are those the config's seed gives. `--reconstruct.type positions` writes positions only. The command and `from_config` refuse a
+  checkpoint of another recipe, and no file is written. `from_config` keeps the `prepare` chain the checkpoint records.
 - `test_rig_matches_the_dataset`: a `Rig` made from the raw files and one loaded from the prepared corpus give the
   features `MotionDataset` gives, on every moving clip of `synthetic`. A loaded one gives them on `synthetic_glb` too,
   whose chain reorders the joints (`bfs_order`), on the clips no `clips:` op cut. There `Rig.restore` must also bring

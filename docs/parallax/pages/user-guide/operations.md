@@ -154,4 +154,8 @@ a warning. `poseydon retarget` writes a clip that is one frame shorter than its 
 
 All four operations also run from your own Python. `MotionPipeline` has the methods `generate`, `inbetween`,
 `blend` and `retarget`. Each method returns the clip in memory. `MotionPipeline` refuses to generate with MoDiffAE.
-It raises a ValueError before it samples. See [the same path in your own Python](index.md#own-python).
+With that model, its methods `generate` and `inbetween` raise a ValueError before they sample.
+
+`poseydon sample` and `poseydon retarget` run through the same `MotionPipeline`. When `poseydon sample` generates with
+MoDiffAE, it still stops with the KeyError described above. See
+[the same path in your own Python](index.md#own-python).
