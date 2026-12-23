@@ -561,7 +561,7 @@ def check_github(command, can):
         if writes and re.search(r"/protection\b|/rulesets\b", part):
             block("branch protection is changed by the human only.")
         if writes and re.search(r"/milestones\b", part) and not (
-                can == "plan" and "state=closed" in part and not re.search(r"\b(title|description|due_on)=", part)):
+                can == "plan" and "state=closed" in part and not re.search(r"\b(title|description|due_on)=|--input\b|\bDELETE\b", part)):
             block("milestones belong to the human; the planner may only close a finished one.")
 
 
