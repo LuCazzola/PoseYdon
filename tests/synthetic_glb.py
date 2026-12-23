@@ -4,7 +4,7 @@
 It is one small rig and one walk, plus variations. Each variation gives the rig
 (`RIGS`) or the clip (`TAKES`) one property real assets have: `seen` names it and
 `expect` says what the pipeline must make of it (kept, cut, or dropped by which
-filter). `REMOVED` is the same for the joints no vertex follows, `REDUCED` for the joints the reduction removes.
+filter). `REMOVED` (with a rig's own `rail`) is the same for the joints no vertex follows, `REDUCED` for the joints the reduction removes.
 """
 
 from __future__ import annotations
@@ -45,7 +45,8 @@ class Joint:
 class Take:
     """The walk with one variation. ``expect`` is the frames the index must hold (give or take ``slack``),
     or the filter that must drop it. ``unskinned`` (degrees) moves the joints no vertex follows: the root
-    turns that far and travels, a pass-through holds that far off its bind and slides along its bone.
+    turns that far and travels, a pass-through (a root under another root too) holds that far off its bind and
+    slides along its bone, a leaf off its parent's origin turns and slides.
     ``squash`` moves the mover's scale: its y axis stretches and shrinks by up to that share."""
 
     action: str
@@ -68,7 +69,8 @@ class Take:
 @dataclass(frozen=True)
 class Rig:
     """The rig with one set of variations. ``expect`` is ``kept``, or how the skip must be recorded;
-    ``takes`` overrides a take's ``expect`` on this rig."""
+    ``takes`` overrides a take's ``expect`` on this rig; ``rail`` names the joints only this rig has over or
+    beside its control root, and how `prune_unskinned` must remove each."""
 
     name: str
     seen: str
@@ -79,6 +81,11 @@ class Rig:
     mover: str = "Pelvis"
     eye: str = "Head"
     takes: dict[str, int | str] | None = None
+    rail: dict[str, str] | None = None
+
+    @property
+    def removed(self) -> dict[str, str]:
+        return {**REMOVED, **(self.rail or {})}
 
     def outcome(self, take: Take) -> int | str:
         return (self.takes or {}).get(take.action, take.expect)
@@ -93,12 +100,12 @@ TAKES = (
     Take("Faint", 60, "a clip that barely moves", "low_activity", amount=0.004),
     Take("Leap", 60, "two actions joined: the root jumps between two frames", "jump", leap=40.0),
     Take("Carried", 60, "joints no vertex follows that move: a control root carries the trajectory, "
-         "a pass-through holds a turn off its bind and slides along its bone", 60, heading=-20.0, unskinned=30.0),
+         "a pass-through holds a turn off its bind and slides along its bone, a leaf off its parent turns and slides", 60, heading=-20.0, unskinned=30.0),
     Take("Reach", 60, "leaves that translate: each hand and foot slides along its bone", 60, heading=-30.0, reach=0.5),
     Take("Squash", 60, "a joint whose uneven scale moves, above an unevenly scaled one: the pelvis stretches",
          60, heading=10.0, squash=0.5),
 )
-#: The joints no vertex follows, and how `prune_unskinned` must remove each.
+#: The joints of every rig that no vertex follows, and how `prune_unskinned` must remove each.
 REMOVED = {"Nub": "leaf", "Ctrl": "root", "Neck": "passthrough", "Nape": "passthrough"}
 #: What the reduction (Truebones' `reduce:` list) must remove from each kept rig, and how: nothing. Critter's
 #: `HeadTwist` is a zero-length leaf, as an End Site is, but it turns its skin, so `drop_end_sites` keeps it.
@@ -107,7 +114,7 @@ REDUCED: dict[str, str] = {}
 
 def _critter(name: str, seen: str, size: float, facing: dict | None, *, armature: tuple[float, float, float] | None = None,
              limbs: bool = True, expect: str = "kept", takes: dict[str, int | str] | None = None,
-             twist: bool = False) -> Rig:
+             twist: bool = False, rail: dict[str, str] | None = None) -> Rig:
     def limb(side: str, z: float) -> list[Joint]:
         return [
             Joint(f"{side}Thigh", "Pelvis", (0, -5 * size, 9 * z * size)),
@@ -118,7 +125,9 @@ def _critter(name: str, seen: str, size: float, facing: dict | None, *, armature
         ]
 
     joints = [
-        Joint("Ctrl", None, (0, 0, 0), bind=(-90, 0, 0), skinned=False),
+        *([Joint("Rail", None, (0, 0, 0), bind=(0, 20, 0), skinned=False),
+           Joint("Flag", "Rail", (12 * size, 30 * size, 0), bind=(0, 0, 40), skinned=False)] if rail else []),
+        Joint("Ctrl", "Rail" if rail else None, (0, 6 * size, 0) if rail else (0, 0, 0), bind=(-90, 0, 0), skinned=False),
         Joint("Pelvis", "Ctrl", (0, 0, 60 * size), bind=(90, 0, 0)),
         Joint("Spine", "Pelvis", (0, 25 * size, 0), scale=(1.0, 1.4, 0.8) if armature else (1.0, 1.0, 1.0)),
         Joint("Neck", "Spine", (0, 20 * size, 0), bind=(0, 0, 25), skinned=False),
@@ -128,7 +137,7 @@ def _critter(name: str, seen: str, size: float, facing: dict | None, *, armature
         *(limb("L", -1.0) + limb("R", 1.0) if limbs else ()),
         *([Joint("HeadTwist", "Head", (0, 0, 0))] if twist else []),
     ]
-    return Rig(name, seen, expect, tuple(joints), facing, armature, takes=takes)
+    return Rig(name, seen, expect, tuple(joints), facing, armature, takes=takes, rail=rail)
 
 
 PAIR = {"pair": {"right": "RThigh", "left": "LThigh"}}
@@ -143,6 +152,8 @@ RIGS = (
     # The walk's distance does not shrink with the rig, so Faint still crosses a fifth of Mite's size: not faint.
     _critter("Mite", "a rig two centimetres tall that walks over a metre, far from the origin for its size", 0.02, PAIR,
              takes={"Faint": 60}),
+    _critter("Puppet", "two roots no vertex follows, one under the other, and a leaf that hangs from them alone", 1.0, PAIR,
+             rail={"Rail": "root", "Flag": "leaf"}),
 )
 
 
@@ -207,6 +218,10 @@ def _tracks(rig: Rig, take: Take, seed: int) -> dict[tuple[str, str], np.ndarray
     progress = np.cumsum(moving) / max(moving.sum(), 1.0)
     yaw = take.heading + take.turn * progress
     tracks: dict[tuple[str, str], np.ndarray] = {}
+
+    def slide(joint: Joint, share: float) -> np.ndarray:
+        return (np.asarray(joint.offset) * (1.0 + share * np.sin(phase)[:, None])).astype(np.float32)
+
     for joint in rig.joints:
         if not joint.skinned:
             if not take.unskinned:
@@ -221,8 +236,12 @@ def _tracks(rig: Rig, take: Take, seed: int) -> dict[tuple[str, str], np.ndarray
             elif any(j.parent == joint.name for j in rig.joints):
                 held = bind * Rotation.from_euler("z", take.unskinned, degrees=True)
                 tracks[joint.name, "rotation"] = np.tile(held.as_quat(), (take.frames, 1)).astype(np.float32)
-                slide = 1.0 + 0.5 * np.sin(phase)[:, None]
-                tracks[joint.name, "translation"] = (np.asarray(joint.offset) * slide).astype(np.float32)
+                tracks[joint.name, "translation"] = slide(joint, 0.5)
+            elif np.any(joint.offset):
+                # `prune_unskinned` keeps a still leaf under a joint that turns: the slide is what removes this one
+                turn = Rotation.from_euler("z", take.unskinned * np.sin(phase)[:, None], degrees=True)
+                tracks[joint.name, "rotation"] = (bind * turn).as_quat().astype(np.float32)
+                tracks[joint.name, "translation"] = slide(joint, 0.5)
             continue
         swing = take.amount * rng.uniform(8, 30, size=3) * np.sin(phase[:, None] * rng.integers(1, 3, size=3) + rng.uniform(0, 6, size=3))
         if joint.name == rig.mover:
@@ -241,8 +260,7 @@ def _tracks(rig: Rig, take: Take, seed: int) -> dict[tuple[str, str], np.ndarray
             continue
         tracks[joint.name, "rotation"] = _quat(swing)
         if take.reach and not any(j.parent == joint.name for j in rig.joints):
-            stretch = 1.0 + take.reach * np.sin(phase)[:, None]
-            tracks[joint.name, "translation"] = (np.asarray(joint.offset) * stretch).astype(np.float32)
+            tracks[joint.name, "translation"] = slide(joint, take.reach)
     return tracks
 
 
