@@ -1,15 +1,13 @@
-"""The quickstart as Python: `prepare`, `train`, `sample` and `export`, the work behind the commands of those names.
+"""The quickstart as Python: the work behind the commands `prepare`, `train`, `sample`, `export` and `judge`.
 
-Each takes the config its command loads (`poseydon.config.load`, with the same ``--key value`` overrides)::
+`prepare`, `train` and `sample` take the config their command loads (`poseydon.config.load`, same ``--key value`` overrides)::
 
-    prepare(load(CorpusConfig, "build", ["--data", "truebones"]))
     run = train(load(TrainConfig, "train", ["--data", "truebones"]))
     clips = sample(load(SampleConfig, "sample", ["--data", "truebones"]), checkpoint=run / "checkpoints" / "last.ckpt")
     export(clips[0], corpus="data/truebones", rig="Dog", out="dog.bvh", representation="source")
 
-`judge` takes the files `sample` and `export` write, and no config; `calibrate` measures its thresholds on a corpus.
-`judge_checkpoint` generates clips from a checkpoint and judges them, `newest_checkpoint` finds one under a folder, and
-`counts` sums verdicts per judge.
+`judge` takes ``.npz`` and ``.bvh`` clips; `calibrate` measures its thresholds on a corpus. `judge_checkpoint` generates
+clips from a checkpoint (`newest_checkpoint` finds one) and judges them; `counts` sums the verdicts per judge.
 """
 
 from __future__ import annotations

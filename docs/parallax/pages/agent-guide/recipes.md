@@ -1,8 +1,7 @@
 # Recipes
 
 How to add each kind of thing this repo grows by. One recipe each; if a step is wrong or missing,
-fix it here. The last three sections hold what the dataset tools decide, how to author a T-pose and
-how to look at a clip.
+fix it here. The last four sections hold what the dataset tools decide, what the preparation decides, how to author a T-pose and how to look at a clip.
 
 ## A component in an existing slot
 
@@ -136,6 +135,52 @@ Each tool's `--help` or docstring says how to run it and what it writes. This se
   so the unturned forward `f` lands on +X. PoseYdon's `facing_quats` sends `f` to `Ry(extra_yaw_deg)` applied to +Z. The two
   agree at +90. In all 18 Anaconda clips, the head-minus-tail direction of frame 0 then has dot 1.0000 with +Z.
 
+## What the preparation decides
+
+The docstring of each stage says what it does and what it gives back. This section holds the reasons and the measured numbers.
+
+- **The rest pose is authored** (`rest_source` in `src/poseydon/build/corpus.py`). No rule finds a neutral pose: a search for
+  "idle" takes `__DeathIdle.bvh` of Lion. The declared file must still have the joints that most
+  clips have. `__STILL.bvh` of Trex looks neutral, but has 66 joints against 78.
+- **`rest_relative`** removes the turn that a Biped export puts on each joint, in every clip. That turn is constant, so it is
+  not motion. `bone_relative` is the other convention, kept to compare the two; `configs/data/truebones_bone.yaml` lists it.
+- **`promote_root`** exists because the root carries the path of the body. A root on the floor gives the path on the floor
+  only; on the other rigs, the root moves with the body. That is two meanings for one feature. The promoted root can take
+  the whole offset, because it is the one joint that keeps its translation after `enforce_rigid`.
+  Of the 73 Truebones rigs, 14 have such a root in the BVH. The body is 0.7 to 6.5 bone lengths above it. Four more
+  (Alligator, Anaconda, Deer, Goat) have a static node above the body in the FBX only.
+    - The height of the root in the rest pose separates them: at most 0.005 of the character's height for the 14, and at
+      least 0.189 for the other 59.
+    - The manifest names every target. For 13 of the 14 it is the first joint that branches. The root of Tukan branches at
+      once, so its target is another joint.
+    - An offset below the root is no sign of a locator. Lynx and BrownBear have a correct root with a long bone to the spine.
+- **`enforce_rigid`** is a stage, not a habit of the reader, because it removes real motion: about 10% of the character's
+  size on raw Truebones. Features, the IK solver and the topology augmentations need constant bone lengths.
+- **`face_axis`** turns the root only. A turn of the whole rig gives the same world motion, but changes every local rotation
+  by that clip's own yaw. On Truebones, that put clips of one rig up to 179 degrees apart.
+- **The facing of a generated clip** is the rest pose's (`PrepareChain.fit_rig`). With no turn at all, the joints above a
+  promoted root land up to 1.7 character sizes away from the body.
+- **`prune_unskinned`** decides as UniMate's `prune_skeleton_shared` does, with UniMate's values. No reason is recorded for
+  the values. A leaf with no skin weight goes when one of these holds:
+    - its name is a control name;
+    - its rest offset is under `offset_eps` of the mean bone length, or it never leaves its parent's origin;
+    - it moves more than `pos_var_eps` of the mean bone length from its rest offset (an IK stretch);
+    - it never turns `rot_eps_deg`, and neither does its parent (`consider_parent_rotate`).
+
+    A joint with one child has the same tests without the stretch, and its parent's turn does not count. Such joints go
+    deepest first, one in each round.
+
+- **A joint that `prune_unskinned` merges** gives its turn to its child, so nothing below it moves.
+  Generated motion restored with the record of a clip of its own length takes the removed joints of that clip.
+- **`fbx_cache`** builds the armature by rules fitted to UniMate's published joint lists. The largest tree wins, as in its
+  `choose_main_armature`; the skin weight breaks a tie, as in its `prune_secondary_roots`.
+    - UniMate reads the skin of the largest mesh on Truebones, and of all meshes on general assets. There, a rig with one mesh
+      per part skins each part to its own bone.
+    - When two joint sets have as many clips, the first clip in alphabetical order decides. A node with no bind pose uses its
+      world transform at frame 0.
+- **One bad rig or label file does not stop a build** (`build_all`, `build_index`). A crash on one rig once ended a build of 73
+  rigs halfway. The label file is read per clip for the same reason: the index is written once, after all rigs. A manifest
+  that does not load still costs the whole index.
 ## An authored T-pose
 
 15 Truebones rigs have no usable vendor T-pose. `tools/tpose_author.py` authors a one-frame rest pose for each. It is

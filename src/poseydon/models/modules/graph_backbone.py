@@ -118,23 +118,11 @@ class TemporalAttention(nn.Module):
 class ConditionAttention(nn.Module):
     """Gated semantic conditioning, optionally multi-head.
 
-    Rather than cross-attending over a single latent -- where attention weights
-    necessarily collapse to 1.0 and carry no information -- the latent is mapped
-    to a value and gated by a projection of ``[joint, latent]``. The gate is what
-    varies per joint.
+    The latent is mapped to a value and gated by a projection of ``[joint, latent]``; the gate is what varies per joint.
 
-    ``n_heads`` above 1 runs that transform several times over, each head with
-    its own projector and value map, and reduces the results by ``mean`` or
-    ``sum``. The heads are independent full-width transforms of one latent, not
-    channel subspaces: slice-width heads could only be concatenated, and the
-    gate here is already elementwise per channel, so subspaces would restrict
-    what each gate sees rather than add capacity.
-
-    ``mean`` is the default because ``sum`` scales the residual branch by
-    ``n_heads`` at initialization.
-
-    At ``n_heads=1`` this builds exactly the modules it always has, under the
-    same names, so the reference's published checkpoints still load.
+    ``n_heads`` above 1 runs independent full-width transforms of the latent and reduces them by ``aggregate``. ``mean`` is
+    the default, because ``sum`` scales the residual branch by ``n_heads`` at initialization. At ``n_heads=1`` the modules
+    keep the reference's names, so its published checkpoints still load.
     """
 
     AGGREGATIONS = ("mean", "sum")

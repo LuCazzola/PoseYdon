@@ -151,17 +151,10 @@ def _parse_motion(text: str, n_channels: int) -> tuple[np.ndarray, float]:
 
 
 def _channels_to_arrays(values, channels, n_joints):
-    """Per-joint rotations and positions, straight from the MOTION columns.
+    """Per-joint rotations ``(F, J, 4)`` and positions ``(F, J, 3)``, straight from the MOTION columns.
 
-    Every joint gets a (F, 3) position slot -- zero-filled if it declared no
-    position channels. No contract enforcement: callers decide what a
-    non-root position column means. Shared by ``_channels_to_local`` (which
-    rejects non-root translation) and ``poseydon.preproc.sanitize_bvh`` (which
-    doesn't).
-
-    Joints are grouped by rotation order and converted in one call per order
-    rather than one per joint. A 63-joint skeleton otherwise pays 63 separate
-    SciPy round trips, which dominates parsing.
+    A joint that declared no position channels gets zeros. No contract enforcement: the caller decides what a non-root
+    position column means. Joints are converted in one call per rotation order, because a call per joint dominated parsing.
     """
     n_frames = values.shape[0]
     rotations = np.broadcast_to(QUAT_IDENTITY, (n_frames, n_joints, 4)).copy()
@@ -254,18 +247,13 @@ class BVH:
     ) -> BVH:
         """Prepare an animation for writing.
 
-        By default joints are given position channels only where they actually
-        translate, so a rigid animation writes the ordinary ``6 channels on the
-        root, 3 elsewhere`` layout. Pass ``channels`` to declare a specific
-        layout instead: undoing ``EnforceRigid`` has to restore the source
-        file's declaration even though the values in those channels are now the
-        constant rest offsets, so the returned rig is structurally the one the
-        user supplied.
+        By default a joint gets position channels only where it translates, so a rigid animation has 6 channels on the root and
+        3 elsewhere. ``channels`` declares a layout instead: a restored clip takes the source file's, so the file is structurally
+        the user's rig.
 
-        ``leaf_rotations`` keeps the rotation of a leaf joint: it is written as a
-        JOINT with rotation channels (where ``channels`` gives it none; position
-        channels too where it translates) and a
-        zero-offset End Site marked `SYNTHETIC_END`, which `read` drops again.
+        ``leaf_rotations`` keeps the rotation of a leaf joint: it is written as a JOINT, with rotation channels where ``channels``
+        gives it none (and position channels where it also translates), and a zero-offset End Site marked `SYNTHETIC_END`, which
+        `read` drops again.
         """
         if leaf_rotations:
             n = animation.n_joints
@@ -354,17 +342,11 @@ class BVH:
     def write(self, path: str | Path, order: str = DEFAULT_ROTATION_ORDER) -> None:
         """Write to a BVH file.
 
-        Leaf joints become ``End Site`` entries, carrying a ``#name:`` comment
-        only where :meth:`read` would not derive that name on its own, so a
-        round trip preserves joint count, naming, and the source's notation.
+        Leaf joints become ``End Site`` entries, carrying a ``#name:`` comment only where :meth:`read` would not derive that
+        name on its own, so a round trip preserves joint count, naming, and the source's notation.
 
-        ``order`` is the fallback for a joint that declares no rotation
-        channels. A joint that DOES declare them is written in its own order:
-        the declaration and the numbers under it have to agree, and a rig
-        restored to a source file's layout carries that source's order (the
-        Truebones corpus is ``ZXY`` throughout, not this default). Writing one
-        order under another joint's label is how a faithful hierarchy still
-        plays back as a different pose.
+        ``order`` is for a joint that declares no rotation channels. One that DOES declare them is written in its own order: one
+        order's numbers under another order's label play back as a different pose.
         """
         children = _children_of(self.parents)
 

@@ -51,18 +51,13 @@ def facing_quats(
     extra_yaw_deg: float = 0.0,
     target: np.ndarray = _TARGET_FORWARD,
 ) -> np.ndarray:
-    """Per-frame rotation taking the character's forward axis onto ``target``.
+    """Per-frame rotation, ``(F, 4)``, taking the character's forward axis onto ``target`` (default +Z, the canonical forward).
 
-    ``across`` is the normalized sum of ``(right - left)`` over the facing pairs;
-    ``forward = cross(world_up, across)``. Returns ``(F, 4)``.
+    ``across`` is the normalized sum of ``(right - left)`` over the facing pairs; ``forward = cross(world_up, across)``.
+    ``extra_yaw_deg`` then turns the result about Y. No facing pairs (a rig with no left and right) gives identity. Raises
+    `ValueError` when the forward is undefined in some frame.
 
-    ``target`` defaults to +Z, the canonical forward for this codebase; it is
-    a parameter only so :func:`rotate_to_face_axis` can aim at any signed axis
-    without restating what "forward" means.
-
-    Alignment uses only frame 0 (see :func:`facing_quat`); the feature layer
-    needs every frame, because the root-invariant position and local-velocity
-    blocks are expressed in each frame's own root frame.
+    The feature layer needs every frame, because it expresses each frame in that frame's own root frame.
     """
     positions = np.asarray(positions, dtype=np.float64)
     # a rig with no left and right (`facing: null`) is left as it stands
@@ -120,15 +115,11 @@ def axis_vector(axis: str) -> np.ndarray:
 def rotate_rig(anim: Animation, rotation: np.ndarray) -> Animation:
     """Turn a whole rig -- motion AND rest geometry -- by ``rotation``.
 
-    ``offsets' = R . offsets``, ``rotations' = R . rotations . R^-1``,
-    ``translations' = R . translations``. The conjugation is what distinguishes
-    this from composing onto the root alone: every joint's local frame has
-    itself turned. Both forms give identical world motion, but only this one
-    leaves a BVH whose OFFSET block describes the new orientation, so a DCC
-    tool draws the rest skeleton and the animation facing the same way.
+    ``offsets' = R . offsets``, ``rotations' = R . rotations . R^-1``, ``translations' = R . translations``. Turning the root
+    alone (:func:`rotate_to_face_z`) gives the same world motion, but leaves the offsets of a BVH in the old orientation:
+    a DCC tool then draws the rest skeleton facing one way and the animation another.
 
-    It also preserves a rest-relative representation: wherever a local rotation
-    is identity, ``R . identity . R^-1`` is identity still.
+    An identity local rotation stays identity, so a rest-relative representation is preserved.
     """
     inverse = quat_inverse(rotation)
     return type(anim)(
@@ -147,47 +138,13 @@ def rotate_to_face_axis(
     axis: str = "+Z",
     extra_yaw_deg: float = 0.0,
 ) -> Animation:
-    """Turn a whole rig so its frame-0 facing direction points along ``axis``.
+    """Turn a whole rig (:func:`rotate_rig`) so its frame-0 facing direction points along ``axis``.
 
-    One call does the lot: derive the character's forward direction from
-    ``facing_indices``, build the rotation onto ``axis``, and apply it to the
-    animation. ``axis`` is a signed axis name -- ``"+Z"``, ``"Z"``, ``"-X"``,
-    ``"+y"`` -- case-insensitive, with a bare name meaning positive.
+    ``axis`` is a signed axis name -- ``"+Z"``, ``"Z"``, ``"-X"``, ``"+y"`` -- case-insensitive, with a bare name meaning
+    positive. ``"+Y"`` and ``"-Y"`` are not refused: they tip the rig onto its back or face. The one rotation, from frame 0,
+    is applied to every frame.
 
-    Unlike :func:`rotate_to_face_z`, which composes the rotation onto the
-    root's rotation channel and leaves ``offsets`` untouched, this turns the
-    SKELETON as well as the motion:
-
-    * ``offsets' = R . offsets`` -- the rest geometry points at ``axis`` too.
-      The root's own offset turns with the rest, so a reader that adds it to
-      the position channels (Blender does) stays consistent.
-    * ``rotations' = R . rotations . R^-1`` -- conjugated, not merely
-      pre-multiplied, because every joint's local frame has itself turned.
-    * ``root_pos' = R . root_pos``.
-
-    Both forms give identical world-space motion: telescoping the conjugation
-    gives ``global_rot'[j] = R . global_rot[j] . R^-1``, and
-    ``global_rot'[parent]`` applied to ``R . offset[j]`` is ``R`` applied to
-    ``global_rot[parent] . offset[j]``, so every global position is just the
-    old one turned by ``R``. They differ in where the rotation is STORED, and
-    that matters the moment an animation is written back out as a BVH: under
-    the root-only form the ``OFFSET`` block still describes the ORIGINAL
-    orientation, so a DCC tool draws the rest/bind skeleton (Blender's Edit
-    Mode, i.e. Tab) facing one way and the animation facing another. Reach
-    for this function when the rig itself must be reoriented, and for
-    :func:`rotate_to_face_z` when only the feature-level pose should turn.
-
-    It also preserves a T-pose-relative rotation representation: wherever a
-    local rotation is identity, ``R . identity . R^-1`` is identity still --
-    with the rest pose those offsets describe now pointing at ``axis``.
-
-    Facing comes from frame 0 alone, matching :func:`facing_quat`, and the
-    single resulting rotation is applied to every frame.
-
-    ``"+Y"``/``"-Y"`` are accepted and behave correctly -- forward is derived
-    as ``cross(world_up, across)`` and so is horizontal, and aiming it at
-    world up simply tips the whole rig onto its face or back. That is rarely
-    what a caller wants, but it is not an error, so it is not rejected.
+    Use :func:`rotate_to_face_z` when only the pose should turn and ``offsets`` should stay.
     """
     target = axis_vector(axis)
 

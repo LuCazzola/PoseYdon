@@ -675,6 +675,103 @@ def test_up_axis(request, tmp_path):
     )
 
 
+def test_offsets_fitted_on_the_clips(request, tmp_path):
+    """`enforce_rigid` with `joint_translation: fit` takes each joint's offset from the rig's clips: a constant
+    distance between the clips and the rest pose leaves the prepared clip, and a supplied clip still comes back.
+
+    One joint is planted at `rest offset + shift` in every clip. One long clip holds it elsewhere and one-frame
+    clips hold the rest pose, so a statistic over all frames, or one that counts the poses, gives another offset.
+    """
+    dataset = request.config.getoption("--dataset")
+    corpus, data = Path("data") / dataset, _config(dataset).data
+    source = SOURCES.build(data.source)
+    manifests = (SkeletonManifest.load(p) for p in sorted((corpus / "rigs").glob("*/manifest.yaml")))
+    manifest = next((m for m in manifests if len(source.actions(data, m)) >= 4), None)
+    assert manifest is not None, f"no rig of {dataset} has 4 actions or more, and one odd clip decides a median of two"
+    rig = manifest.name
+    rest, skin, channels = source.rest(data, manifest), source.skin(data, manifest), source.rest_channels(data, manifest)
+    clips = sorted((c for c in source.clips(data, manifest) if c.anim.n_frames > 1), key=lambda c: c.action)
+    assert len(clips) > 2, f"{rig}: {len(clips)} readable clips of two frames or more, and one odd clip decides a median of two"
+    action, resolved = clips[0].action, resolve(manifest, rest.names)
+
+    def chain_with(**fields):
+        entries = map(entry_of, data.prepare)
+        return chain_for([{**e, **fields} if e["type"] == "enforce_rigid" else e for e in entries], channels)
+
+    default, chain = chain_with(joint_translation="drop"), chain_with(joint_translation="fit")
+    plain = default.fit_rig(rest, resolved, evidence=RigEvidence(tuple(c.anim for c in clips), skin))
+    kept = default.apply(rest, resolved, plain)[0].names
+    lengths = np.linalg.norm(rest.offsets, axis=-1)
+    name = next(n for j, n in enumerate(rest.names) if n in kept[1:] and rest.names[rest.parents[j]] in kept
+                and lengths[j] > 1e-3 * lengths[1:].mean())
+    j = rest.names.index(name)
+    shift = 0.3 * lengths[j] * np.array([0.6, 0.0, 0.8])
+
+    def plant(anim, offset):
+        translations = anim.translations.copy()
+        translations[:, j] = offset
+        return replace(anim, translations=translations)
+
+    *held, odd = [c.anim for c in clips]
+    held = [plant(anim, rest.offsets[j] + shift) for anim in held]
+    poses = [rest.slice(0, 1)] * (len(clips) + 1)
+    times = sum(c.n_frames for c in (*held, *poses)) // odd.n_frames + 1
+    odd = plant(odd, rest.offsets[j] - 2 * shift)
+    odd = replace(odd, rotations=np.tile(odd.rotations, (times, 1, 1)), translations=np.tile(odd.translations, (times, 1, 1)))
+    evidence, planted = RigEvidence((*held, odd, *poses), skin), held[0]
+    tolerance = EXACT_TOL * _extent(planted.global_positions())
+    assert np.linalg.norm(shift) > 1000 * tolerance, f"{rig}: the plant on `{name}` is too small to see"
+
+    def constant(prepared, params):
+        return np.linalg.norm(params["enforce_rigid"]["dropped"].mean(axis=0)[prepared.names.index(name)])
+
+    # Off: the clip stands `shift` from its own skeleton.
+    off = default.apply(planted, resolved, default.fit_rig(rest, resolved, evidence=evidence))
+    np.testing.assert_allclose(constant(*off), np.linalg.norm(shift), rtol=0, atol=tolerance)
+
+    # On: through the file a corpus keeps, as stage 1 writes it.
+    rig_params = chain.fit_rig(rest, resolved, evidence=evidence)
+    prepared, params = chain.apply(planted, resolved, rig_params)
+    assert constant(prepared, params) <= tolerance, f"{rig}: `{name}` still stands off its fitted offset"
+    np.testing.assert_allclose(
+        np.linalg.norm(prepared.offsets[prepared.names.index(name)]) / params["scale"]["factor"],
+        np.linalg.norm(rest.offsets[j] + shift), rtol=0, atol=tolerance, err_msg="the fitted offset is not the planted one")
+    own = {s.name: params[s.name] if s.scope == "clip" else {k: params[s.name][k] for k in s.clip_keys}
+           for s in chain.stages if s.scope == "clip" or s.clip_keys}
+    RigTransform(rig_params, {action: own}, chain.entries).save(tmp_path / "preproc.npz")
+    loaded = RigTransform.load(tmp_path / "preproc.npz")
+    inverse, stored = loaded.prepare_chain(), loaded.params_for(action)
+    dropped = [n for n in rest.names if n not in prepared.names]
+    _assert_same_world(inverse.invert(prepared, stored), planted, EXACT_TOL, f"{rig}: a supplied clip restored", dropped)
+
+    # A generated clip has no record: it stands where the rig's clips stand, on the rig's own bind.
+    generated = {s.name: {k: v for k, v in stored[s.name].items() if k not in s.clip_keys} for s in inverse.stages}
+    back = inverse.invert(prepared, generated)
+    at = back.names.index(name)
+    np.testing.assert_allclose(back.translations[:, at], np.tile(rest.offsets[j] + shift, (back.n_frames, 1)), rtol=0, atol=tolerance)
+    np.testing.assert_allclose(back.offsets[at], rest.offsets[j], rtol=0, atol=tolerance)
+
+    # The stage goes by name: the same joints in another order, deepest last and siblings reversed.
+    k = [s.name for s in chain.stages].index("enforce_rigid")
+    stage, fitted = chain.stages[k], rig_params["enforce_rigid"]
+    before, _ = replace(chain, stages=chain.stages[:k]).apply(planted, resolved, rig_params)
+    order = sorted(range(before.n_joints), key=lambda i: (len(_chain(before.parents, i)), -i))
+    parents = [order.index(int(before.parents[i])) if before.parents[i] >= 0 else -1 for i in order]
+    shuffled = replace(
+        before, rotations=before.rotations[:, order], translations=before.translations[:, order],
+        offsets=before.offsets[order], parents=np.array(parents, dtype=np.int32), names=tuple(before.names[i] for i in order))
+    assert shuffled.names != before.names, f"{rig}: the joints kept their order"
+    rigid = stage.apply(shuffled, fitted)
+    _assert_same_world(rigid, stage.apply(before, fitted), EXACT_TOL, f"{rig}: fitted offsets by name")
+    _assert_same_world(stage.invert(rigid, {**fitted, **stage.record(shuffled, fitted)}), before, EXACT_TOL,
+                       f"{rig}: dropped translation by name")
+
+    with pytest.raises(ValueError, match="two frames"):
+        chain.fit_rig(rest, resolved, evidence=RigEvidence(tuple(poses), skin))
+    with pytest.raises(ValueError, match="fit"):
+        chain_with(joint_translation="fitt")
+
+
 def test_round_trip_mesh(clip: Path, tmp_path, request):
     """The mesh-format ends of the loop, against the source file itself, in the
     format of the rig's rest asset (`RigRecord.asset`): FBX (Truebones, UniMate)

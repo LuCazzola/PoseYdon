@@ -245,6 +245,9 @@ formats, install it once (`scripts/fetch_third_party.sh --accept-fbx-license`, t
 - There is one round-trip test per clip, so `-k Rig` or `-k Rig/action` narrows a run.
 - `test_prepared_clip_restores` asserts that what `RigRecord.prepare` returns, its joints in any order, goes back
   through `RigRecord.restore` onto the source rig's names and hierarchy, with the joints where the raw clip has them.
+- `test_offsets_fitted_on_the_clips` holds one joint at a constant distance from its rest offset in the clips of one rig.
+  It asserts that `enforce_rigid` with `joint_translation: fit` (off in every config) finds that offset, and that a clip
+  restores exactly with its record and at the fitted offset without one.
 - On any other dataset the round-trip tests need its prepared corpus and its raw vendor files,
   which are licensed and not in git.
 - `tests/test_verify.py` reads the prepared `truebones` and `unimate` corpora in `data/` and their raw

@@ -70,37 +70,13 @@ def _amplitude(rot: np.ndarray, j: int) -> float:
 class PruneUnskinned(PrepareStage):
     """Remove the joints that are neither skinned nor moving, across all of a rig's clips.
 
-    UniMate's `prune_skeleton_shared` (data_process/utils/blender_export.py),
-    ported as it decides: three passes repeated until nothing changes, stopping a
-    leaf pass that would leave fewer than ``min_joints``.
+    As UniMate's `prune_skeleton_shared`, three passes repeat until nothing changes: leaves, an unskinned root with one child, then
+    joints with one child. No leaf pass leaves fewer than ``min_joints``. The tests read every clip (``uses_evidence``), and a
+    source with no skin (a BVH) is refused.
 
-    1. Leaves, all at once: a leaf with no skin weight (``skin_eps``) goes if its
-       name is a control name, its rest offset is under ``offset_eps`` of the mean
-       bone length, it never leaves the parent's origin, it moves more than
-       ``pos_var_eps`` from its rest offset (an IK stretch), or it never turns
-       ``rot_eps_deg`` -- unless its parent does (``consider_parent_rotate``: a
-       still end effector on a moving bone is kept).
-    2. An unskinned root with one child folds into the child.
-    3. Pass-through joints (one child, same tests minus the leaf-only ones) merge
-       into the child, deepest first, one per round.
-
-    The tests read every clip, which is why this is a rig-scope stage with
-    ``uses_evidence``. Values are UniMate's; rationale not recorded for them.
-
-    `invert` brings each removed joint back with its rest local translation as
-    offset. Restored with a clip's record (`record`, per clip in ``preproc.npz``)
-    of the same frame count, every one, a root included, takes that clip's own
-    rotation and translation, frame by frame. When the record has ``rotations``
-    only (a corpus prepared by an older version), a joint with no kept joint below
-    it takes the recorded rotation, and every other one stays at its bind. With no
-    record, or one of another frame count, every removed joint stays at its bind:
-    so does generated motion, unless it is restored with the record of a clip of
-    its length, whose removed joints it then takes.
-
-    A merged joint's child takes ``joint⁻¹ · composite``, so it and its subtree
-    land exactly where they were. A folded root that is not replayed is reinserted
-    above its child the same way, taking the child's trajectory. A source with no
-    skin (a BVH) cannot be fitted.
+    `invert` brings each removed joint back. With a clip's record (`record`) of the same frame count, each takes that clip's
+    own rotation and translation, frame by frame. Without one, as for generated motion, each stays at its bind, and a removed
+    root follows the joint below it. ``rotations`` only (an older corpus) turn only the joints with no kept joint below them.
     """
 
     offset_eps: float = 1e-3

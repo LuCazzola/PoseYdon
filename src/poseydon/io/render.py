@@ -110,19 +110,13 @@ def render_skeleton(
 ) -> Path:
     """Write an MP4 of a moving skeleton. ``positions`` is ``(F, J, 3)``.
 
-    ``zoom`` scales the framing: values above 1 move the camera closer, so 2.0
-    fills roughly twice the frame.
+    ``zoom`` above 1 moves the camera closer: 2.0 fills roughly twice the frame.
 
-    ``contacts`` is a ``(frames, joints)`` boolean mask of the model's own
-    foot-contact channel; those joints are drawn green on the frames they are
-    flagged. Every feature vector carries that channel, so a render that omits
-    it is throwing away the one signal that says whether a foot is meant to be
-    planted -- and a foot sliding while flagged down is the failure this is for.
+    ``contacts`` is a ``(frames, joints)`` boolean mask of the model's own foot-contact channel. Its joints are drawn green on
+    their frames, so a foot that slides while flagged down shows.
 
-    ``highlight`` maps a colour to either a fixed list of joint indices -- for
-    checking which side of a character is which -- or a ``(frames, joints)``
-    boolean mask, for any other property that changes over time. It composes
-    with ``contacts``; an explicit ``CONTACT_COLOUR`` entry wins.
+    ``highlight`` maps a colour to a fixed list of joint indices, or to a ``(frames, joints)`` boolean mask. It composes with
+    ``contacts``; an explicit ``CONTACT_COLOUR`` entry wins.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
