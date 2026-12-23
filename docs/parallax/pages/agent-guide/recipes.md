@@ -51,7 +51,8 @@ stages and reduce rules.
    (`uv sync --group fbx`). The first defaults to `--data unimate`, so pass the dataset.
    A `.glb` source goes through both scripts without the SDK
    (`configs/data/objaverse.yaml`): its rest asset is `rest.glb`, which
-   `poseydon export --format glb` writes onto. The verifier does not read GLB yet.
+   `poseydon export --format glb` writes onto. The verifier judges it without the SDK too
+   (`scripts/verify_motion.sh --data <dataset> --rig <Rig>`).
 4. Run stage 1, then stage 2, for that rig:
    `uv run poseydon prepare --data <dataset> --rigs <Rig>`.
 5. Run the round trip on it:

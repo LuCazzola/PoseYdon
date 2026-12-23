@@ -32,6 +32,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from poseydon.core.rotations import rotation_part
+from poseydon.io.scene import Inventory, Skin, SkinData
 
 if TYPE_CHECKING:
     from poseydon.core.animation import Animation
@@ -76,68 +77,6 @@ def _time_mode(fps: float):
         if abs(fbx.FbxTime.GetFrameRate(mode) - fps) < 1e-4 * fps:
             return mode
     raise ValueError(f"{fps} fps has no FBX time mode; only standard rates are written")
-
-@dataclass(frozen=True)
-class Skin:
-    """One skin deformer's weights, per node of the file.
-
-    ``max_weight`` and ``weight_sum`` are ``(N,)`` over every node: the largest
-    single weight and the summed weight a node's cluster gives its vertices
-    (0 for a node with no cluster). Enough to tell a bone that moves the mesh
-    from one that is only a bind-time joint, without keeping per-vertex weights.
-    """
-
-    mesh: str
-    n_vertices: int
-    max_weight: np.ndarray
-    weight_sum: np.ndarray
-
-
-@dataclass(frozen=True)
-class SkinData:
-    """One skin deformer read whole: the mesh, and per cluster its link, bind
-    matrices and weights, enough to skin it without the SDK.
-
-    ``points`` keeps every control point (indices match the file's), ``faces``
-    are the polygons fanned into triangles, ``link_bind`` and ``mesh_bind`` are
-    ``(C, 4, 4)`` column-vector matrices, ``indices``/``weights`` one array per cluster.
-    """
-
-    mesh: str
-    points: np.ndarray
-    faces: np.ndarray
-    links: tuple[str, ...]
-    link_bind: np.ndarray
-    mesh_bind: np.ndarray
-    indices: tuple[np.ndarray, ...]
-    weights: tuple[np.ndarray, ...]
-
-
-@dataclass(frozen=True)
-class Inventory:
-    """What a file holds, read without evaluating any animation: enough to tell
-    two files of one rig apart (a lost mesh, cluster, material or texture).
-
-    ``meshes`` maps a mesh node to ``(control points, polygons, skinned)``;
-    ``unweighted`` a skinned mesh to its control points no cluster weighs;
-    ``clusters`` a skinned mesh to its cluster links. ``unsupported`` names what
-    `FBX.skinned_vertices` does not model (one sentence each), so a mesh check
-    can decline rather than compute a wrong number. ``frames`` is the first and last
-    key (`FBX.key_range`), not the time span, which can end a key early on a vendor file.
-    """
-
-    nodes: tuple[str, ...]
-    parents: tuple[int, ...]
-    meshes: dict[str, tuple[int, int, bool]]
-    unweighted: dict[str, int]
-    clusters: dict[str, tuple[str, ...]]
-    materials: tuple[str, ...]
-    textures: tuple[str, ...]
-    unit_cm: float
-    up_axis: str
-    fps: float
-    frames: tuple[int, int]
-    unsupported: tuple[str, ...]
 
 
 @dataclass
