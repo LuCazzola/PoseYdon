@@ -13,7 +13,7 @@ Each question goes through here, because this is what holds the rules: the pinne
 that the tool itself reports as off, an index that git ignores and that has seen the last edit.
 
 One file in tools/explorers/ is one tool. It gives COMMAND, VERSION (the pin), INSTALL (the one
-command, with {version}), INDEX (its folder at the top of the repository), ENV (what switches
+command, with {version}), BIN (where that puts it, for a sandbox that hides ~/.local/bin), INDEX (its folder at the top of the repository), ENV (what switches
 telemetry off), VERSION_ARGS, TELEMETRY_ARGS, BUILD_ARGS, REFRESH_ARGS, ask_args(question),
 telemetry_is_off(output) and problems(repo). Nothing else in parallax knows a tool's name."""
 import argparse
@@ -69,6 +69,7 @@ class Explorer:
         for key in set(cfg) - {"tool", "version"}:
             raise Refused(f"parallax.toml: [explorer] unknown key `{key}` (known: tool, version)")
         self.repo, self.tool = repo, connector(cfg.get("tool"))
+        self.command = shutil.which(self.tool.COMMAND) or shutil.which(self.tool.COMMAND, path=os.path.expanduser(self.tool.BIN))
         self.version = cfg.get("version", self.tool.VERSION)
         if not re.fullmatch(r"\d+(\.\d+)+", str(self.version)):
             raise Refused("parallax.toml: [explorer] `version` must be one exact version, such as "
@@ -79,7 +80,7 @@ class Explorer:
         """The tool, always with telemetry switched off in its environment."""
         pipes = {} if show else {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
         try:
-            return subprocess.run([self.tool.COMMAND, *args], cwd=self.repo, env={**os.environ, **self.tool.ENV},
+            return subprocess.run([self.command or self.tool.COMMAND, *args], cwd=self.repo, env={**os.environ, **self.tool.ENV},
                                   stdin=subprocess.DEVNULL, text=True, errors="replace", **pipes)
         except OSError as e:
             raise Refused(f"cannot run {self.tool.COMMAND}: {e}")
@@ -87,7 +88,7 @@ class Explorer:
     def require(self):
         """Stops unless the pinned version is there and says itself that it sends nothing."""
         command, install = self.tool.COMMAND, self.tool.INSTALL.format(version=self.version)
-        if not shutil.which(command):
+        if not self.command:
             raise Refused(f"{command} is not installed. A person can install it with:\n  {install}")
         found = re.search(r"\d+(\.\d+)+", self.run(self.tool.VERSION_ARGS).stdout)
         have = found.group(0) if found else "unknown"
