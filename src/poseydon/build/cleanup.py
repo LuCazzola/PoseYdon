@@ -4,8 +4,8 @@ Kept apart from `poseydon.build.prepare`'s geometry stages because the decision
 is about the rig, not one clip: it needs every clip of the rig and its skin
 weights (`RigEvidence`), and it changes the joint set the whole corpus is built
 on. It is not the model's lens (`reduce:` in the config, read at feature time):
-what is removed here is gone from the prepared files and is only restored, at
-its bind pose, by `invert`.
+what is removed here is gone from the prepared files and is only restored, as
+the clip had it or at its bind pose, by `invert`.
 """
 
 from __future__ import annotations
@@ -87,12 +87,18 @@ class PruneUnskinned(PrepareStage):
     The tests read every clip, which is why this is a rig-scope stage with
     ``uses_evidence``. Values are UniMate's; rationale not recorded for them.
 
-    `invert` brings each removed joint back at its bind pose: its rest local
-    translation as offset and its rest local rotation. In a clip that recorded it
-    (`record`, per clip in ``preproc.npz``), a removed joint with no kept joint
-    below it instead turns as it did in that clip; generated motion, or a clip of
-    another length, has no such record and keeps the bind. A merged
-    joint's child takes ``bind_rotation⁻¹ · composite``, so it and its subtree
+    `invert` brings each removed joint back with its rest local translation as
+    offset. Restored with a clip's record (`record`, per clip in ``preproc.npz``)
+    of the same frame count, a joint takes that clip's own rotation and
+    translation, frame by frame. Two kinds do not: a root, and a joint with no
+    kept ancestor. They stay at their bind, except that a joint with no kept joint
+    below it takes the recorded rotation. The same holds for every joint when the
+    record has ``rotations`` only (a corpus prepared by an older version). With no
+    record, or one of another frame count, every removed joint stays at its bind:
+    so does generated motion, unless it is restored with the record of a clip of
+    its length, whose removed joints it then takes.
+
+    A merged joint's child takes ``joint⁻¹ · composite``, so it and its subtree
     land exactly where they were; a folded root is reinserted above its child the
     same way, taking the child's trajectory. A source with no skin (a BVH) cannot
     be fitted.
@@ -109,17 +115,19 @@ class PruneUnskinned(PrepareStage):
     after: ClassVar[tuple[str, ...]] = ("up_axis",)
     scope: ClassVar[str] = RIG
     uses_evidence: ClassVar[bool] = True
-    clip_keys: ClassVar[tuple[str, ...]] = ("rotations",)
+    clip_keys: ClassVar[tuple[str, ...]] = ("rotations", "translations")
 
     def record(self, anim: Animation, params: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
-        """``rotations`` (frames, removed, 4): each removed joint's local rotation
-        as it was when its turn to go came."""
-        out = np.empty((anim.n_frames, len(params["removed"]), 4), dtype=np.float32)
+        """``rotations`` (frames, removed, 4) and ``translations`` (frames, removed, 3): each
+        removed joint's local rotation and translation as they were when its turn to go came.
+        Translations are float64: a rig's offsets can be far larger than its extent."""
+        rotations = np.empty((anim.n_frames, len(params["removed"]), 4), dtype=np.float32)
+        translations = np.empty((anim.n_frames, len(params["removed"]), 3), dtype=np.float64)
         for i, (name, q) in enumerate(zip(params["removed"], params["bind_rotation"])):
             j = anim.names.index(str(name))
-            out[:, i] = anim.rotations[:, j]
+            rotations[:, i], translations[:, i] = anim.rotations[:, j], anim.translations[:, j]
             anim = _remove(anim, j, q)
-        return {"rotations": out}
+        return {"rotations": rotations, "translations": translations}
 
     def fit_evidence(self, anim: Animation, resolved: Any, evidence: RigEvidence) -> dict[str, np.ndarray]:
         if evidence.skin is None:
@@ -235,11 +243,23 @@ class PruneUnskinned(PrepareStage):
         source = [str(n) for n in params["source_names"]]
         parent = {n: (source[p] if p >= 0 else None) for n, p in zip(source, params["source_parents"])}
         removed = [str(n) for n in params["removed"]]
-        recorded = params.get("rotations")
+        recorded, moved = params.get("rotations"), params.get("translations")
         if recorded is not None and len(recorded) != anim.n_frames:
             # another clip's record
-            recorded = None
-        # A removed joint above a kept one stays at its bind: its turn is in that
+            recorded = moved = None
+        kinds = dict(zip(removed, (str(k) for k in params["kind"])))
+        below_kept: set[str] = set()
+        # parents precede children
+        for n in source:
+            p = parent[n]
+            if p is not None and (p not in kinds or p in below_kept):
+                below_kept.add(n)
+        # The joints whose recorded rotation and translation both come back. A root, or
+        # a joint with only removed joints above it, has no kept joint to hang on.
+        replayed: set[str] = set()
+        if recorded is not None and moved is not None:
+            replayed = {n for n in removed if kinds[n] != "root" and n in below_kept}
+        # Any other removed joint above a kept one stays at its bind: its turn is in that
         # joint's offset, which a rigid clip holds as the bind composed it.
         above_kept = set()
         for n in set(source) - set(removed):
@@ -255,33 +275,38 @@ class PruneUnskinned(PrepareStage):
                 parent[n] = parent[name]
             del parent[name]
         for i in reversed(range(len(removed))):
-            name, kind, (before, kid) = removed[i], str(params["kind"][i]), steps[i]
+            name, (before, kid) = removed[i], steps[i]
             t_b, q_b = params["bind_offset"][i], params["bind_rotation"][i]
             names = tuple(n for n in source if n in before)
             post = {n: k for k, n in enumerate(anim.names)}
             n_frames = anim.n_frames
-            held = q_b
-            if recorded is not None and name not in above_kept:
-                held = recorded[:, i] / np.linalg.norm(recorded[:, i], axis=-1, keepdims=True)
+            held, at, inv = q_b, t_b, quat_inverse(q_b)
+            if recorded is not None and (name in replayed or name not in above_kept):
+                # float64 first: normalised in float32, the turn is off by up to 8e-7
+                held = recorded[:, i].astype(np.float64)
+                held /= np.linalg.norm(held, axis=-1, keepdims=True)
+            if name in replayed:
+                at = moved[:, i]
             rot, tr = np.empty((n_frames, len(names), 4)), np.empty((n_frames, len(names), 3))
             off = np.empty((len(names), 3))
             for k, n in enumerate(names):
                 if n == name:
-                    rot[:, k], tr[:, k], off[k] = held, t_b, t_b
+                    rot[:, k], tr[:, k], off[k] = held, at, t_b
                     continue
                 s = post[n]
                 rot[:, k], tr[:, k], off[k] = anim.rotations[:, s], anim.translations[:, s], anim.offsets[s]
                 if n == kid:
-                    inv = quat_inverse(q_b)
                     rot[:, k] = quat_mul(quat_inverse(held), anim.rotations[:, s])
                     off[k] = quat_apply(inv, anim.offsets[s] - t_b)
-                    if kind == "root":
+                    if kinds[name] == "root":
                         # the child is the root and holds the trajectory; the
                         # folded root above it follows, the child stays at its offset
                         tr[:, names.index(name)] = anim.translations[:, s] - (anim.offsets[s] - t_b)
                         tr[:, k] = off[k]
                     else:
-                        tr[:, k] = quat_apply(inv, anim.translations[:, s] - t_b)
+                        # a replayed joint moves its child by its own transform of that frame, any other by its bind
+                        turned = quat_inverse(held) if name in replayed else inv
+                        tr[:, k] = quat_apply(turned, anim.translations[:, s] - at)
             anim = Animation(
                 rot, tr, off,
                 np.array([names.index(before[n]) if before[n] is not None else -1 for n in names], dtype=np.int32),

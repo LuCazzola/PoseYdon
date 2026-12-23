@@ -166,7 +166,7 @@ steps:
     tag: once per character
     tone: lead-1
     only: [Objaverse]
-    text: Removes each joint that moves no part of the mesh and does not move in any clip. It records the rotation of each removed joint in each clip.
+    text: Removes each joint that moves no part of the mesh and does not move in any clip. It records the rotation and the position of each removed joint in each clip.
     code: src/poseydon/build/cleanup.py
     caption: Measured once for the character, used by all its clips.
     state: source → prepared
@@ -406,8 +406,9 @@ Some parts do not come back exactly. This is by design. The round-trip test,
 
 - The floor joints above the hips, where preparation moved the top joint up, and their branches.
 - The rotation of the top joint, where the reduction hid a joint into it.
-- The rotation of a joint that preparation removed. The test checks its position only within a
-  bound.
+- The rotation of a joint that preparation removed. Its position is checked when a kept joint is
+  above it. The position is exact when `preproc.npz` holds it. A corpus prepared by an older version
+  does not hold it. There, the test allows a small bound.
 - The rotation of each joint that the reduction hid. A still joint comes back within 0.5°, not
   exactly.
 

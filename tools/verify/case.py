@@ -86,14 +86,15 @@ def loss_record(case: Case) -> LossRecord:
         params["promote_root"] = {"chain": [str(n) for n in promote["names"][:-1]],
                                   "dead": [str(n) for n in promote["dead_names"]]}
     # `4_roundtrip` is restored with the clip's own record, where it has one
+    own = record.clip_params.get(case.action, {})
     if "enforce_rigid" in params:
-        own = record.clip_params.get(case.action, {}).get("enforce_rigid", {})
-        params["enforce_rigid"] = {"replayed": "dropped" in own}
+        params["enforce_rigid"] = {"replayed": "dropped" in own.get("enforce_rigid", {})}
     prune = record.params.get("prune_unskinned")
     if prune is not None:
         params["prune_unskinned"] = {"removed": [str(n) for n in prune["removed"]],
                                      "kind": [str(k) for k in prune["kind"]],
-                                     "source_names": [str(n) for n in prune["source_names"]]}
+                                     "source_names": [str(n) for n in prune["source_names"]],
+                                     "replayed": "translations" in own.get("prune_unskinned", {})}
     with np.load(record.rigs_dir / case.rig / "skeleton.npz", allow_pickle=True) as z:
         still = load_still(z)
     # The rules the rig recorded are its stages: one with no law reaches MissingLaw even if it removed nothing.

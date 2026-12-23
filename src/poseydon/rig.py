@@ -259,8 +259,9 @@ class Rig:
     def restore(self, anim: Animation, *, like: PreparedClip | None = None) -> Animation:
         """Motion of the reduced or the prepared rig back onto the source rig, in the source's space.
 
-        With ``like``, it takes that clip's own facing and joint translation. The joint translation comes back only on
-        a clip of ``like``'s own frame count, as `RigRecord.restore` does it.
+        With ``like``, it takes that clip's own facing, its joint translation and the motion of the joints
+        `prune_unskinned` removed. The last two come back only on a clip of ``like``'s own frame count, as
+        `RigRecord.restore` does it.
         """
         if like is None:
             return self.record.restore(anim)

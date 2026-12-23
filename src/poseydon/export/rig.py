@@ -142,9 +142,11 @@ class RigRecord:
         ``facing_from=<action>`` restores with that clip's own parameters: its
         recorded yaw and, on a clip of its length, the motion of the joints
         `prune_unskinned` removed and the joint translation `enforce_rigid`
-        dropped (unless ``rigid``). Without it, the rig-level facing (the rest
-        pose's), those joints at their bind and rigid bones. A prepared clip's joints are taken by name, in any
-        order, so what `prepare` returns can be passed as it is.
+        dropped. ``rigid`` leaves out both translations, the removed joints' and
+        the dropped one; the removed joints' rotation stays. Without
+        ``facing_from``, the rig-level facing (the rest pose's), those joints at
+        their bind and rigid bones. A prepared clip's joints are taken by name,
+        in any order, so what `prepare` returns can be passed as it is.
         """
         if tuple(anim.names) == self._model_names:
             current = self.expand(anim)
@@ -155,6 +157,8 @@ class RigRecord:
         params = self.params_for(facing_from)
         if rigid and "enforce_rigid" in params:
             params["enforce_rigid"] = {k: v for k, v in params["enforce_rigid"].items() if k != "dropped"}
+        if rigid and "prune_unskinned" in params:
+            params["prune_unskinned"] = {k: v for k, v in params["prune_unskinned"].items() if k != "translations"}
         running = list(reversed(self.chain.stages))
         if facing_from is None and "face_axis" not in params:
             raise KeyError(
