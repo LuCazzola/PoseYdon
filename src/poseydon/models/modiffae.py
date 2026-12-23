@@ -1,18 +1,11 @@
 """MoDiffAE: a diffusion autoencoder over motion.
 
-A semantic encoder compresses a clean clip into a per-frame latent; a stochastic
-decoder denoises conditioned on it. Diffusion runs in feature space -- what is
-learned is a semantic code, and that is what makes blending and cross-skeleton
-transfer meaningful: interpolating or re-targeting a code moves the motion, not
-the pixels.
+A semantic encoder compresses a clean clip into a per-frame latent, and a stochastic decoder denoises in
+feature space, conditioned on it. Blending and cross-skeleton transfer change that latent, not the features.
 
-Parameter names mirror the reference implementation exactly, so its published
-checkpoints load with no remapping. The differences are structural: conditioning
-is declared rather than pulled from a fourteen-key dict, masks arrive named, and
-the model contains no blending logic. In the reference, interpolation lives
-inside ``forward`` as a ``_mix`` method, which is why in-betweening was
-unreachable there. Here the model simply accepts a ``z_sem`` when one is
-supplied, so a control can blend without the model knowing blending exists.
+Parameter names mirror the reference implementation exactly, so its published checkpoints load with no
+remapping. The model holds no blending logic: it uses a ``z_sem`` when one is supplied, and otherwise encodes
+the clean clip itself.
 """
 
 from __future__ import annotations

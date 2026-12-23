@@ -1,36 +1,12 @@
-"""The scalars that say whether a retarget is any good.
+"""The scalars that say whether a retarget is any good: one function each, on arrays.
 
-One function per row below, plus two that read a
-:class:`~poseydon.ops.retarget_run.RetargetResult`: :func:`retarget_metrics`
-returns the five numbers measured on the retarget itself (``ik_residual`` is a
-mean AND a max), and :func:`reconstruction_metrics` the two that decode again,
-``rec_error`` and ``rec_cycle_error``. The validation callback logs all seven.
+:func:`retarget_metrics` returns the five measured on the retarget itself, :func:`reconstruction_metrics` the two
+that decode again. Lengths are in units of the rig's mean real bone, so rigs of any size can be averaged. The root
+trajectory error alone is in the units the two rigs were authored in.
 
-| foot skate            | horizontal displacement of a foot while its contact flag is set, on the SOLVED output |
-| bone-length drift     | ``abs(dist(p_j, p_parent) - norm(offset_j))`` on the RAW PREDICTED positions          |
-| IK residual           | ``norm(p_predicted - p_solved)``, mean and max                                        |
-| root trajectory error | generated root XZ velocity against the content clip's, each rescaled by its rig       |
-| reconstruction error  | content decoded onto its own rig, against the content (no retarget)                   |
-| cycle error           | the retarget decoded back onto the content's rig, against the content                 |
-
-Every length is reported **in bone-length units** -- divided by the rig's mean
-real bone -- so a scorpion and a flamingo produce numbers that can be averaged
-across the three validation pairs and watched on one axis.
-
-**Bone-length drift is measured BEFORE the IK solve, and that is the point.**
-``positions_ik`` returns forward kinematics of a rigid skeleton, so on the
-SOLVED output the drift is identically zero whatever the model predicted:
-measuring it there reports the solver's parameterization, not the model. Pre-IK,
-read alongside the residual, the two separate *"the model predicts bad bone
-lengths"* from *"the solver had to move joints a long way"* -- the confusion
-Phase 1's retrospective named as its recurring bug. `RetargetResult` keeps
-``predicted_positions`` and ``solved_positions`` apart for exactly this reason;
-do not collapse them.
-
-The functions below take arrays, not a result, so each one can be checked
-against a definition that lives outside this file: forward kinematics of a rigid
-skeleton has no drift, a foot that does not move cannot slide, velocity is
-invariant under translation, and a distance from a thing to itself is zero.
+Bone-length drift is measured on the RAW PREDICTED positions, BEFORE the IK solve. The solve returns a rigid
+skeleton, so after it the drift is zero whatever the model predicted. `RetargetResult` therefore keeps
+``predicted_positions`` and ``solved_positions`` apart; do not collapse them.
 """
 
 from __future__ import annotations

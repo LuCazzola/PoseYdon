@@ -1,15 +1,11 @@
 """Frame and clip filters of stage 1 (the dataset's ``clips:`` group).
 
-UniMate trims and filters its clips around canonicalization: the head trim and
-the fps halving run on the raw clip, everything else on the canonical one. A
-`ClipOp` says which windows of a clip it keeps, or why it drops the clip;
-`apply_clip_ops` composes them, so a kept clip carries ONE ``(start, stop,
-step)`` window in the frames of the clip as the source gave it, which is what
-lets the round trip map prepared frames back to source frames
-(``clip_params[clip]["frames"]["window"]``).
+A `ClipOp` says which windows of a clip it keeps, or why it drops the clip. `apply_clip_ops` composes them,
+so a kept clip carries ONE ``(start, stop, step)`` window in the frames of the source clip. The round trip
+maps prepared frames back to source frames with it (``clip_params[clip]["frames"]["window"]``).
 
-The metrics are UniMate's, computed on global positions (`poseydon.build.prepare`
-has already centred, scaled and grounded them for a ``prepared`` op).
+The filters are UniMate's, on global positions: the head trim and the fps halving read the raw clip, the
+others the canonical one, which `poseydon.build.prepare` has centred, scaled and grounded.
 """
 
 from __future__ import annotations
