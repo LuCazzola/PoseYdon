@@ -104,7 +104,7 @@ def not_applicable(run: dict, text: str) -> None:
 def apply_allowances(report: Report, table: dict) -> Report:
     """Turn a FAIL inside the owner's budget into ALLOWED; an entry's ``joint`` and ``file`` must equal the
     line's `where` values. ``table`` is `allowances.yaml`:
-    ``{rig: {clip: [{check, joint, budget, reason}]}}``, empty today, so nothing changes."""
+    ``{rig: {clip: [{check, joint, file, budget, reason}]}}``."""
     entries = table.get(report.run.get("rig"), {}).get(report.run.get("action"), []) or []
     if any(e["check"] == "C2a" for e in entries):
         raise ValueError("C2a takes no allowances")
