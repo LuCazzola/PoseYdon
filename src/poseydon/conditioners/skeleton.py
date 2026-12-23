@@ -143,7 +143,8 @@ class JointNames(Conditioner):
 
     def __init__(self, cache: str | Path | None = None) -> None:
         self.cache = None if cache is None else Path(cache)
-        self._path: Path | None = None   # the file `_table` was read from
+        #: the file `_table` was read from
+        self._path: Path | None = None
         self._table: dict[str, np.ndarray] | None = None
 
     def _load(self, path: Path, joints: Sequence[str]) -> None:

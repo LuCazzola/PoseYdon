@@ -26,7 +26,8 @@ def read(path: str, frames: list[int], absolute: bool) -> dict[str, np.ndarray]:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     if path.lower().endswith(".glb"):
         render = bpy.context.scene.render
-        render.fps, render.fps_base = 30, 1.0  # the importer turns key times into frames at the scene's rate
+        # the importer turns key times into frames at the scene's rate
+        render.fps, render.fps_base = 30, 1.0
         bpy.ops.import_scene.gltf(filepath=path)
     else:
         bpy.ops.import_scene.fbx(filepath=path, automatic_bone_orientation=False)
@@ -69,7 +70,8 @@ def main(run: Path) -> None:
     case = json.loads((run / "case.json").read_text())
     jobs = {**case["files"], "1_source": case["clip_fbx"]}
     if any(p.endswith(".bvh") for p in case["files"].values()) or case["clip_fbx"].lower().endswith(".glb"):
-        jobs.pop("1_source")  # a BVH has no mesh to read, a vendor GLB holds every clip of the rig at once
+        # a BVH has no mesh to read, a vendor GLB holds every clip of the rig at once
+        jobs.pop("1_source")
     (run / "blender").mkdir(exist_ok=True)
     for name, path in jobs.items():
         frames = case["source_frames"] if name == "1_source" else [0] if name == "5_zero" else case["frames"]

@@ -66,7 +66,8 @@ def frame_numbers(scene: FBX | GLB) -> np.ndarray:
     """Every frame number of the scene's clip."""
     if isinstance(scene, GLB):
         return scene.frames()
-    first, last = scene.key_range()  # not `frames()`: a vendor file's time span can end a key early
+    # not `frames()`: a vendor file's time span can end a key early
+    first, last = scene.key_range()
     return np.arange(round(first), round(last) + 1)
 
 

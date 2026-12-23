@@ -273,7 +273,8 @@ def c2a_skin(case: Case, cfg: dict) -> list[Check]:
     return [c for name, path in case.files.items() for c in _c2a_file(case, name, path, (skins, inventory), cfg["skin_tol"])]
 
 
-FLAT = 1e-12  # a node axis shorter than this is scaled to zero
+# a node axis shorter than this is scaled to zero
+FLAT = 1e-12
 
 
 @dataclass
@@ -287,7 +288,8 @@ class _Joints:
 def _ordered(scene, world: np.ndarray) -> _Joints:
     """The nodes of ``scene`` parents first, as the laws need them: a GLB may store a child before its parent."""
     order = parents_first(scene.parents)
-    place = np.append(np.argsort(order), -1)  # old index -> new, and -1 for a root
+    # place: old index -> new, and -1 for a root
+    place = np.append(np.argsort(order), -1)
     return _Joints(tuple(scene.names[j] for j in order), place[np.asarray(scene.parents, dtype=int)[order]],
                    [scene.is_skeleton(int(j)) for j in order], world[:, order])
 
@@ -383,7 +385,8 @@ def _rest(case: Case, pose: laws.SourcePose, parents: np.ndarray, size: float, t
     for j in known:
         p, b = int(parents[j]), bind.names.index(names[j])
         if pose.local_scale:
-            there = bind.skeleton[b] & (theirs[b] > 0)  # False also under a singular parent (NaN)
+            # there: False also under a singular parent (NaN)
+            there = bind.skeleton[b] & (theirs[b] > 0)
             scale = np.abs(ours[j][there] / theirs[b][there] - 1).max(initial=0.0)
         else:
             scale = np.abs(np.linalg.norm(asset[j, :3, :3], axis=-2) - np.linalg.norm(bind.world[0, b, :3, :3], axis=-2)).max()
@@ -858,7 +861,8 @@ def c4_zero(case: Case, cfg: dict, run: dict | None = None) -> list[Check]:
     rest = {}
     if "rest_relative" in rec.stages:
         with np.load(rec.rest, allow_pickle=True) as z:
-            rest = {str(n): m for n, m in zip(z["names"], z["rest"])} if "rest" in z.files else None  # a GLB rig's holds none
+            # a GLB rig's record holds no rest
+            rest = {str(n): m for n, m in zip(z["names"], z["rest"])} if "rest" in z.files else None
     if "rest_relative" not in rec.stages:
         mesh = None
     elif isinstance(modelled, str) or not usable:
@@ -948,10 +952,13 @@ class _Ref:
     skins: list[SkinData]
     why: list[str]
     size: float
-    bind: dict[str, np.ndarray]  # joint -> its world matrix in the reference's bind pose
-    axis: dict[str, np.ndarray | None]  # joint -> bone axis in its own frame (towards its children), None for a leaf
+    # joint -> its world matrix in the reference's bind pose
+    bind: dict[str, np.ndarray]
+    # joint -> bone axis in its own frame (towards its children), None for a leaf
+    axis: dict[str, np.ndarray | None]
     glb: bool = False
-    flat: frozenset = frozenset()  # joints of a GLB whose bind is scaled to zero: no rest rotation to measure from
+    # joints of a GLB whose bind is scaled to zero: no rest rotation to measure from
+    flat: frozenset = frozenset()
 
 
 def _at_world(skin: SkinData, bind: dict[str, np.ndarray]) -> SkinData:
@@ -1060,7 +1067,8 @@ def _measure(file: Path | Take, n_frames: int | None, ref: _Ref, held=frozenset(
     reach = np.nan_to_num(np.linalg.norm(pos - pos.mean(axis=1, keepdims=True), axis=-1), nan=np.inf, posinf=np.inf)
     out = {"range": float(reach.max() / max(ref.size, 1e-12)), "joints": _joint_motion(world, names, parents, fps, ref, held)}
     picked = np.arange(len(world)) if n_frames is None else sample_frames(world, n_frames)
-    chunks = [picked[i:i + 16] for i in range(0, len(picked), 16)]  # a large mesh on every frame would not fit in memory
+    # a large mesh on every frame would not fit in memory
+    chunks = [picked[i:i + 16] for i in range(0, len(picked), 16)]
     why, rows = list(ref.why), []
     for skin in ref.skins:
         if set(skin.links) - joints.keys():
@@ -1361,6 +1369,7 @@ def c6_second_reader(case: Case, cfg: dict) -> list[Check]:
         except Exception as error:  # noqa: BLE001 - the vendor file's reading is information only
             seen = f"unreadable ({error})"
         out[0].note += f"; vendor file 1_source, information only: {seen}. Blender's importer disagrees with the SDK on vendor files; see findings"
-    for check in out:  # the owner's ruling: Blender's reading is a second opinion, the source decides
+    # the owner's ruling: Blender's reading is a second opinion, the source decides
+    for check in out:
         check.side = True
     return out

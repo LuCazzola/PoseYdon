@@ -101,7 +101,8 @@ def build(data_name: str, rig: str, clip: str | None, out: Path, all_frames: boo
     source.close()
     # The clip's recorded window, in the vendor file's frames; the floor file keeps every frame.
     window = None if floor else record.clip_params.get(action, {}).get("frames", {}).get("window")
-    if floor and is_glb(clip_take.path):  # a written file counts from frame 0, a vendor GLB's keys need not
+    # a written file counts from frame 0, a vendor GLB's keys need not
+    if floor and is_glb(clip_take.path):
         window = (0, len(numbers), 1)
     window = None if window is None else tuple(int(x) for x in window)
     numbers = numbers[slice(*window)] if window is not None else numbers
@@ -138,7 +139,8 @@ def judge(run: Path, accept_changed: bool = False, sheets: bool = True) -> Repor
                      "changed_since_build": changed, "built_by": meta["commit"], "verifier": commit(),
                      "host": os.environ.get("HOSTNAME", "unknown")})
     cfg = load_config() | {"limits": yaml.safe_load((CONFIG / "limits.yaml").read_text()) or {}}
-    if case.files.get("file", Path()).suffix == ".bvh":  # a BVH has no mesh: the joints decide
+    # a BVH has no mesh: the joints decide
+    if case.files.get("file", Path()).suffix == ".bvh":
         kind = "GLB" if is_glb(case.skin_fbx) else "FBX"
         report.run["not_applicable"] = ("C1, C2a, C6, C7-sheets: no mesh in this input; B3-mesh: needs a pipeline BVH in the asset's frames (bvh_checks with a case); C5: reads " + kind + " files, not BVH; "
                                         "C2b, C3, C4: a file has no source clip or stages"
@@ -206,7 +208,8 @@ def _c5(case: Case, cfg: dict, run: dict, generated: str | None = None) -> list[
         return [Check(f"C5-{k}", Status.NOT_RUN, None, note="needs --rig and --data for the rig's vendor limits") for k in (*C5, "joints", "stability")]
     try:
         limits = rig_limits(case.data_name, case.rig, cfg)
-    except Exception as error:  # a GLB rig whose bind or records cannot be read has no limits
+    except Exception as error:
+        # a GLB rig whose bind or records cannot be read has no limits
         if not is_glb(path):
             raise
         out = [Check(f"C5-{k}", Status.NOT_RUN, None, note=f"no limits: {type(error).__name__}: {error}") for k in (*C5, "joints")]

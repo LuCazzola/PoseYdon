@@ -30,11 +30,16 @@ class Case:
     skin_fbx: Path
     frames: np.ndarray
     source_frames: np.ndarray
-    window: tuple[int, int, int] | None = None  # the clip's recorded (start, stop, step) over the vendor keys
-    floor: bool = False  # the file is the source clip written with no preparation (`build --floor`)
-    run: Path | None = None  # the run directory, where `blender_read.py` leaves its output and the sheets go
-    sheets: list[Path] = field(default_factory=list)  # written by C2a, C2b and C4
-    draw_sheets: bool = True  # `judge(sheets=False)` turns them off
+    # the clip's recorded (start, stop, step) over the vendor keys
+    window: tuple[int, int, int] | None = None
+    # the file is the source clip written with no preparation (`build --floor`)
+    floor: bool = False
+    # the run directory, where `blender_read.py` leaves its output and the sheets go
+    run: Path | None = None
+    # written by C2a, C2b and C4
+    sheets: list[Path] = field(default_factory=list)
+    # `judge(sheets=False)` turns them off
+    draw_sheets: bool = True
     clip_animation: tuple[int, ...] | None = None
     skin_animation: tuple[int, ...] | None = None
 
@@ -55,10 +60,14 @@ class LossRecord:
 
     stages: list[str]
     params: dict[str, dict]
-    asset: Path  # the FBX or GLB the returned file is written onto
-    bind_of: Path | None  # the file whose bind is the dataset's rest pose; None where the asset's pose is it
-    reduction: tuple[str, ...] = ()  # the stages that are the reduction's rules: the model view, not the prepared clip
-    joints: tuple[str, ...] = ()  # the source rig's joints; a GLB's other nodes stay as the asset has them
+    # the FBX or GLB the returned file is written onto
+    asset: Path
+    # the file whose bind is the dataset's rest pose; None where the asset's pose is it
+    bind_of: Path | None
+    # the stages that are the reduction's rules: the model view, not the prepared clip
+    reduction: tuple[str, ...] = ()
+    # the source rig's joints; a GLB's other nodes stay as the asset has them
+    joints: tuple[str, ...] = ()
 
 
 def loss_record(case: Case) -> LossRecord:
