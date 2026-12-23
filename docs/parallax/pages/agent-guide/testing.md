@@ -78,10 +78,16 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   another seed gives another clip. With the default, each result has its input's frames. The frames `inbetween` holds
   are within `HELD_FK` of the clip's under `fk` and within `HELD` under the recorded reconstruction; the tail is
   compared with each side's root XZ taken off. The middle is new.
+  `decode_positions` refuses a reconstruction without rotations, with the reason.
 - `test_pipeline_operations_refuse`, on `synthetic` only: a model without an encoder, MoDiffAE in-betweening, a rig or
   a clip prepared by another chain, impossible `head` and `tail` counts, and a one-frame clip with `keep_last=False`.
 - `test_pipeline_refusals`, on `synthetic` only: what a `MotionPipeline` refuses, a checkpoint with no recorded chain,
   and one trained with joint names.
+- `test_commands_run_through_the_pipeline`, on `synthetic` only: with no checkpoint, `poseydon sample` writes three
+  finite and different samples, and `MotionPipeline.from_config` with `generate` gives the clip it writes for one,
+  within `SAME`, and the untrained weights are those the config's seed gives. `--reconstruct.type positions` writes
+  positions only. The command and `from_config` refuse a checkpoint of another recipe, and no file is written.
+  `from_config` keeps the `prepare` chain the checkpoint records.
 - `test_pipeline_takes_own_parts`, on `synthetic` only: a control given to `generate`, `inbetween`, `blend` or
   `retarget` runs at every step, after the operation's own. A model put into the pipeline is refused by a method that
   cannot use it, with the reason.

@@ -4,7 +4,9 @@
 same thing and must keep doing the same thing: what is watched across a
 three-day run has to be the code path that ships, or the run reports on
 something nobody can reproduce afterwards. So the whole operation lives here as
-one function, and both callers are thin.
+one function, `write_retarget`, and both callers are thin: the command passes it
+`MotionPipeline.run`, training validation passes its loose parts through
+`run_retarget`, and both end in `poseydon.pipeline.run_operation`.
 
 What it fixes, and why:
 
@@ -23,6 +25,8 @@ What it fixes, and why:
 from __future__ import annotations
 
 import dataclasses
+import functools
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -32,7 +36,6 @@ import torch
 
 from poseydon.build.index import ClipRecord
 from poseydon.core.animation import RigidBodyAnimation
-from poseydon.core.batch import Masks
 from poseydon.core.registry import entry_of
 from poseydon.data.collate import collate
 from poseydon.data.dataset import ClipView, Item, MotionDataset
@@ -45,6 +48,9 @@ from poseydon.features import (
 from poseydon.io.bvh import BVH
 from poseydon.models.base import Denoiser
 from poseydon.ops.retarget import Retarget
+
+# `poseydon.pipeline` never imports this module at its top, or the two form a cycle.
+from poseydon.pipeline import Sampled, Subject, run_operation
 from poseydon.process.base import Process
 from poseydon.sampling.base import Sampler
 from poseydon.training import recipe
@@ -166,31 +172,16 @@ def _whole_clip(dataset: MotionDataset, record: ClipRecord) -> Item:
     )
 
 
-def _decode(model, process, sampler, content_batch, target_batch, device, generator, guidance_scale):
-    """`content_batch`'s semantics denoised onto `target_batch`'s rig.
+def subject_of(dataset: MotionDataset, rig: str) -> Subject:
+    """``rig`` as `run_operation` samples on it.
 
-    Returns the normalized ``(1, J, D, T)`` output and the `Retarget` op, which
-    keeps the latent it pinned. `target_batch` supplies only conditioning; the
-    length is the content's.
+    The rig's rest clip supplies the conditioning and the geometry; see `find_clip_of_rig` for why.
     """
-    frames = content_batch.n_frames
-    masks = Masks(
-        frames=torch.ones(1, frames, dtype=torch.bool),
-        joints=target_batch.masks.joints[:1],
-    ).to(device)
-    operation = Retarget(content_batch.x, content_batch.cond, guidance_scale)
-    with torch.no_grad():
-        out = operation.run(
-            model=model,
-            process=process,
-            sampler=sampler,
-            shape=(1, target_batch.n_joints, target_batch.spec.dim, frames),
-            cond=target_batch.cond.to(device),
-            device=device,
-            generator=generator,
-            masks=masks,
-        )
-    return out, operation
+    record = find_clip_of_rig(dataset, rig)
+    item = _whole_clip(dataset, record)
+    return Subject(
+        template=dataset._anim(record), normalizer=dataset._normalizer(rig, item.spec), cond=collate([item]).cond,
+    )
 
 
 def decode_positions(
@@ -210,16 +201,20 @@ def decode_positions(
     What `run_retarget` does up to the solve, with nothing written: for
     metrics that decode more than once per pair.
     """
-    reconstructor = RECONSTRUCTORS.build(recipe.reconstruct_of(reconstruct, None))
-    record = find_clip_of_rig(dataset, rig)
-    target_batch = collate([_whole_clip(dataset, record)])
-    out, _ = _decode(
-        model, process, sampler, content_batch, target_batch, device, generator, guidance_scale
+    [sample] = run_operation(
+        Retarget(content_batch.x, content_batch.cond, guidance_scale),
+        subject_of(dataset, rig),
+        model=model,
+        process=process,
+        sampler=sampler,
+        reconstruct=recipe.reconstruct_of(reconstruct, None),
+        frames=content_batch.n_frames,
+        device=device,
+        generator=generator,
     )
-    features = dataset._normalizer(rig, target_batch.spec).denormalize(
-        out[0].permute(2, 0, 1).cpu().numpy().astype("float64")
-    )
-    return reconstructor.anim(features, target_batch.spec, dataset._anim(record)).global_positions()
+    # Not `sample.anim`, which is None for a method without rotations: this raises, and names the ones to use.
+    subject = sample.subject
+    return sample.reconstructor.anim(sample.features, subject.normalizer.spec, subject.template).global_positions()
 
 
 def run_retarget(
@@ -242,9 +237,35 @@ def run_retarget(
     training it is the model being trained.
     """
     entry = recipe.reconstruct_of(reconstruct, None)
-    method = entry_of(entry)["type"]
-    reconstructor = RECONSTRUCTORS.build(entry)
-    if not reconstructor.produces_rotations:
+    sample = functools.partial(
+        run_operation,
+        model=model,
+        process=process,
+        sampler=sampler,
+        reconstruct=entry,
+        device=device,
+        generator=generator,
+    )
+    return write_retarget(sample, entry, dataset, content, target_rig, out_dir, guidance_scale)
+
+
+def write_retarget(
+    sample: Callable[..., list[Sampled]],
+    reconstruct: Any,
+    dataset: MotionDataset,
+    content: ClipRecord | str,
+    target_rig: str,
+    out_dir: str | Path,
+    guidance_scale: float = 1.0,
+) -> RetargetResult:
+    """Decode one clip's semantics onto another rig with ``sample``, and write the evidence.
+
+    ``sample`` is called as ``sample(operation, subject, frames=...)``: `MotionPipeline.run`, or
+    `run_operation` with its parts bound. ``reconstruct`` is the entry it reconstructs with, never None.
+    ``content`` is a `ClipRecord` or a ``"<rig>/<action>"`` string.
+    """
+    method = entry_of(reconstruct)["type"]
+    if not RECONSTRUCTORS.build(reconstruct).produces_rotations:
         # Checked BEFORE the sampler runs: a hundred steps to learn something knowable up front,
         # leaving two of the three files written, is worse than failing now.
         raise ValueError(
@@ -253,34 +274,22 @@ def run_retarget(
         )
 
     record = _resolve(dataset, content)
-    target_record = find_clip_of_rig(dataset, target_rig)
-
-    content_item = _whole_clip(dataset, record)
-    target_item = _whole_clip(dataset, target_record)
-    content_batch = collate([content_item])
-    # One real item supplies the target's conditioning: topology, rest pose and
-    # normalization statistics all describe the RIG, not the clip. Its frames
-    # are not used at all -- the length below is the content's.
-    target_batch = collate([target_item])
-
-    out, operation = _decode(
-        model, process, sampler, content_batch, target_batch, device, generator, guidance_scale
-    )
-    normalizer = dataset._normalizer(target_rig, target_batch.spec)
-    features = normalizer.denormalize(
-        out[0].permute(2, 0, 1).cpu().numpy().astype("float64")
-    )
-
+    content_batch = collate([_whole_clip(dataset, record)])
     content_anim = dataset._anim(record)
     # The target rig, timed by the content clip: the motion's duration is the
     # content's, so writing it at the target clip's rate would misstate it.
-    template = dataclasses.replace(dataset._anim(target_record), fps=content_anim.fps)
+    subject = subject_of(dataset, target_rig)
+    template = dataclasses.replace(subject.template, fps=content_anim.fps)
+    subject = dataclasses.replace(subject, template=template)
 
-    predicted = positions_from_features(features, target_batch.spec)
-    # `reconstruct(...)` would run the solve TWICE -- once for the positions,
-    # once for the animation. One solve, and the positions read back off the
-    # animation it produced.
-    anim = reconstructor.anim(features, target_batch.spec, template)
+    operation = Retarget(content_batch.x, content_batch.cond, guidance_scale)
+    [sampled] = sample(operation, subject, frames=content_batch.n_frames)
+
+    features, spec = sampled.features, subject.normalizer.spec
+    predicted = positions_from_features(features, spec)
+    # Not `sampled.positions`, which would run the solve a second time: the
+    # positions are read back off the animation the one solve produced.
+    anim = sampled.anim
     solved = anim.global_positions()
 
     out_dir = Path(out_dir)
@@ -327,7 +336,7 @@ def run_retarget(
         title=f"{record.clip_id}{SEPARATOR}{target_rig}  ({method})",
         # The model's own contact channel, drawn on the joints it flagged. A
         # foot sliding while marked down is visible here and nowhere else.
-        contacts=contact_flags_from(features, target_batch.spec),
+        contacts=contact_flags_from(features, spec),
     )
 
     return RetargetResult(
@@ -342,4 +351,3 @@ def run_retarget(
         content_anim=content_anim,
         reconstruct=method,
     )
-
