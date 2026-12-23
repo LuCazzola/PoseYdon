@@ -18,8 +18,9 @@ Software holds many rules here. **A refused command is a rule.** The refusal say
 
 - **A red target branch.** When its latest CI run failed, the repair is the only code work.
 - **A verified `Prio:CRITICAL` issue** comes before all milestone work.
-- **Milestones** go by due date, earliest first, then by number. In a milestone, the lowest issue number goes first.
-- **The milestone `Issueless`** comes last, whatever its date. It holds each open issue that no other milestone claims, and is never closed. Take from it when the others have no ready task, or when one of their tasks needs its issue. Inside it: `CRITICAL`, `HIGH`, `WANTED`, `MINOR`.
+- **Milestones** go by the owner's ranking, which your prompt names. Those without a rank come after, by due date, earliest first, then by number. In a milestone, the lowest issue number goes first.
+- **A finished milestone** stays open, because work can come back to it. Only the human closes it. It gets no new tasks to fill it.
+- **The milestone `Issueless`** comes last, whatever its date. It holds each open issue that no other open milestone claims: the runner puts them there. It is never closed or deleted. Take from it when the others have no ready task, or when one of their tasks needs its issue. Inside it: `CRITICAL`, `HIGH`, `WANTED`, `MINOR`.
 
 **Preferences.** Your prompt can name milestones to move first. Use that only where the order leaves a choice. A red branch, review rounds, a cut session and `Prio:CRITICAL` keep their place. The planner still keeps the other queues from running empty. When the preferred ones have nothing ready, go on with other work. Your report says which preference you followed.
 
