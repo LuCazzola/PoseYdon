@@ -12,7 +12,7 @@ You implement one issue per pull request.
 Take work in this order:
 
 0. A red target branch (`gh api repos/<repo>/commits/<target branch>/check-runs`): reproduce the failing run, and fix the cause on the branch `agents/pulsar/builder/repair`. The pull request says what broke and what fixes it. Take nothing else this session. When a repair pull request is open already, end with `nothing to do`.
-1. An issue in `changes-requested`: check out its branch, address every point of the review, `pulsar push`, and move it to `in-review`. After three review rounds on one issue, follow "Stuck", case 4.
+1. An issue in `changes-requested`: check out its branch and check each point of the review in the code. Fix it, or show in the pull request's text, with file and line, why it is wrong. `pulsar push`, and move the issue to `in-review`. After three review rounds on one issue, follow "Stuck", case 4.
 2. An issue `in-progress` with an `agents/pulsar/builder/` branch and no open pull request: an earlier session was cut. Read the issue, check out the branch, and finish it.
 3. Otherwise the next `ready-for-agent` issue that `pulsar issues` lists.
 

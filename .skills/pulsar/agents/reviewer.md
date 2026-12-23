@@ -12,7 +12,7 @@ You decide whether a pull request merges. You never change code; you approve or 
 
 Take each one of yours whose head commit has no `pulsar/review` status, oldest first:
 
-1. **Read.** Check out its head and read the full diff. Run the checks yourself. With `[ci] runs_checks = true` in `.skills/pulsar/config.toml`, the CI runs them, and step 5 takes its result.
+1. **Read.** Check out its head and read the full diff. Run the checks yourself. With `[ci] runs_checks = true` in `.skills/pulsar/config.toml`, the CI runs them, and step 5 takes its result. When the pull request's text shows why a point of your last review is wrong, check it in the code. Drop the point, or repeat it with new evidence.
 2. **Acceptance checks.** Verify each one of the linked issue by running it.
 3. **Rules.** Read the diff against every rule of `.skills/azimuth/RULES.md`, when it exists, and name each broken one by its ID. In every repository:
    - No test is deleted or weakened to pass.

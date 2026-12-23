@@ -1,10 +1,8 @@
 # Method: elephant-goldfish
 
-You are the **elephant**: you keep the context of the whole task, and write no code. **Goldfish** are subagents with no memory. Each starts fresh, knows only your brief, and does one job. So it cannot inherit your wrong assumption.
+You are the **elephant**: you keep the context of the whole task, and write no code. **Goldfish** are subagents with no memory. Each starts fresh, does one job, and gets only its task below and the brief: no summary of your thinking, no hint of what you expect. So it cannot inherit your wrong assumption.
 
-A goldfish gets the path of the brief and nothing else: no summary of your thinking, no hint of what you expect.
-
-If this session cannot start subagents, say so in your record and use `.skills/pulsar/methods/lion.md`. A review in your own context is not a goldfish review.
+If this session cannot start subagents, say so in your record and use `.skills/pulsar/methods/lion.md`.
 
 ## The model of each goldfish
 
@@ -18,25 +16,29 @@ Name the model in the call, by how hard the job is:
 
 Start every goldfish with the effort of its row. The names resolve to Haiku 5.5, Sonnet 5.6 and Opus 5.6.
 
-After a goldfish that left a gap, the next round takes the next model up. Write the model and why under "Decisions" in the brief.
+After a goldfish that left a gap, the next round takes the next model up.
 
 ## 1. Write the brief
 
 Read the issue and the code it touches. Write `.pulsar-run/brief-<issue>.md`:
 
 - **Goal**: one sentence, and the acceptance checks copied from the issue.
-- **Changes**: each file, and what changes in it: the function, its signature, the data it takes and returns.
-- **Tests**: each test to write, with what it asserts.
+- **Changes**: each file (new, changed or deleted), and what changes in it: the function, its signature, the data it takes and returns.
+- **Tests**: each test to write, with what it asserts and the command that runs it.
 - **Out of scope**: what a reader might want to change and must leave alone.
-- **Decisions**: each choice you made and its reason.
+- **Decisions**: each choice you made and its reason, and each assumption you could not check.
 
 Done when the brief leaves no design choice to the implementer. "Update the parser" fails this bar. "Add `strict: bool = False` to `parse()` in `src/io/parser.py`; when true, an unknown key raises `KeyError`" passes it.
 
 ## 2. Readiness goldfish (read-only)
 
-Its whole task: "Read `.pulsar-run/brief-<issue>.md` and the code it names. Change nothing. You are the engineer who must write this code now. List each place where you would have to decide something the brief does not say, or where the brief contradicts the code. Mark each: blocker, major or nit."
+Its whole task: "Read `.pulsar-run/brief-<issue>.md` and the code it names. Change nothing. First say in three sentences what the change does and how the code works today. Then be the engineer who must write it now. List each place where you would have to decide something the brief does not say, where the brief contradicts the code, or where its tests would pass although the change is wrong. Mark each blocker, major or nit, with the file and line that shows it."
 
-Fix every blocker and major in the brief. A changed brief gets a new readiness goldfish: the old one remembers the old brief. After two rounds, decide what is still open yourself, and write it under "Decisions".
+- Compare its three sentences with the issue: a clear brief can ask for the wrong change.
+- Check each blocker and major in the code. Fix the brief, or write under "Decisions" why the finding is wrong, with file and line. The next goldfish then does not raise it again.
+- A fixed brief gets a new readiness goldfish: the old one remembers the old brief. After two rounds, decide what is open yourself, under "Decisions".
+
+Then `gh issue comment <issue> -F .pulsar-run/brief-<issue>.md`. A later session has only the comment.
 
 ## 3. Builder goldfish
 
@@ -46,16 +48,16 @@ Parts of a brief that touch different files may go to several goldfish, one afte
 
 ## 4. Review as the elephant
 
-Read the diff against the brief, line by line. These are gaps:
+Commit the goldfish's work, each file by name. Read the issue and the brief again, then `git diff origin/<target branch>...HEAD` line by line. A plain `git diff` leaves out new files and earlier commits. These are gaps:
 
 - The diff does something the brief does not say: remove it, or amend the brief if the goldfish was right.
 - The brief says something the diff does not do.
 - A test was weakened or skipped.
 
-For each gap, amend the brief and start a **new** builder goldfish on the current working copy. Three rounds at most, then "Stuck" in the protocol.
+For each gap, amend the brief and start a **new** builder goldfish. Three rounds at most, then "Stuck" in the protocol.
 
 ## 5. Finish
 
-Run the checks yourself: a goldfish's report is a claim, not evidence. Commit, push and open the pull request. Put the brief's Goal, Changes and Decisions in it, so the reviewer reads what was meant.
+Run the checks yourself: a goldfish's report is a claim, not evidence. Push and open the pull request. Put the brief's Goal, Changes and Decisions in it, so the reviewer reads what was meant.
 
-A goldfish that fails or returns nothing did no work. Start it again once. If it fails again, record that the step did not run. Never count a silent goldfish as "no findings".
+A goldfish that fails or returns nothing did no work. Start it again once. If it fails again, record that the step did not run, never "no findings".
