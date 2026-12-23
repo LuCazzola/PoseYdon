@@ -48,6 +48,9 @@ from poseydon.training.recipe import ABSENT, DEFAULT_RECONSTRUCT, _select, recon
 
 __all__ = ["MotionPipeline", "Sampled", "Subject", "run_operation"]
 
+# Why a model that needs a clip's own latent cannot `generate`; `poseydon.api.judge_checkpoint` says it too.
+NEEDS_A_CLIP = "generate: it denoises around a clip's own latent, and `generate` gives it no clip"
+
 
 @dataclass(kw_only=True)
 class _Recipe:
@@ -321,7 +324,7 @@ class MotionPipeline:
         """
         if frames < 1:
             raise ValueError(f"frames must be at least 1, not {frames}")
-        self._refuse_autoencoder("generate: it denoises around a clip's own latent, and `generate` gives it no clip")
+        self._refuse_autoencoder(NEEDS_A_CLIP)
         self._check(rig)
         return self._run(Generate(), rig, frames, seed, controls=controls)
 
