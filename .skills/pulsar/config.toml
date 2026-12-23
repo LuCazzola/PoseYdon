@@ -1,6 +1,6 @@
 # pulsar configuration for this repository
 
-version = "0.3.9"  # the plugin version that set up or last updated this repository
+version = "0.3.17"  # the plugin version that set up or last updated this repository
 
 [checks]
 # Used only when the repository has no .skills/azimuth/azimuth.toml, which otherwise defines the checks.
@@ -11,7 +11,7 @@ version = "0.3.9"  # the plugin version that set up or last updated this reposit
 # How long the full checks take on this machine, in minutes. `pulsar verify` measures it.
 # A session may run one shell command 1.5 times as long, and never less than 10 minutes:
 # without it, Claude Code stops a command after 2 minutes.
-check_minutes = 4
+check_minutes = 5
 # true when the CI on GitHub runs the same full checks on every pull request. The reviewer
 # then takes the CI's result for the head commit and does not run the checks again.
 # tests.yml and docs.yml run every command of check.py --full on each pull request.
@@ -24,10 +24,17 @@ wait_minutes = 45
 # Shell command run in the fresh working copy before each session.
 # Links Blender, the FBX SDK wheel and the corpora present in the owner's checkout (read-only in the
 # sandbox) into the fresh clone, then syncs like CI. A corpus missing there is skipped. The fbx group
-# stays out until test_verify skips a missing corpus (issue 170): with the SDK, the suite is red here.
-setup = 'M="$HOME/Desktop/PoseYdon"; ln -sfn "$M/third_party" third_party && echo third_party >> .git/info/exclude && for p in data/_raw/UniML3D data/_raw/objaverse data/_raw/truebones data/_raw/unimate data/truebones_bone data/unimate data/objaverse; do if [ -e "$M/$p" ]; then ln -sfn "$M/$p" "$p" && echo "$p" >> .git/info/exclude; fi; done && uv sync --locked --no-group train'
+# (the wheel in third_party/fbxsdk) lets the agents check the FBX files of Truebones and UniMate.
+setup = 'M="$HOME/Desktop/PoseYdon"; ln -sfn "$M/third_party" third_party && echo third_party >> .git/info/exclude && for p in data/_raw/UniML3D data/_raw/objaverse data/_raw/truebones data/_raw/unimate data/truebones_bone data/unimate data/objaverse; do if [ -e "$M/$p" ]; then ln -sfn "$M/$p" "$p" && echo "$p" >> .git/info/exclude; fi; done && uv sync --locked --no-group train --group fbx'
 # Roles that need the setup. The planner gets it too: it samples the linked corpora every night (goal 1).
 setup_roles = ["plan", "code", "review"]
+# The setup runs in a sandbox of its own: it writes in the working copy and in its package cache, and
+# sees no login and no key. Your home folder is hidden, but for the usual toolchains and `allow_read` below:
+# `setup_reads` opens more of it for reading, and `setup_writes` for writing, such as ["~/.cache/ms-playwright"].
+# `setup_sandbox = false` gives it your whole computer: only for a setup that needs Docker or the like.
+setup_reads = []
+setup_writes = []
+setup_sandbox = true
 
 [sandbox]
 # Bash commands run in Claude Code's sandbox: writes stay in the working copy,
@@ -93,6 +100,15 @@ github_app = "pulsar-lucazzola-poseydon"
 # person here. Everybody else's text is kept from the agents. An organization that owns the
 # repository is no person: name its people here.
 people = []
+# Who also controls pulsar from their own control page: start and pause runs, change settings, and
+# make milestones. You always can, unless an organization owns the repository: then name yourself
+# here. A name here has the rights of `people` too.
+control = []
+# Programs that may change the default branch, such as a merge queue or a release bot, as GitHub
+# names them: "renovate[bot]" or "renovate[bot]:<id>". When another one does, pulsar pauses. The
+# agents' app never may. "github-actions[bot]" lets every workflow do it, also one that an agent's
+# branch starts: name it only when no workflow there writes.
+bots = []
 
 [review]
 # Which pull requests the reviewer decides.

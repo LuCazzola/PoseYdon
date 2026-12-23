@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.skills/pulsar/hooks/guard.py\"; said=$?; [ $said -eq 0 ] || [ -z \"$PULSAR_CAN\" ] || exit 2; exit $said"
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.skills/pulsar/hooks/guard.py\"; said=$?; [ $said -eq 0 ] || [ -z \"$PULSAR_CAN\" ] || exit 2; exit $said"
           }
         ]
       }

@@ -62,11 +62,16 @@ PROTECTED = (
 )
 # The sibling plugins' files that decide what passes, kept from agent sessions only: azimuth's
 # rules, settings, tools and git hook; parallax's settings, tools and dependencies. Not
-# `mkdocs.yml`: agents add each new page to its nav.
+# `mkdocs.yml`: agents add each new page to its nav. And what a coding agent loads as instructions
+# by itself, in any folder: the reviewer would follow a file of the change that it judges.
 SIBLINGS = (
     ".skills/azimuth/azimuth.toml",
     ".skills/azimuth/RULES.md",
     ".skills/azimuth/tools/",
+    ".skills/azimuth/tickets/README.md",
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    "AGENTS.md",
     ".githooks/",
     ".claude/",  # hooks, skills and agents: what the next session starts or follows
     ".mcp.json",
@@ -79,15 +84,21 @@ READ_METHOD = re.compile(r"(?:-X|--method)[\s=]*GET\b", re.I)
 FIELD_FLAG = re.compile(r"(?:^|\s)(?:-f|-F|--field|--raw-field|--input)(?:\s|=)")
 
 
+def from_top(path, place):
+    """Whether a changed file touches `place`: it is that file or folder, it is in it, or it stands where
+    a folder above it was, as a link does. Without the case, because some disks do not tell it apart."""
+    path, place = path.casefold(), place.casefold().rstrip("/")
+    return path == place or path.startswith(place + "/") or place.startswith(path + "/")
+
+
 def matches(path, pattern):
     """A name with no `/` is that file at any depth; a single name ending in `/` is that
     folder at any depth; anything else is one path, or one folder, from the top."""
-    parts = path.split("/")
     if "/" not in pattern:
-        return parts[-1] == pattern
+        return path.casefold().split("/")[-1] == pattern.casefold()
     if pattern.endswith("/") and "/" not in pattern[:-1]:
-        return pattern[:-1] in parts[:-1]
-    return path == pattern or (pattern.endswith("/") and path.startswith(pattern))
+        return pattern[:-1].casefold() in path.casefold().split("/")
+    return from_top(path, pattern)
 
 
 def project_config(root):
@@ -97,7 +108,7 @@ def project_config(root):
         import tomllib
     except ImportError:
         return {}
-    text = git(root, "show", f"origin/{default_branch(root)}:.skills/pulsar/config.toml")
+    text = git(root, "show", f"refs/remotes/origin/{default_branch(root)}:.skills/pulsar/config.toml")
     if not text:
         try:
             with open(os.path.join(root, ".skills/pulsar/config.toml")) as handle:
@@ -115,7 +126,15 @@ def strings(values):
 
 
 def project_paths(root):
-    """`[protect] paths`: the files only the human changes, on top of pulsar's own."""
+    """`[protect] paths`: the files only the human changes, on top of pulsar's own. An agent session could
+    move `origin/<default>` in its own clone, so there the runner's note beside the copy has the list."""
+    note = os.environ.get("PULSAR_SESSION")
+    if note and os.environ.get("PULSAR_CAN"):
+        try:
+            with open(note) as handle:
+                return strings(json.load(handle)["protect"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # a runner from before 0.3.17 wrote no list
     return strings(project_config(root).get("protect", {}).get("paths", []))
 
 
@@ -447,7 +466,7 @@ def approves(command):
 
 def is_protected(root, rel_path, agent=True):
     rel_path = rel_path.replace(os.sep, "/")
-    own = any(rel_path == p or (p.endswith("/") and rel_path.startswith(p)) for p in PROTECTED + (SIBLINGS if agent else ()))
+    own = any(from_top(rel_path, p) or matches(rel_path, p) for p in PROTECTED + (SIBLINGS if agent else ()))
     return own or any(matches(rel_path, p) for p in project_paths(root))
 
 
@@ -492,8 +511,7 @@ def git(root, *args):
 
 
 def default_branch(root):
-    ref = git(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-    return ref.split("/", 1)[1] if "/" in ref else "main"
+    return git(root, "symbolic-ref", "refs/remotes/origin/HEAD").removeprefix("refs/remotes/origin/") or "main"
 
 
 NO_QUESTIONS = False  # the session runs in a mode that shows no permission question: refuse instead
@@ -526,7 +544,7 @@ def check_edit(root, tool_input, can):
     rel = os.path.relpath(os.path.realpath(os.path.join(root, path)), os.path.realpath(root))
     if not can:  # a person's session: only pulsar's own files, which decide what the agents do
         rel = rel.replace(os.sep, "/")
-        if any(rel == p or (p.endswith("/") and rel.startswith(p)) for p in PROTECTED):
+        if any(from_top(rel, p) for p in PROTECTED):
             block(f"{rel} is one of pulsar's own files: it decides what the agents do.")
         return
     if rel == ".." or rel.startswith(".." + os.sep):
@@ -549,7 +567,8 @@ def check_push(whole):
 def check_github(command, can):
     if approves(command):
         block("`pulsar approve` is the owner's command; an agent session does not approve.")
-    for part in [part for _, text in commands_of(command) for part in re.split(r"[|;&\n]+", text)]:
+    # A call of `gh` that was read word by word is one command: a `|` in it stands in quotes, as in `--jq '.a | .b'`.
+    for part in [part for name, text in commands_of(command) for part in ([text] if name == "gh" else re.split(r"[|;&\n]+", text))]:
         if re.search(r"\bgit\s+branch\s+(-\S*[dD]\S*|--delete)\b", part):
             names = [a for a in part.split("branch", 1)[1].split() if not a.startswith("-")]
             if any(not work_branch(n) for n in names):
@@ -604,11 +623,32 @@ def main():
         check_edit(root, tool_input, can)
 
 
+def without_words(command, depth=0):
+    """A command without the text that it only carries: a pattern to search for, a commit message, the text of
+    a comment. What cannot be read is taken whole."""
+    if depth > 5:
+        return command
+    try:
+        lines, inner = pipelines(command)
+    except (Unsure, IndexError):
+        return command
+    out = [without_words(one, depth + 1) for one in inner]
+    for part in (part for line in lines for part in line):
+        name, args = program(part.words)
+        if name in ("grep", "egrep", "fgrep", "rg") or name == "pulsar":
+            args = []
+        elif name == "gh" or name == "git" and {"commit", "tag", "notes", "merge"} & set(args[:4]):
+            args = [a for i, a in enumerate(without_texts(args)) if not re.match(r"-\w*m|--message", a) and not re.fullmatch(r"-\w*m|--message", args[i - 1] if i else "")] \
+                if name == "git" else without_texts(args)
+        out.append(" ".join([*[w for w in part.words if ASSIGN.match(w)], name, *args, *part.input]))
+    return "\n".join(out)
+
+
 def check_raw_api(command, can):
     """The rules above read `gh` and `git` commands. An agent that reached GitHub's API another
     way (curl, a script) would pass them, so an agent session reaches it only through `gh`."""
     if can and re.search(r"api\.github\.com|GH_TOKEN|GITHUB_TOKEN|GH_CONFIG_DIR|\bgh\s+auth\s+(token|login|refresh|switch|setup-git)\b"
-                         r"|\bcredential\b", command):
+                         r"|\bgit\b[^\n]*\scredential(-\w+)?\b|\bgit-credential|\bcredential\.", without_words(command)):
         block("agent sessions reach GitHub only through gh and git, never with the token directly.")
 
 

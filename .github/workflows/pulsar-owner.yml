@@ -1,13 +1,17 @@
 # pulsar: posts the status `pulsar/review` on the owner's pull requests, so they merge without the reviewer.
-# No status for a collection branch, for the agents' branches and app, or with `[review] scope = "all"`.
+# In a repository of an organization: on those of the people in `[trust] control` of config.toml.
+# Everybody else's waits for the reviewer or for `pulsar approve`. No status for a collection branch, for
+# the agents' branches and app, or with `[review] scope = "all"`. And none for a pull request into another
+# branch than the default one: the status is the commit's, and that branch can hold what nobody reviewed.
 # `pull_request_target` runs this file from the base branch: a pull request cannot change its judge.
 name: pulsar owner
 on:
   pull_request_target:
-    types: [opened, reopened, synchronize]
+    types: [opened, synchronize]  # not `reopened`: who opens it again says nothing of the commits
 permissions:
   statuses: write
   contents: read
+  pull-requests: read
 jobs:
   owner:
     # A branch under agents/pulsar/ is pulsar's (claude/ in installs made before). A pull
@@ -21,25 +25,76 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.event.pull_request.head.sha }}
           BASE: ${{ github.event.repository.default_branch }}
+          INTO: ${{ github.event.pull_request.base.ref }}
+          OWNER_TYPE: ${{ github.event.repository.owner.type }}
+          OWNER_ID: ${{ github.event.repository.owner.id }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
+          AUTHOR_ID: ${{ github.event.pull_request.user.id }}
           SENDER: ${{ github.event.sender.login }}
+          SENDER_ID: ${{ github.event.sender.id }}
           NUMBER: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.ref }}
+        # Every fault ends with no status: the pull request then waits, and nothing passes by mistake.
         run: |
-          config="$(gh api "repos/$REPO/contents/.skills/pulsar/config.toml?ref=$BASE" -H "Accept: application/vnd.github.raw" || true)"
-          if printf '%s\n' "$config" | grep -Eq '^[[:space:]]*scope[[:space:]]*=[[:space:]]*"all"'; then
-            echo "[review] scope is \"all\": the reviewer decides this pull request."
-            exit 0
-          fi
-          app="$(printf '%s\n' "$config" | sed -n 's/^[[:space:]]*github_app[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
-          if [ -n "$app" ]; then
-            # Fails closed: without the list of commits, no status.
-            logins="$(gh api "repos/$REPO/pulls/$NUMBER/commits?per_page=100" --paginate --jq '.[] | .author.login, .committer.login')" \
-              || { echo "The commits of this pull request could not be read: no status. Run the job again."; exit 1; }
-          fi
-          if [ -n "$app" ] && { [ "$AUTHOR" = "$app[bot]" ] || [ "$SENDER" = "$app[bot]" ] \
-            || printf '%s\n' "$logins" | grep -Fqx "$app[bot]"; }; then
-            echo "The agents' app ($app[bot]) opened or changed this pull request, so it gets no status as the owner's."
-            exit 0
-          fi
-          gh api "repos/$REPO/statuses/$SHA" -f state=success -f context=pulsar/review \
-            -f description="The owner's pull request: pulsar does not review it"
+          python3 -I - <<'END'
+          import json, os, re, subprocess, sys, time, tomllib, urllib.parse
+          env = os.environ
+
+          def gh(*args):
+              done = subprocess.run(["gh", "api", *args], capture_output=True, text=True)
+              if done.returncode:
+                  sys.exit(f"GitHub gave no answer, so there is no status. Run the job again. {done.stderr.strip()[:200]}")
+              return done.stdout
+
+          def no(why):
+              print(f"No status: {why}")
+              sys.exit(0)
+
+          if env["INTO"] != env["BASE"]:
+              no(f"it goes into {env['INTO']}, not into {env['BASE']}. `pulsar approve` passes it.")
+          config = tomllib.loads(gh(f"repos/{env['REPO']}/contents/.skills/pulsar/config.toml?ref={env['BASE']}", "-H", "Accept: application/vnd.github.raw"))
+          if config.get("review", {}).get("scope", "agents") != "agents":
+              no('`[review] scope` is not "agents", so the reviewer decides this pull request.')
+          named = config.get("trust", {}).get("control", [])
+          named = [n for n in named if isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9-]+(:[1-9][0-9]*)?", n)] if isinstance(named, list) else []
+
+          def passes(login, number):
+              """The owner by the account's id. In an organization: a name in the list, and its id where the list gives one."""
+              if not login or not str(number or "").isdigit():
+                  return False
+              if env["OWNER_TYPE"] == "User":
+                  return str(number) == env["OWNER_ID"]
+              return any(n.partition(":")[0].lower() == login.lower() and n.partition(":")[2] in ("", str(number)) for n in named)
+
+          for what, login, number in (("opened", env["AUTHOR"], env["AUTHOR_ID"]), ("changed", env["SENDER"], env["SENDER_ID"])):
+              if not passes(login, number):
+                  no(f"{login} {what} this pull request, and only the owner's pass without a review. It waits for the reviewer or `pulsar approve`.")
+          # An author's line can name anybody. GitHub's own record says who pushed: each push since the branch left the base.
+          for wait in (0, 5, 15, 30):  # the record can come some seconds after the push
+              time.sleep(wait)
+              pushes = json.loads(gh(f"repos/{env['REPO']}/activity?ref=refs/heads/{urllib.parse.quote(env['HEAD'], safe='/')}&per_page=100"))
+              if pushes and pushes[0].get("after") == env["SHA"]:
+                  break
+          else:
+              no("GitHub's record of pushes does not show its last commit.")
+          made = [p for p in pushes if p.get("activity_type") == "branch_creation"][:1]
+          if not made and len(pushes) >= 100:
+              no("it has too many pushes to read them all.")
+          for push in pushes[:pushes.index(made[0]) + 1] if made else pushes:
+              who = push.get("actor") or {}
+              if not passes(who.get("login"), who.get("id")):
+                  no(f"{who.get('login')} pushed to this branch.")
+          commits = [commit for page in (1, 2, 3)
+                     for commit in json.loads(gh(f"repos/{env['REPO']}/pulls/{env['NUMBER']}/commits?per_page=100&page={page}"))]
+          if not commits or len(commits) >= 250 or commits[-1]["sha"] != env["SHA"]:
+              no("its commits cannot all be read.")
+          for commit in commits:
+              author, committer = commit.get("author") or {}, commit.get("committer") or {}
+              if not passes(author.get("login"), author.get("id")):
+                  no(f"commit {commit['sha'][:7]} is not the owner's, as GitHub tells it. If it is yours, add its email address to your GitHub account.")
+              if committer.get("login") != "web-flow" and not passes(committer.get("login"), committer.get("id")):
+                  no(f"somebody else made commit {commit['sha'][:7]}.")
+          gh(f"repos/{env['REPO']}/statuses/{env['SHA']}", "-f", "state=success", "-f", "context=pulsar/review",
+             "-f", "description=The owner's pull request: pulsar does not review it")
+          print("The status is posted.")
+          END
