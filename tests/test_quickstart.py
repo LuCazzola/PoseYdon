@@ -602,6 +602,48 @@ def test_rig_matches_the_dataset(request):
         Rig.from_files(source / "rest.bvh", [], manifest)
 
 
+def test_a_rig_without_a_training_clip_is_refused(request, tmp_path):
+    """A rig whose clips all have one frame gets no statistics: stage 2 refuses it, and `Rig.load` says why.
+
+    A velocity needs two frames, so `rest` alone gives no feature frame. A corpus built before stage 2 refused such a
+    rig still holds its statistics, and `Rig.load` refuses those too.
+    """
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the rig without a training clip is built on the synthetic corpus")
+    import dataclasses  # noqa: PLC0415 - only this test replaces a saved statistic with NaN
+    from poseydon import Rig  # noqa: PLC0415 - imported here, so a missing `Rig` fails these tests alone
+    from poseydon.build.pipeline import BuildConfig, build_all  # noqa: PLC0415 - only this test runs stage 2 on a copy
+    from poseydon.config import CorpusConfig  # noqa: PLC0415 - only this test builds a config for a copy of the corpus
+    from poseydon.data.normalize import Normalizer  # noqa: PLC0415 - only this test edits a saved statistic
+
+    empty, usual = synthetic.RIGS[0].name, synthetic.RIGS[1].name
+    corpus = tmp_path / "corpus"
+    shutil.copytree(synthetic.ROOT, corpus)
+    for path in (corpus / "clips" / empty).iterdir():
+        if path.stem != "rest":
+            path.unlink()
+    config = load(CorpusConfig, "build", ["--data", synthetic.NAME, f"--data.paths.root={corpus}",
+                  f"--data.paths.rigs={corpus / 'rigs'}", f"--data.paths.index={corpus / 'index.jsonl'}"])
+    result = build_all(BuildConfig.from_config(config))
+
+    assert len(result.failures) == 1, f"stage 2 failures: {result.failures}"
+    assert empty in result.failures[0] and "no training clip" in result.failures[0], result.failures[0]
+    assert not (corpus / "rigs" / empty / "stats.npz").exists(), "a statistics file an earlier build left is still there"
+
+    rig = Rig.load(corpus, usual)
+    features = rig.features(rig.prepare(BVH.read(synthetic.RAW / "source" / usual / "walk.bvh").to_animation()))
+    assert len(features) > 0, f"{usual}: no feature frame"
+    assert np.isfinite(features).all(), f"{usual}: features are not finite"
+    with pytest.raises(FileNotFoundError, match=f"{empty}: no statistics"):
+        Rig.load(corpus, empty)
+
+    stored = Normalizer.load(synthetic.ROOT / "rigs" / empty / "stats.npz")
+    stale = dataclasses.replace(stored, mean=np.full_like(stored.mean, np.nan), std=np.full_like(stored.std, np.nan))
+    stale.save(corpus / "rigs" / empty / "stats.npz")
+    with pytest.raises(ValueError, match=f"{empty}.*no training clip"):
+        Rig.load(corpus, empty)
+
+
 GUIDE = Path("docs/parallax/pages/user-guide/index.md")
 SNIPPET_LINES = 15
 

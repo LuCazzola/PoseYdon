@@ -174,13 +174,21 @@ class Rig:
         contact: Mapping | None = DEFAULT_CONTACT,
         rigs_dir: str | Path | None = None,
     ) -> Rig:
-        """A `Rig` from a prepared corpus, with the statistics its models are trained on."""
+        """A `Rig` from a prepared corpus, with the statistics its models are trained on.
+
+        A rig with no statistics, or with statistics that are not finite because it has no training clip, raises.
+        """
         corpus = Path(corpus)
         rigs_dir = Path(rigs_dir) if rigs_dir is not None else corpus / "rigs"
         record = RigRecord.load(corpus, rig, layout=reduction_layout(blocks), rigs_dir=rigs_dir)
         # Without it the chain is empty, and `prepare` would return the raw clip.
         if not (rigs_dir / rig / "preproc.npz").is_file():
             raise FileNotFoundError(rigs_dir / rig / "preproc.npz")
+        stats = rigs_dir / rig / "stats.npz"
+        if not stats.is_file():
+            raise FileNotFoundError(
+                f"{rig}: no statistics at {stats}: stage 2 did not run for this rig or refused it, and `poseydon prepare` says why"
+            )
         folder = corpus / "clips" / rig
         first = next(iter(sorted(folder.glob("*.npz"))), None)
         if first is None:
@@ -189,10 +197,16 @@ class Rig:
             fps = float(data["fps"])
         with np.load(rigs_dir / rig / "skeleton.npz", allow_pickle=True) as data:
             full = _skeleton(data["offsets"], data["parents"], [str(n) for n in data["names"]], fps)
+        normalizer = Normalizer.load(stats)
+        # A corpus built before stage 2 refused such a rig still holds the file.
+        if not (np.isfinite(normalizer.mean).all() and np.isfinite(normalizer.std).all()):
+            raise ValueError(
+                f"{rig}: its statistics are not finite, because it has no training clip (a clip of two frames or more) in {corpus}"
+            )
         return cls(
             SkeletonManifest.load(rigs_dir / rig / "manifest.yaml", contact_defaults(contact)),
             record,
-            Normalizer.load(rigs_dir / rig / "stats.npz"),
+            normalizer,
             apply_reduction(full, record.reduction),
             tuple(blocks),
         )
