@@ -44,6 +44,10 @@ Biped character of Truebones does. So the reader keeps every move, and this sepa
 bones rigid. Every dataset config pins the other joints to their rest offsets. Ingest never cuts a
 clip into pieces.
 
+With `joint_translation: fit`, the stage `enforce_rigid` fits these offsets on the character's clips instead.
+A generated clip then comes back with them in a GLB or FBX, or on joints with position channels.
+No config turns this on.
+
 <div markdown="0">
 <svg class="parallax-fig" viewBox="0 0 440 170" role="img"
      aria-label="Four arrays. Rotations (F, J, 4) and positions (F, J, 3) exist for each frame. Offsets (J, 3) and parents (J) exist once.">

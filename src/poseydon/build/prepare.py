@@ -732,6 +732,16 @@ def _with_root(anim: RigidBodyAnimation, root_pos: np.ndarray) -> RigidBodyAnima
     )
 
 
+def _by_name(value: np.ndarray, names, anim: Animation) -> np.ndarray:
+    """The rows of ``value`` (joints, 3), which are in the order of the fitted ``names``, in the order of ``anim``'s joints."""
+    names = [str(n) for n in names]
+    if differ := sorted(set(names) ^ set(anim.names)):
+        raise ValueError(
+            f"this animation's joints differ from the rig `enforce_rigid` was fitted to: {', '.join(differ[:4])}"
+        )
+    return value[[names.index(n) for n in anim.names]]
+
+
 @dataclass(frozen=True)
 class EnforceRigid(PrepareStage):
     """Impose the rigid-bone assumption, recording the source channel layout.
@@ -759,6 +769,8 @@ class EnforceRigid(PrepareStage):
     known-correct answer is the wrong default for a production pipeline.
     """
 
+    #: ``"drop"`` pins each joint to its rest offset, ``"error"`` refuses a clip that leaves it. ``"fit"`` drops too, onto
+    #: offsets fitted on the rig's clips (`fit_evidence`), which a clip with no record then comes back at. Off in every config.
     joint_translation: str = "drop"
     #: The source file's real channel layout, recorded verbatim by `fit` in preference to inferring one (see the class
     #: docstring). `None` falls back to the inference, for callers with no file to hand (tests, synthetic rigs).
@@ -770,11 +782,25 @@ class EnforceRigid(PrepareStage):
     scope: ClassVar[str] = RIG
     clip_keys: ClassVar[tuple[str, ...]] = ("dropped",)
 
+    def __post_init__(self) -> None:
+        if self.joint_translation not in ("error", "drop", "fit"):
+            raise ValueError(
+                f"`enforce_rigid`: joint_translation must be 'error', 'drop' or 'fit', got {self.joint_translation!r}"
+            )
+
+    @property
+    def uses_evidence(self) -> bool:
+        return self.joint_translation == "fit"
+
     def record(self, anim: Animation, params: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
         """``dropped`` (frames, joints, 3): the translation `apply` takes off each
         non-root joint, beyond its offset (the root's row is zero), joints in
         the order of the fitted ``names``."""
-        dropped = anim.translations - anim.offsets[np.newaxis]
+        if "offsets" in params:
+            dropped = anim.translations - _by_name(params["offsets"], params["names"], anim)
+            dropped = dropped[:, [anim.names.index(str(n)) for n in params["names"]]]
+        else:
+            dropped = anim.translations - anim.offsets[np.newaxis]
         dropped[:, 0] = 0.0
         return {"dropped": dropped}
 
@@ -782,17 +808,39 @@ class EnforceRigid(PrepareStage):
         # A prepared clip read back from its BVH lists joints depth-first, not in this order.
         return {**self._channels(anim), "names": np.array(anim.names)}
 
+    def fit_evidence(self, anim: Animation, resolved: Any, evidence: RigEvidence) -> dict[str, np.ndarray]:
+        """`fit`, with ``offsets``: per joint and axis, the median over the clips of each clip's mean translation.
+        A one-frame clip is a pose and does not vote. The root moves, so its row stays the rest pose's."""
+        clips = [c for c in evidence.clips if c.n_frames > 1]
+        if not clips:
+            raise ValueError("`enforce_rigid` with `joint_translation: fit` needs a clip of two frames or more")
+        fitted = np.median(np.stack([c.translations.mean(axis=0) for c in clips]), axis=0)
+        fitted[0] = anim.offsets[0]
+        return {**self.fit(anim, resolved), "offsets": fitted, "rest_offsets": anim.offsets.copy()}
+
     def apply(self, anim: Animation, params: dict[str, np.ndarray]) -> Animation:
+        if "offsets" in params:
+            return RigidBodyAnimation.from_root_motion(
+                rotations=anim.rotations, root_pos=anim.translations[:, 0],
+                offsets=_by_name(params["offsets"], params["names"], anim),
+                parents=anim.parents, names=anim.names, fps=anim.fps,
+            )
         return anim.as_rigid_body(joint_translation=self.joint_translation)
 
     def invert(self, anim: Animation, params: dict[str, np.ndarray]) -> Animation:
         dropped, names = params.get("dropped"), [str(n) for n in params.get("names", ())]
-        if dropped is None or len(dropped) != anim.n_frames or sorted(names) != sorted(anim.names):
-            # generated motion, or another clip's record
+        if sorted(names) != sorted(anim.names):
             return anim
+        # no record: generated motion, or another clip's
+        replayed = dropped is not None and len(dropped) == anim.n_frames
+        if not replayed and "offsets" not in params:
+            return anim
+        back = [names.index(n) for n in anim.names]
         return Animation(
-            rotations=anim.rotations, translations=anim.translations + dropped[:, [names.index(n) for n in anim.names]],
-            offsets=anim.offsets,
+            rotations=anim.rotations,
+            translations=anim.translations + dropped[:, back] if replayed else anim.translations,
+            # the stages before this one, and the writers, read the rig's own bind here
+            offsets=params["rest_offsets"][back] if "offsets" in params else anim.offsets,
             parents=anim.parents, names=anim.names, fps=anim.fps,
         )
 
