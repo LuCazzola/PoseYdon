@@ -398,9 +398,10 @@ motion = pipe.generate(rig, frames=60, controls=[MyControl()])
 - `inbetween`, `blend` and `retarget` take `controls=` too. Your controls run after the controls of the operation.
 - The pipeline gives your model the inputs that the checkpoint was trained with. When your model requires another
   one, the method stops with an error that names it.
-- `blend` and `retarget` need a model with a method `encode(x, cond, masks=None)`. It returns two values: the summary
-  of the clip, with its frames on the first axis, and a dictionary. Its `forward` must read the summary from
-  `cond["z_sem"]`. A model that does not read it gives a clip that ignores the input clips.
+- `blend` and `retarget` need a model with a method `encode(x, cond)`. It returns the summary of the clip as one tensor,
+  with its frames on the first axis. It can also return a tuple that starts with that tensor. Its `forward` must read
+  the summary from `cond["z_sem"]`. A model that does not read it gives a clip that ignores the input clips.
+- When `encode` has an argument `masks=None`, a blend gives it the masks of the clip. A retarget does not.
 - A registration is needed only to name a part in a config.
 
 ## Follow one clip, chapter by chapter { data-kicker="How to read this guide" }

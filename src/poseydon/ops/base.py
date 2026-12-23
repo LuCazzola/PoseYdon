@@ -7,6 +7,7 @@ Operation, not a new sampling loop.
 
 from __future__ import annotations
 
+import inspect
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 
@@ -92,6 +93,33 @@ def first_frames(clip: MotionBatch | None, name: str, frames: int) -> tuple[torc
     if clip.n_frames < frames:
         raise ValueError(f"`{name}` has {clip.n_frames} frames, fewer than the {frames} to sample")
     return clip.x[..., :frames], Masks(frames=clip.masks.frames[:, :frames], joints=clip.masks.joints)
+
+
+def semantic_latent(model: Denoiser, x: torch.Tensor, cond: Cond, masks: Masks | None = None) -> torch.Tensor:
+    """The clip's semantic latent from ``model.encode``; what `blend` and `retarget` need of a model.
+
+    ``encode(x, cond)`` returns the latent as one tensor, as `LatentDenoiser` declares, or a tuple with that tensor
+    first, as `MoDiffAE` does with its KL terms; anything else is a `TypeError`. The latent's first axis is the frames.
+    A blend given another ``frame_dim`` reads that axis; `MotionPipeline.blend` has no such argument. An ``encode``
+    with an argument named ``masks``, with a default, gets the clip's masks from a blend; a retarget passes none.
+
+    ``forward`` gets a ``z_t`` in feature space, ``(B, J, D, T)``, and must read the latent at ``cond["z_sem"]``.
+    ``decode`` is not called. A model that ignores ``z_sem`` ignores the input clips, and nothing here can detect that.
+    """
+    # The caller has already refused a model with no `encode`, each with its own message.
+    encode = model.encode
+    takes_masks = "masks" in inspect.signature(encode).parameters
+    out = encode(x, cond, masks=masks) if masks is not None and takes_masks else encode(x, cond)
+    latent = out[0] if isinstance(out, tuple) and out else out
+    if not isinstance(latent, torch.Tensor):
+        what = type(out).__name__
+        if isinstance(out, tuple):
+            what = f"a tuple that starts with {type(out[0]).__name__}" if out else "an empty tuple"
+        raise TypeError(
+            f"{type(model).__name__}.encode returned {what}: it must return the clip's latent as a tensor, "
+            "or a tuple with that tensor first"
+        )
+    return latent
 
 
 OPERATIONS: Registry[Operation] = Registry("operation")

@@ -45,7 +45,7 @@ from poseydon.data.dataset import MotionDataset
 from poseydon.export.rig import RigRecord
 from poseydon.features import reconstruct
 from poseydon.io.bvh import BVH
-from poseydon.models import MODELS
+from poseydon.models import MODELS, LatentDenoiser, Prediction
 from poseydon.ops import Blend
 from poseydon.ops.retarget_run import _whole_clip, decode_positions, find_clip, find_clip_of_rig
 from poseydon.sampling.base import SAMPLERS, Control
@@ -1111,7 +1111,7 @@ def test_commands_run_through_the_pipeline(anytop_run, tmp_path, request, capsys
 
 
 def test_pipeline_operations_refuse(anytop_run, modiffae_run, request):
-    """What `inbetween`, `blend` and `retarget` refuse."""
+    """What `inbetween`, `blend` and `retarget` refuse, and that a model of the user's own with an `encode` runs."""
     if request.config.getoption("--dataset") != synthetic.NAME:
         pytest.skip("the pipeline is probed on the synthetic corpus")
     from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
@@ -1152,6 +1152,50 @@ def test_pipeline_operations_refuse(anytop_run, modiffae_run, request):
         anytop.inbetween(rig, rig.rest, head=0, tail=0, keep_last=False)
     with pytest.raises(ValueError, match="keep_last"):
         modiffae.retarget(rig, rig.rest, rig, keep_last=False)
+
+    class Own(LatentDenoiser):
+        def encode(self, x0, cond):
+            return x0.mean(dim=(1, 2)).T[:, :, None, None]
+
+        def decode(self, z0, cond):
+            return z0
+
+        def forward(self, z_t, t, cond, masks=None):
+            return Prediction(out=0.5 * z_t + cond["z_sem"].permute(1, 2, 3, 0))
+
+    class Ten(Own):
+        def encode(self, x0, cond):
+            return 10 * super().encode(x0, cond)
+
+    class Masked(Own):
+        def encode(self, x0, cond, masks=None):
+            return super().encode(x0, cond) * (1 if masks is None else 10)
+
+    class Dict(Own):
+        def encode(self, x0, cond):
+            return {"latent": super().encode(x0, cond)}
+
+    turn = rig.prepare(BVH.read(synthetic.RAW / "source" / name / "turn.bvh").to_animation())
+
+    def run(model, method: str, *clips) -> np.ndarray:
+        modiffae.model = model().eval()
+        got = getattr(modiffae, method)(rig, *clips)
+        place = got.global_positions()
+        assert got.n_frames == good.anim.n_frames and np.isfinite(place).all(), f"{model.__name__}.{method}"
+        return place
+
+    def off(mine: np.ndarray, theirs: np.ndarray) -> float:
+        return np.abs(mine - theirs).max() / np.ptp(theirs[0], axis=0).max()
+
+    mixed, pinned = run(Own, "blend", good, turn), run(Own, "retarget", good, rig)
+    assert off(mixed, run(Own, "blend", good, good)) > 100 * SAME, "blend ignores the target clip"
+    assert off(run(Ten, "retarget", good, rig), pinned) > 100 * SAME, "retarget ignores the latent"
+    assert off(run(Masked, "blend", good, turn), mixed) > 100 * SAME, "blend gives no masks to an `encode` naming them"
+    np.testing.assert_array_equal(run(Masked, "retarget", good, rig), pinned)
+
+    for method, clips in (("blend", (good, good)), ("retarget", (good, rig))):
+        with pytest.raises(TypeError, match=r"Dict\.encode returned dict"):
+            run(Dict, method, *clips)
 
 
 def test_pipeline_takes_own_parts(anytop_run, modiffae_run, request):

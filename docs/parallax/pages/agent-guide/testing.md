@@ -81,6 +81,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   `decode_positions` refuses a reconstruction without rotations, with the reason.
 - `test_pipeline_operations_refuse`, on `synthetic` only: a model without an encoder, MoDiffAE in-betweening, a rig or
   a clip prepared by another chain, impossible `head` and `tail` counts, and a one-frame clip with `keep_last=False`.
+  A model of the user's own whose `encode` returns one tensor blends and retargets, and one whose `encode` returns a
+  dict is refused.
 - `test_pipeline_refusals`, on `synthetic` only: what a `MotionPipeline` refuses, a checkpoint with no recorded chain,
   and one trained with joint names.
 - `test_commands_run_through_the_pipeline`, on `synthetic` only: with no checkpoint, `poseydon sample` writes three
