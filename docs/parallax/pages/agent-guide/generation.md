@@ -116,3 +116,5 @@ meaning. Both sides are filled with the schema's defaults before they are compar
 key an older recipe never recorded compares as its default, today's default and not the
 one in force when it trained. A recorded block that no longer decodes (an argument since
 removed, a block without its `type:`) is reported as a mismatch.
+The recipe also holds the `prepare` chain and the contact thresholds, which `check_recipe`
+does not compare. `MotionPipeline.from_checkpoint` (`src/poseydon/pipeline.py`) builds from the recipe alone.

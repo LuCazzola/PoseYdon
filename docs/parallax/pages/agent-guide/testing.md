@@ -52,7 +52,7 @@ part of the library, break that part and watch a synthetic run go red; where rea
 machine, the same break must go red there too. Neither corpus reads an FBX file, grounds on a mesh
 (`ground: mesh`) or builds a Truebones rest asset: those run only on the real corpora.
 
-`tests/test_quickstart.py` holds six tests ([what they assert](../user-guide/verification.md)):
+`tests/test_quickstart.py` holds these tests ([what they assert](../user-guide/verification.md)):
 
 - `test_quickstart`, once per registered model, on `synthetic` only. The corpus has no joint-name cache,
   so `joint_names` must fail on the first clip and name the cache path in the corpus's own `cache_dir`.
@@ -68,6 +68,12 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   `operation: {type: inbetween, ...}` in 4 strided steps, whose last is not step 0, and the held frames must be within
   `HELD` of the clip's frames, root-relative, as a fraction of its extent. Last the model generates on each rig. Every
   exported file must have the source rig's structure and the frame count asked.
+- `test_pipeline_matches_sample`, on `synthetic` only: `MotionPipeline.generate` gives the clip `poseydon sample`
+  writes, on both rigs, and another seed gives another clip. In `test_guide_snippets`, the block that holds
+  `MotionPipeline` must give an `Animation` on the rig and one on the source rig, with the asked frames, and leave no
+  new file in the folder.
+- `test_pipeline_refusals`, on `synthetic` only: what a `MotionPipeline` refuses, a checkpoint with no recorded chain,
+  and one trained with joint names.
 - `test_rig_matches_the_dataset`: a `Rig` made from the raw files and one loaded from the prepared corpus give the
   features `MotionDataset` gives, on every moving clip of `synthetic`. A loaded one gives them on `synthetic_glb` too,
   whose chain reorders the joints (`bfs_order`), on the clips no `clips:` op cut. There `Rig.restore` must also bring
