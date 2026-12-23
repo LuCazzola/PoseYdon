@@ -20,6 +20,8 @@ Some packages do not list every submodule the tooling imports yet (`poseydon.bui
 
 ::: poseydon.config
 
+::: poseydon.judge
+
 ::: poseydon.rig
 
 ::: poseydon.pipeline

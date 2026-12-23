@@ -13,6 +13,7 @@ __all__ = [
     "features",
     "ingest",
     "io",
+    "judge",
     "losses",
     "models",
     "ops",

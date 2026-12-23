@@ -9,16 +9,19 @@ Each takes the config its command loads (`poseydon.config.load` with the same ``
     run = train(load(TrainConfig, "train", ["--data", "truebones"]))
     clips = sample(load(SampleConfig, "sample", ["--data", "truebones"]), checkpoint=run / "checkpoints" / "last.ckpt")
     export(clips[0], corpus="data/truebones", rig="Dog", out="dog.bvh", representation="source")
+
+`judge` takes the files `sample` and `export` write, and no config.
 """
 
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 from poseydon.build.run import prepare
 
-__all__ = ["export", "prepare", "sample", "train"]
+__all__ = ["export", "judge", "prepare", "sample", "train"]
 
 
 def train(config, out: str | Path = "runs", resume: str | Path | None = None, progress_bar: bool = True) -> Path:
@@ -236,6 +239,96 @@ def export(
         # With no user BVH layout to honour, a leaf keeps its rotation (an FBX or GLB source gives it one).
         BVH.from_animation(anim, channels=channels, leaf_rotations=channels is None).write(out)
     return Path(out)
+
+
+def judge(
+    clips: Iterable[str | Path],
+    corpus: str | Path,
+    rig: str | None = None,
+    *,
+    layout: str = "rot6d_joint",
+    representation: str | None = None,
+    rigs_dir: str | Path | None = None,
+) -> list[dict]:
+    """Every registered judge's verdict on each of ``clips`` (``.npz`` or BVH), with no reference clip.
+
+    Returns one ``{"clip", "judge", "value", "threshold", "pass"}`` per clip and judge, clips in the order given and
+    judges by name (`poseydon.judge.JUDGES`). A clip that is not finite has the value None and does not pass.
+
+    ``rig`` is the clips' rig in the prepared ``corpus``; without it, each file's name gives it (``<rig>__...`` from
+    `sample`, ``...__to__<rig>`` from ``retarget``), else its folder's. ``representation`` is the space the clips stand
+    in, ``"prepared"`` or ``"source"``; without it, an ``.npz`` is prepared and a BVH is found out from its joints and
+    size. ``layout`` and ``rigs_dir`` are `export`'s. Raises `ValueError` for a file that cannot be judged, with no
+    verdict on the others: a list with a hole would read as a pass.
+    """
+    from poseydon.judge import JUDGES, judge_clip, stands_in_source
+    from poseydon.rig import Rig
+
+    if representation not in (None, "prepared", "source"):
+        raise ValueError(f"representation is `prepared` or `source`, not {representation!r}")
+    if isinstance(clips, (str, Path)):
+        clips = [clips]
+    folder = Path(rigs_dir) if rigs_dir is not None else Path(corpus) / "rigs"
+    judges = {name: JUDGES.build(name) for name in JUDGES.names()}
+    rigs: dict[str, Rig] = {}
+    if rig is None:
+        known = sorted((m.parent.name for m in folder.glob("*/manifest.yaml")), key=len, reverse=True)
+    verdicts = []
+    for path in map(Path, clips):
+        if path.suffix.lower() not in (".bvh", ".npz"):
+            raise ValueError(f"{path}: a clip to judge is a `.npz` or a `.bvh` file")
+        name = rig if rig is not None else _rig_of(path, known)
+        anim = _read_motion(path)
+        if name not in rigs:
+            rigs[name] = Rig.load(corpus, name, blocks=(layout,), rigs_dir=rigs_dir)
+        try:
+            if representation is None:
+                source = path.suffix.lower() == ".bvh" and stands_in_source(anim, rigs[name])
+            else:
+                source = representation == "source"
+            results = judge_clip(anim, rigs[name], judges.values(), source=source)
+        except ValueError as error:
+            raise ValueError(f"{path}: {error}") from error
+        verdicts += [
+            {"clip": str(path), "judge": kind, "value": value, "threshold": one.threshold, "pass": passed}
+            for kind, (one, value, passed) in zip(judges, results)
+        ]
+    return verdicts
+
+
+def _read_motion(path: Path):
+    """The animation in a ``.bvh`` or ``.npz`` file; `ValueError` naming the file when it holds none."""
+    import pickle
+    import zipfile
+    import zlib
+
+    from poseydon.core.animation import Animation
+    from poseydon.io.bvh import BVH, BvhParseError
+
+    try:
+        return BVH.read(path).to_animation() if path.suffix.lower() == ".bvh" else Animation.load(path)
+    except (BvhParseError, LookupError, TypeError, ValueError, EOFError, zipfile.BadZipFile, pickle.UnpicklingError,
+            zlib.error) as error:
+        raise ValueError(f"{path} does not hold a motion: {error}") from error
+
+
+def _rig_of(path: Path, rigs: list[str]) -> str:
+    """The rig a clip's place names, among ``rigs``, longest name first: ``...__to__<rig>``
+    (``retarget``), else ``<rig>__...`` (`sample`), else the clip's folder (a corpus clip). The longest name wins."""
+    import re
+
+    from poseydon.ops.retarget_run import SEPARATOR
+
+    stem = re.sub(r"(\.anim)?\.npz$|\.bvh$", "", path.name, flags=re.IGNORECASE)
+    for name in rigs:
+        if stem.endswith(f"{SEPARATOR}{name}"):
+            return name
+    for name in rigs:
+        if stem.startswith(f"{name}__"):
+            return name
+    if path.absolute().parent.name in rigs:
+        return path.absolute().parent.name
+    raise ValueError(f"{path}: the file names no rig of the corpus; pass `rig` (`--rig`)")
 
 
 def _checkpoint_recipe(config, checkpoint: str | Path | None, verb: str):

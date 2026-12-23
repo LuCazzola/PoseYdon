@@ -171,6 +171,18 @@ class MaxLength(ClipOp):
         return out
 
 
+def activity(positions: np.ndarray, top_k_ratio: float = 0.25, top_k_min: int = 2) -> tuple[float, float]:
+    """``(topk, root)`` of ``(F, J, 3)`` positions, UniMate's spread metric: the std over frames of the root-relative
+    joint positions, the mean of the top ``top_k_ratio`` of joints (at least ``top_k_min``), and the root's own std."""
+    root = float(np.linalg.norm(positions[:, 0].std(axis=0)))
+    topk = 0.0
+    if positions.shape[1] > 1:
+        spread = np.linalg.norm((positions[:, 1:] - positions[:, :1]).std(axis=0), axis=-1)
+        k = min(max(top_k_min, round(top_k_ratio * len(spread))), len(spread))
+        topk = float(np.partition(spread, -k)[-k:].mean())
+    return topk, root
+
+
 @CLIP_OPS.register("low_activity")
 class LowActivity(ClipOp):
     """Drop a clip whose most active joints and root both barely move (UniMate's spread metric:
@@ -185,13 +197,7 @@ class LowActivity(ClipOp):
         self.keep = set(_lines(keep_file))
 
     def windows(self, anim, clip_id):
-        pos = anim.global_positions()
-        root = float(np.linalg.norm(pos[:, 0].std(axis=0)))
-        topk = 0.0
-        if pos.shape[1] > 1:
-            spread = np.linalg.norm((pos[:, 1:] - pos[:, :1]).std(axis=0), axis=-1)
-            k = min(max(self.k_min, round(self.ratio * len(spread))), len(spread))
-            topk = float(np.partition(spread, -k)[-k:].mean())
+        topk, root = activity(anim.global_positions(), self.ratio, self.k_min)
         if topk < self.threshold and root < self.threshold and clip_id not in self.keep:
             return f"topk={topk:.4f}, root={root:.4f} < {self.threshold}"
         return [(0, anim.n_frames, 1)]

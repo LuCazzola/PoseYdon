@@ -31,9 +31,10 @@ both sits the repo's infrastructure: `.github/`, `.githooks/` and `.skills/`, li
 | Training | `src/poseydon/training` | config to objects (`build.py`), `MotionTask`, Lightning wrappers, retarget validation and its metrics, the checkpoint recipe |
 | Export | `src/poseydon/export` | `RigRecord`: moving a clip between model view, prepared and source |
 | Configuration | `src/poseydon/config.py` | the draccus schemas (`DataConfig`, `TrainConfig`, `SampleConfig`, ...) over `configs/`, and the `--key value` overrides; each registered component's config is generated from its constructor (`src/poseydon/core/registry.py`) |
-| Python API | `src/poseydon/api.py` | `prepare`, `train`, `sample`, `export`: the quickstart's four steps as functions of a loaded config, which the commands of those names call |
+| Python API | `src/poseydon/api.py` | `prepare`, `train`, `sample`, `export`: the quickstart's four steps as functions of a loaded config, which the commands of those names call; `judge`: every judge's verdict on clip files, with no config |
 | One rig in Python | `src/poseydon/rig.py` | `Rig`: prepare, features, recover and restore for one character, made from files or loaded from a corpus |
-| CLI | `src/poseydon/cli.py` | `poseydon ingest / prepare / train / sample / retarget / export / list` |
+| Judges | `src/poseydon/judge.py` | `JUDGES`: six questions about a clip, answered in bone lengths with no reference clip; `judge_clip` asks them, `stands_in_source` finds the space a clip stands in |
+| CLI | `src/poseydon/cli.py` | `poseydon ingest / prepare / train / sample / retarget / export / judge / list` |
 
 ## Tooling
 
