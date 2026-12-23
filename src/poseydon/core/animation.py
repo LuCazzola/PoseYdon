@@ -31,9 +31,8 @@ class Animation:
 
     Attributes:
         rotations:    ``(F, J, 4)`` local rotations, scalar-last quaternions.
-        translations: ``(F, J, 3)`` per-frame local translation of each joint
-            from its parent. Joint 0 has no parent, so its entry is the
-            root's GLOBAL position.
+        translations: ``(F, J, 3)`` per-frame local translation of each joint from its parent. Joint 0 has no parent, so
+            its entry is the root's GLOBAL position.
         offsets:      ``(J, 3)`` rest-pose offset of each joint from its parent.
         parents:      ``(J,)`` int32 parent index, ``-1`` for the root.
         names:        ``J`` joint names, including End Sites.
@@ -201,17 +200,13 @@ def rest_geometry(anim: Animation) -> RigidBodyAnimation:
 
 @dataclass(frozen=True)
 class RigidBodyAnimation(Animation):
-    """An :class:`Animation` in which only the root translates.
+    """An :class:`Animation` in which only the root translates, so bone lengths are constant.
 
-    Bone lengths are therefore constant, which is what forward kinematics,
-    the feature layer, the IK solver and the topology augmentations all
-    assume. The invariant is checked on construction rather than trusted,
-    so a non-rigid animation cannot reach that code by mistake.
+    The feature layer, the IK solver and the topology augmentations assume it. The invariant is checked on construction, so
+    a non-rigid animation cannot reach that code by mistake.
 
-    ``global_positions`` needs no override: ``translations`` repeats each
-    joint's own ``offsets`` entry on every frame, so the general sweep in
-    :func:`poseydon.core.kinematics.forward_kinematics` computes exactly
-    the rigid result. One definition of forward kinematics, not two.
+    ``global_positions`` needs no override: ``translations`` repeats each joint's own ``offsets`` entry on every frame, so
+    :func:`poseydon.core.kinematics.forward_kinematics` gives the rigid result.
     """
 
     def __post_init__(self) -> None:

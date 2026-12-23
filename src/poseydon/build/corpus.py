@@ -101,21 +101,10 @@ def rest_action(manifest: SkeletonManifest) -> str:
 
 
 def rest_source(manifest: SkeletonManifest, clip_paths: list[Path]) -> Path:
-    """The raw file supplying this rig's rest pose, validated against the corpus.
+    """The raw file that supplies this rig's rest pose: the manifest's ``rest_pose``, checked against ``clip_paths``.
 
-    The choice is authored -- it is a judgement about which clip's first frame
-    is a neutral pose, and no rule gets that right (matching "idle" as a
-    substring picks Lion's __DeathIdle.bvh, Jaguar's __LieIdle.bvh and Trex's
-    __idle_attack.bvh). But an authored value never overrides the corpus's own
-    evidence: the declared file must carry the rig's MODAL joint set, because
-    a rest pose disagreeing with the clips makes `RestRelative` reject every
-    one of them. Trex is why this guard is not ceremony -- its natural neutral
-    pick, __STILL.bvh, is that rig's outlier file (66 joints against 78).
-
-    Raises rather than falling back. A rig whose rest pose cannot be resolved
-    is a data error the build must stop on; the previous behaviour returned
-    "the first file in the modal set", which is what gave Crab a rest geometry
-    fitted from __Attack1.bvh.
+    Raises `ValueError` when the manifest declares none, when the file is not among the clips, or when its joints are not the
+    rig's MODAL joint set: `RestRelative` would then reject most clips. It never falls back to another file.
     """
     if manifest.rest_pose is None:
         raise ValueError(

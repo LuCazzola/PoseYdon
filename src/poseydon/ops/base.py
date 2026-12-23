@@ -43,17 +43,11 @@ class Operation(ABC):
         return None
 
     def wrap_model(self, model: Denoiser) -> Denoiser:
-        """The denoiser this operation actually samples with.
+        """The denoiser this operation samples with: ``model`` itself at scale 1, else a `GuidedDenoiser` around it.
 
-        Identity at scale 1, which is every operation's default and the only
-        scale that changes nothing: `uncond + 1 * (cond - uncond) == cond`.
-        Guidance needs two forward passes per step, which a `Control` cannot do
-        -- it is given the state and the conditioning, never the model -- so it
-        wraps here instead.
+        Guidance needs two forward passes per step, and a `Control` is never given the model, so it wraps here instead.
 
-        `!= 1.0`, not `> 1.0`: scales below 1 are meaningful too, and 0 asks
-        for the unconditional branch on purpose. Gating on `> 1.0` would
-        silently hand back the conditional for every one of them.
+        `!= 1.0`, not `> 1.0`: a scale below 1 weakens the condition, and 0 asks for the unconditional branch on purpose.
         """
         if self.guidance_scale != 1.0:
             from poseydon.sampling.guidance import GuidedDenoiser

@@ -122,18 +122,13 @@ class NormalizationStats(Conditioner):
 
 @CONDITIONERS.register(JOINT_NAMES)
 class JointNames(Conditioner):
-    """T5 embeddings of each joint's name, one row per joint.
+    """T5 embeddings of each joint's name, one row per joint. The reference trains with them on every forward pass.
 
-    The reference trains with `skip_t5: False` and `cond_mask_prob: 0.0`, so
-    this conditioning is present on every forward pass and never masked. It is
-    what tells the model that a rig's `BN_Tail_L_01` is a tail and its
-    `Bip01_Head` is a head -- structure alone cannot say which limb is which,
-    and cross-topology transfer is exactly the task where that matters.
+    They tell the model which limb is which: the structure alone cannot say that a joint is a tail.
 
-    Embeddings are read from a cache built once per corpus, because computing
-    them needs `transformers` (the `text` group), which training deliberately
-    does not need. ``cache`` defaults to `JOINT_NAME_CACHE` in the clip's corpus
-    `cache_dir`, read on the first `extract`.
+    They are read from a cache built once per corpus, because computing them needs `transformers` (the `text` group), which
+    training deliberately does not need. ``cache`` defaults to `JOINT_NAME_CACHE` in the clip's corpus `cache_dir`, read on
+    the first `extract`.
     """
 
     name = JOINT_NAMES

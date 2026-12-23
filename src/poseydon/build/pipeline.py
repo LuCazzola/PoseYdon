@@ -146,20 +146,10 @@ def build_clips(config: BuildConfig, rig: str) -> int:
 
 
 def build_skeleton(config: BuildConfig, rig: str) -> None:
-    """Rig-level geometry, names and the reduction map.
+    """Write ``skeleton.npz``: the rig's offsets, parents, names and reduction map, and stage 1's rig constants.
 
-    Offsets come from the REST clip, the rig's declared reference. Prepared
-    clips of one rig share their offsets (`RestRelative` gives them the rest
-    pose's, `FaceRestAxis` turns them once per rig and `FaceAxis` turns only
-    the root), so any clip would do; the
-    rest clip is the one chosen. Which clip that is comes from the manifest
-    via rest_action -- never from a filename match, since Crab's is `walk`.
-
-    Loading requires ``allow_pickle=True``. `prepare/enforce_rigid/source_channels`
-    is genuinely ragged (a tuple of channel names per joint, of differing length)
-    and must stay an object array; there is no fixed-width encoding for it. See
-    `RigTransform`'s docstring in `build/prepare.py` for the same trap on
-    `preproc.npz`, which this file inherits by folding `rig_params` in.
+    The offsets come from the prepared rest clip, which `rest_action` names. Prepared clips of one rig share
+    their offsets, so any clip would give the same.
     """
     manifest = config.manifest(rig)
     rest = BVH.read(
@@ -198,8 +188,8 @@ def build_skeleton(config: BuildConfig, rig: str) -> None:
     for stage, params in rig_params.items():
         for key, value in params.items():
             array = np.array(json.dumps(value)) if key == "source_channels" else np.asarray(value)
-            # `RestRelative.fit` boxes `names` into an object array only to round-trip the pickled `RigTransform.load`;
-            # unlike `source_channels` it is not ragged, so keep the object dtype out of the training-facing file.
+            # `RestRelative.fit` boxes `names` into an object array; unlike `source_channels` it is not ragged, so keep the
+            # object dtype out of the training-facing file.
             if stage == "rest_relative" and key == "names" and array.dtype == object:
                 array = array.astype("<U")
             payload[f"prepare/{stage}/{key}"] = array
@@ -272,24 +262,11 @@ def _warn(warnings: list[str] | None, message: str) -> None:
 
 
 def build_index(config: BuildConfig, warnings: list[str] | None = None) -> CorpusIndex:
-    """One flat row per clip, joining rig-level manifest fields.
+    """Write the index: one flat row per clip of at least `MIN_CLIP_FRAMES` frames, with ``tags`` joined from the rig's manifest.
 
-    `tags` lives once, in the manifest, and is joined here -- rather than copied
-    into every ClipRecord, which wrote `[quadruped, mammal]` twenty-two times
-    for BrownBear.
-
-    `split` comes from the clip's OWN label file (`build_clips` writes one
-    `<action>.yaml` per clip, and `--relabel` exists specifically so an
-    authored `split:` survives a rebuild) -- not hardcoded, so editing a label
-    file's `split:` actually reaches the index. Falls back to `"train"` when
-    the label file has no `split:` key, matching what `build_clips` writes by
-    default.
-
-    That read is guarded PER CLIP, and deliberately: one hand-edited label file
-    with a stray tab in it must not cost the whole index. `build_all` wraps each
-    rig for the same reason, but `build_index` runs once, after that loop -- an
-    exception escaping here discards a completed 73-rig build's index entirely.
-    A bad label file yields the default split and a warning in `warnings`.
+    ``split`` comes from the clip's OWN label file, so an edited label file reaches the index; without the key it is
+    ``"train"``. A label file that cannot be read, or whose split is no string, gives ``"train"`` too, with a line in
+    ``warnings`` (printed when it is None): one bad file must not cost the whole index.
     """
     index = CorpusIndex()
     for rig in config.corpus.rigs(config.root):
@@ -328,24 +305,11 @@ def build_all(
     rigs: list[str] | None = None,
     stats_only: bool = False,
 ) -> BuildResult:
-    """Run the passes over every rig, collecting per-rig failures.
+    """Run the passes over every rig (``rigs``, or all), then the index, and collect the failures.
 
-    Each rig is wrapped individually and deliberately: a Tukan crash once
-    killed the whole 73-rig loop mid-run because one stage raised outside a
-    per-rig guard, leaving a partial corpus behind. `build_index` gets the
-    same guard for the same reason -- one malformed manifest must not discard
-    a completed multi-rig build.
-
-    Convention (recorded here because the four passes do not agree on error
-    shape, and that disagreement must not spread further): `build_clips`
-    raises and aborts its rig; `build_skeleton` returns a warning string for a
-    non-fatal condition instead of raising; `build_stats` raises `ValueError`
-    on an empty rig, or on one with no clip of two frames. All of that is
-    caught here, per rig, and sorted into
-    `result.warnings` (non-fatal, every artefact for that rig still written)
-    or `result.failures` (that rig produced no artefact for the step that
-    raised). `build_index` is not per-rig, so its own failure is caught once,
-    after the loop, and also lands in `result.failures`.
+    A rig that raises goes to ``result.failures``, and the next rig goes on. The index pass runs once, after the rigs, and
+    its failure goes there too. ``result.warnings`` holds what withholds no artefact. ``stats_only`` fits the statistics
+    alone: no clip, skeleton or index is written.
     """
     result = BuildResult()
     for rig in rigs or config.corpus.rigs(config.root):

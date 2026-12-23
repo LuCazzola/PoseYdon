@@ -75,26 +75,11 @@ def _smooth_path(path: np.ndarray, window: int = 9) -> np.ndarray:
 def camera(view: np.ndarray, zoom: float = 1.0):
     """Where the camera sits and how much it sees: ``(track, reach, reach_z, floor)``.
 
-    Split out of `render_skeleton` so it has exactly ONE implementation. The
-    tests used to recompute this themselves, which meant they exercised a copy:
-    a mutation that reframed the camera on the whole trajectory -- the very bug
-    this logic exists to fix -- left the whole suite green.
+    It FOLLOWS the character at a reach that is FIXED for the clip: a frame wide enough for the whole path would make the
+    character small. ``track`` is the smoothed centre. The reach is sized against ``track``, not against the raw centre, so
+    the character stays in frame where the smoothing lags a fast move.
 
-    A camera that FOLLOWS the character at a fixed reach, rather than one framing
-    wide enough for the whole trajectory. Framing the trajectory makes the
-    subject small in exact proportion to how far it travels -- on the validation
-    clips the character spans about 1 unit while the path spans 2-3, so it
-    occupied roughly a third of the frame and read as "far away".
-
-    The reach is FIXED for the clip and the centre is smoothed, so nothing
-    rescales per frame. Smoothing comes FIRST and the reach is sized against the
-    path actually used: sizing against the unsmoothed centre and framing on the
-    smoothed one leaves the bound unguaranteed wherever smoothing lags a fast
-    move.
-
-    The vertical extent is its own quantity, taken from the clip's floor-to-
-    ceiling span and NOT divided by ``zoom``: there is no vertical slack to
-    reclaim, so dividing would crop heads to buy nothing.
+    ``zoom`` divides ``reach``. ``reach_z`` holds the clip's whole floor-to-ceiling span whatever ``zoom`` is: no head is cropped.
     """
     track = _smooth_path(view.mean(axis=1))
     radius = float(np.abs(view - track[:, None]).max()) * 1.1

@@ -86,7 +86,8 @@ turns stays. In the `rot6d_bone` form, a joint stores the rotation of its parent
 its parent stays too.
 
 A joint with no length in the middle of the skeleton can only merge into its parent. The merge turns the parent, and
-with it each other child of the parent. So PoseYdon merges only the single child of the root.
+with it each other child of the parent.
+It also replaces the parent's own rotation, which is lost. So PoseYdon merges only the single child of the root.
 
 <div markdown="0">
 <svg class="parallax-fig" viewBox="0 0 440 190" role="img"

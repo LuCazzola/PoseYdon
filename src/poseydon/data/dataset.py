@@ -237,16 +237,11 @@ class MotionDataset:
     def _reduction(self, skeleton: str) -> JointReduction:
         """The rig's reduction, built once and checked against `skeleton.npz`.
 
-        `skeleton.npz` stores `reduction_source_of`, which is a `JointEdit`: it
-        can transport statistics but cannot APPLY a reduction, because a
-        COLLAPSE removal composes the victim's rotation into its parent and a
-        reindex map carries no rotations. So the ops are rebuilt here and the
-        stored map is used as a consistency check on them.
+        The stored `reduction_source_of` can transport statistics but cannot APPLY a reduction: a joint folded into its parent
+        gives it its rotation, and an index map carries none. So the ops are rebuilt here, and the stored map checks them.
 
-        Per RIG, not per clip. Removal is selected on `norm(offsets)`,
-        `parents` and `names`; clips of one rig differ only by a rotation of
-        the offsets, which leaves a norm unchanged. Same invariant
-        `build_skeleton` and `build_stats` rely on.
+        Per RIG, not per clip: removal reads `norm(offsets)`, `parents`, `names` and the recorded still joints, which all clips
+        of one rig share.
         """
         if skeleton not in self._reductions:
             with np.load(
@@ -269,17 +264,11 @@ class MotionDataset:
         return self._reductions[skeleton]
 
     def _anim(self, record: ClipRecord) -> RigidBodyAnimation:
-        """The clip as the statistics saw it: rigid body, then reduced.
+        """The clip as the statistics saw it: rigid body, then reduced, in that order.
 
-        Both steps are load-bearing and ordered. `build_stats` fits on
-        `as_rigid_body(joint_translation="drop")` and then reduces
-        (`build/pipeline.py`); reading in any other shape normalizes against
-        moments that were never measured on these values.
-
-        `as_rigid_body` is a no-op on today's corpus -- stage 1's `EnforceRigid`
-        already made every prepared clip rigid -- and stays here anyway: it is
-        the form `build_stats` fits under, so a non-rigid clip appearing later
-        must not silently diverge from it.
+        `build_stats` fits on that form; reading in any other normalizes against moments that were never measured on these
+        values. `as_rigid_body` changes nothing here, because `RigidBodyAnimation.load` refuses a clip that is not rigid. It stays
+        to name the form that `build_stats` uses.
         """
         if record.clip_id not in self._anims:
             anim = RigidBodyAnimation.load(self.root / record.path)
