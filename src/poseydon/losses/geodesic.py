@@ -69,21 +69,6 @@ class GeodesicLoss(LossTerm):
         except KeyError as error:
             raise ValueError(f"loss `{self.name}` needs a rotation block: {error}") from None
 
-    @staticmethod
-    def _angles_and_mask(
-        x0_hat: torch.Tensor, x0: torch.Tensor, batch: MotionBatch
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Shared by `__call__` and `per_sample`, so the two cannot drift."""
-        name = batch.spec.rotation_block()
-        predicted = raw_block(batch, x0_hat, name).permute(0, 1, 3, 2)
-        target = raw_block(batch, x0, name).permute(0, 1, 3, 2)
-
-        angles = geodesic_distance(rot6d_to_matrix(predicted), rot6d_to_matrix(target))
-        mask = (
-            batch.masks.joints[:, :, None] & batch.masks.frames[:, None, :]
-        ).to(angles.dtype)
-        return angles, mask
-
     def __call__(
         self,
         x0_hat: torch.Tensor,
@@ -103,3 +88,18 @@ class GeodesicLoss(LossTerm):
     ) -> torch.Tensor:
         angles, mask = self._angles_and_mask(x0_hat, x0, batch)
         return masked_mean_per_sample(angles, mask)
+
+    @staticmethod
+    def _angles_and_mask(
+        x0_hat: torch.Tensor, x0: torch.Tensor, batch: MotionBatch
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Shared by `__call__` and `per_sample`, so the two cannot drift."""
+        name = batch.spec.rotation_block()
+        predicted = raw_block(batch, x0_hat, name).permute(0, 1, 3, 2)
+        target = raw_block(batch, x0, name).permute(0, 1, 3, 2)
+
+        angles = geodesic_distance(rot6d_to_matrix(predicted), rot6d_to_matrix(target))
+        mask = (
+            batch.masks.joints[:, :, None] & batch.masks.frames[:, None, :]
+        ).to(angles.dtype)
+        return angles, mask

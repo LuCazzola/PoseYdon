@@ -33,9 +33,6 @@ class JointEdit:
     #: is wrong when they sit far from identity, as on a bone-relative corpus (Roach's `Bip01_Tail`: 137 sigma).
     identity_slots: tuple[tuple[str, int], ...] = ()
 
-    def _sources(self) -> tuple[tuple[int, ...], tuple[int, ...]]:
-        return self.source_of, self.blend_of or self.source_of
-
     @classmethod
     def identity(cls, n_joints: int) -> JointEdit:
         return cls(source_of=tuple(range(n_joints)))
@@ -97,6 +94,9 @@ class JointEdit:
         for block, joint in self._identity_slots_in(spec):
             out[joint, block] = 0.0
         return out
+
+    def _sources(self) -> tuple[tuple[int, ...], tuple[int, ...]]:
+        return self.source_of, self.blend_of or self.source_of
 
     def _identity_slots_in(self, spec: FeatureSpec) -> list[tuple[slice, int]]:
         """The identity slots whose block this spec carries, as channel slices."""

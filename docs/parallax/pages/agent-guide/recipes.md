@@ -11,7 +11,9 @@ conditioners, augmentations, windows, IK terms and solvers, clip ops, sources, p
 stages, reduce rules and judges.
 
 1. Write one class against the slot's base, in the package that owns the slot (see the
-   [Map](map.md)).
+   [Map](map.md)). Order the class body as every class here: docstring, class attributes and fields,
+   constructors (`__init__`, `__post_init__` and a classmethod that returns the class), properties,
+   public methods (`__call__` and its like among them), private methods.
 2. Register it under a short name:
     - **Prepare stages and reduce rules** register themselves when a subclass declares
       `name` (`PrepareStage.__init_subclass__` in `src/poseydon/build/prepare.py`,

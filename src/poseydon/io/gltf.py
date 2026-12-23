@@ -125,8 +125,80 @@ class GLB:
         names = _unique([(n.get("name") or "").strip() or f"node_{j}" for j, n in enumerate(nodes)])
         return cls(Path(path), doc, blob, chosen, float(fps), names, parents)
 
-    def close(self) -> None:
-        """Nothing is held open; here so a caller can treat every reader alike."""
+    @classmethod
+    def from_animation(cls, anim: Animation, asset: str | Path, space: np.ndarray | None = None,
+                       fixed: tuple[str, ...] = ()) -> GLB:
+        """``anim`` on ``asset``, `FBX.from_animation`'s contract: its nodes, mesh, skin and materials,
+        each joint driving the node of its name (`names`), except those in ``fixed``, which keep the
+        asset's own local transform, as every other node does. A driven node keeps the asset's local scale
+        on its first frame, as glTF's own clips do, and its local rotation is solved to give the clip's world
+        rotation exactly (`_solve_rotation`); ``space`` moves the whole scene. Every animation of the asset is replaced by one,
+        keyed on every frame (``LINEAR``, time ``frame / anim.fps``); morph-weight motion is dropped. The
+        asset's animations are read as one clip, so it should hold one (``rest.glb`` holds the rest clip's)."""
+        scene = cls.read(asset, animation=None)
+        scene = replace(scene, animation=tuple(range(len(scene.animations))))
+        driven = {scene.names.index(n): anim.names.index(n) for n in anim.names if n in scene.names and n not in fixed}
+        if not driven:
+            raise ValueError(f"{asset}: no node shares a name with the clip's joints")
+        moved, space = space is not None, np.eye(4) if space is None else space
+        first = scene.world(scene.frames()[:1])[0]
+        positions, rotations = anim.global_transforms()
+        animated = {c["target"].get("node") for a in scene.doc.get("animations", []) for c in a["channels"]}
+
+        depth = np.zeros(len(scene.nodes), dtype=int)
+        for j in range(len(scene.nodes)):
+            p = int(scene.parents[j])
+            while p >= 0:
+                depth[j], p = depth[j] + 1, int(scene.parents[p])
+        world = np.empty((anim.n_frames, len(scene.nodes), 4, 4))
+        doc, arrays, channels = copy.deepcopy(scene.doc), [np.arange(anim.n_frames, dtype=np.float32) / anim.fps], []
+        for j in np.argsort(depth, kind="stable"):
+            p = int(scene.parents[j])
+            above = np.eye(4) if p < 0 else world[:, p]
+            local = space @ first[j] if p < 0 else np.linalg.inv(first[p]) @ first[j]
+            if j in driven:
+                k = driven[j]
+                aim = space[:3, :3] @ Rotation.from_quat(rotations[:, k]).as_matrix()
+                where = (space @ np.append(positions[:, k], np.ones((anim.n_frames, 1)), axis=1)[..., None])[..., 0]
+                # the asset's local scale; the world turn is solved under it
+                sc = _decompose(local[None])[2]
+                mirror = mirror_signs(first[j, :3, :3])
+                q = Rotation.from_matrix(_solve_rotation(above[:, :3, :3], rotation_part(aim), sc[0] * mirror)).as_quat()
+                t = (np.linalg.inv(above) @ where[..., None])[:, :3, 0]
+                world[:, j] = above @ _trs(t, q, np.broadcast_to(sc[0], t.shape))
+                # no long-way slerp
+                q[1:] *= np.cumprod(np.where((q[1:] * q[:-1]).sum(-1) < 0, -1.0, 1.0))[:, None]
+                channels += [(int(j), "translation", t), (int(j), "rotation", q)]
+            else:
+                world[:, j] = above @ local
+                if j not in animated and (p >= 0 or not moved):
+                    # its own transform already
+                    continue
+                t, q, sc = _decompose(local[None])
+            node = doc["nodes"][j]
+            # an animated node must be TRS
+            node.pop("matrix", None)
+            node.update(translation=t[0].tolist(), rotation=q[0].tolist(), scale=sc[0].tolist())
+        arrays += [v.astype(np.float32) for _, _, v in channels]
+
+        _set_animations(doc, [])
+        blob, start = bytearray(scene.blob), len(doc.setdefault("accessors", []))
+        for a in arrays:
+            blob += b"\0" * (-len(blob) % 4)
+            doc.setdefault("bufferViews", []).append({"buffer": 0, "byteOffset": len(blob), "byteLength": a.nbytes})
+            accessor = {"bufferView": len(doc["bufferViews"]) - 1, "componentType": 5126, "count": len(a),
+                        "type": "SCALAR" if a.ndim == 1 else {3: "VEC3", 4: "VEC4"}[a.shape[1]]}
+            # the spec requires an input's bounds
+            if a.ndim == 1:
+                accessor.update(min=[float(a.min())], max=[float(a.max())])
+            doc["accessors"].append(accessor)
+            blob += a.tobytes()
+        doc["buffers"] = [{**(doc.get("buffers") or [{}])[0], "byteLength": len(blob)}]
+        doc["animations"] = [{"name": "Take 001",
+                              "samplers": [{"input": start, "output": start + 1 + i} for i in range(len(channels))],
+                              "channels": [{"sampler": i, "target": {"node": j, "path": path}}
+                                           for i, (j, path, _) in enumerate(channels)]}]
+        return replace(scene, doc=doc, blob=bytes(blob), animation=(0,), fps=float(anim.fps))
 
     @property
     def nodes(self) -> list[dict]:
@@ -136,6 +208,9 @@ class GLB:
     def animations(self) -> tuple[str, ...]:
         """Animation names in file order (``""`` where the file gives none)."""
         return tuple(a.get("name", "") for a in self.doc.get("animations", []))
+
+    def close(self) -> None:
+        """Nothing is held open; here so a caller can treat every reader alike."""
 
     def takes(self) -> dict[str, tuple[int, ...]]:
         """Clip name -> the animations that make it, clips in file order.
@@ -190,37 +265,6 @@ class GLB:
 
     def up_axis(self) -> str:
         return "+Y"
-
-    def _rest_trs(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        n = len(self.nodes)
-        t, q, s = np.zeros((n, 3)), np.tile([0.0, 0.0, 0.0, 1.0], (n, 1)), np.ones((n, 3))
-        for j, node in enumerate(self.nodes):
-            if "matrix" in node:
-                m = np.array(node["matrix"], dtype=float).reshape(4, 4).T
-                t[j], s[j] = m[:3, 3], np.linalg.norm(m[:3, :3], axis=0)
-                if np.linalg.det(m[:3, :3]) < 0:
-                    s[j, 0] = -s[j, 0]
-                q[j] = _quat(m[:3, :3] / np.where(s[j] == 0, 1.0, s[j]))
-            else:
-                t[j] = node.get("translation", t[j])
-                q[j] = node.get("rotation", q[j])
-                s[j] = node.get("scale", s[j])
-        return t, q, s
-
-    def _channels(self) -> list[tuple[int, str, np.ndarray, np.ndarray, str]]:
-        out = []
-        for anim in (self.doc["animations"][a] for a in self.animation):
-            for channel in anim["channels"]:
-                node, path = channel["target"].get("node"), channel["target"]["path"]
-                if node is None or path == "weights":
-                    continue
-                sampler = anim["samplers"][channel["sampler"]]
-                mode = sampler.get("interpolation", "LINEAR")
-                if mode not in ("LINEAR", "STEP"):
-                    raise ValueError(f"{self.path}: {mode} samplers are not supported")
-                out.append((node, path, self.accessor(sampler["input"])[:, 0].astype(float),
-                            self.accessor(sampler["output"]).astype(float), mode))
-        return out
 
     def key_range(self) -> tuple[float, float]:
         """First and last key time of the animation, in frames at ``fps``; ``(0, 0)`` with no keys."""
@@ -349,24 +393,6 @@ class GLB:
             out.append(Skin(self.names[j], vertices, top, total))
         return out
 
-    def _primitives(self, node: dict) -> list[dict]:
-        return self.doc["meshes"][node["mesh"]]["primitives"]
-
-    def _compression(self, primitive: dict) -> str | None:
-        """The compression that hides ``primitive``'s vertices from this reader."""
-        if "KHR_draco_mesh_compression" in primitive.get("extensions", {}):
-            return "Draco compression"
-        read = [self.doc["accessors"][i] for i in (*primitive["attributes"].values(), primitive.get("indices")) if i is not None]
-        views = [self.doc["bufferViews"][a["bufferView"]] for a in read if "bufferView" in a]
-        return "meshopt compression" if any("EXT_meshopt_compression" in v.get("extensions", {}) for v in views) else None
-
-    def _count(self, primitive: dict) -> tuple[int, int]:
-        """``primitive``'s vertices and triangles, from the accessors' counts alone."""
-        position = primitive["attributes"].get("POSITION")
-        vertices = 0 if position is None else self.doc["accessors"][position]["count"]
-        corners = self.doc["accessors"][primitive["indices"]]["count"] if "indices" in primitive else vertices
-        return vertices, corners // 3 if vertices and primitive.get("mode", 4) == 4 else 0
-
     def skin_data(self) -> list[SkinData]:
         """Every skinned mesh node read whole (see `SkinData`), in skin space: glTF ignores the mesh node's own
         transform. A mesh with a compressed primitive keeps its name alone: no points, faces or links."""
@@ -406,18 +432,6 @@ class GLB:
                                 tuple(p[:, 1].astype(int) for p in parts), tuple(p[:, 2] for p in parts)))
         return out
 
-    def _link_bind(self, skin: dict) -> np.ndarray:
-        """``(C, 4, 4)``: each joint's bind in ``skin``'s own space, NaN where its inverse bind is singular."""
-        out = np.tile(np.eye(4), (len(skin["joints"]), 1, 1))
-        if "inverseBindMatrices" in skin:
-            inverse = self.accessor(skin["inverseBindMatrices"]).astype(float).reshape(-1, 4, 4).transpose(0, 2, 1)
-            for c, matrix in enumerate(inverse[: len(out)]):
-                try:
-                    out[c] = np.linalg.inv(matrix)
-                except np.linalg.LinAlgError:
-                    out[c] = np.nan
-        return out
-
     def inventory(self) -> Inventory:
         """What the file holds (see `Inventory`)."""
         meshes, unweighted, clusters, unsupported = {}, {}, {}, []
@@ -449,81 +463,6 @@ class GLB:
             100.0, self.up_axis(), self.fps, (int(frames[0]), int(frames[-1])), tuple(dict.fromkeys(unsupported)),
         )
 
-    @classmethod
-    def from_animation(cls, anim: Animation, asset: str | Path, space: np.ndarray | None = None,
-                       fixed: tuple[str, ...] = ()) -> GLB:
-        """``anim`` on ``asset``, `FBX.from_animation`'s contract: its nodes, mesh, skin and materials,
-        each joint driving the node of its name (`names`), except those in ``fixed``, which keep the
-        asset's own local transform, as every other node does. A driven node keeps the asset's local scale
-        on its first frame, as glTF's own clips do, and its local rotation is solved to give the clip's world
-        rotation exactly (`_solve_rotation`); ``space`` moves the whole scene. Every animation of the asset is replaced by one,
-        keyed on every frame (``LINEAR``, time ``frame / anim.fps``); morph-weight motion is dropped. The
-        asset's animations are read as one clip, so it should hold one (``rest.glb`` holds the rest clip's)."""
-        scene = cls.read(asset, animation=None)
-        scene = replace(scene, animation=tuple(range(len(scene.animations))))
-        driven = {scene.names.index(n): anim.names.index(n) for n in anim.names if n in scene.names and n not in fixed}
-        if not driven:
-            raise ValueError(f"{asset}: no node shares a name with the clip's joints")
-        moved, space = space is not None, np.eye(4) if space is None else space
-        first = scene.world(scene.frames()[:1])[0]
-        positions, rotations = anim.global_transforms()
-        animated = {c["target"].get("node") for a in scene.doc.get("animations", []) for c in a["channels"]}
-
-        depth = np.zeros(len(scene.nodes), dtype=int)
-        for j in range(len(scene.nodes)):
-            p = int(scene.parents[j])
-            while p >= 0:
-                depth[j], p = depth[j] + 1, int(scene.parents[p])
-        world = np.empty((anim.n_frames, len(scene.nodes), 4, 4))
-        doc, arrays, channels = copy.deepcopy(scene.doc), [np.arange(anim.n_frames, dtype=np.float32) / anim.fps], []
-        for j in np.argsort(depth, kind="stable"):
-            p = int(scene.parents[j])
-            above = np.eye(4) if p < 0 else world[:, p]
-            local = space @ first[j] if p < 0 else np.linalg.inv(first[p]) @ first[j]
-            if j in driven:
-                k = driven[j]
-                aim = space[:3, :3] @ Rotation.from_quat(rotations[:, k]).as_matrix()
-                where = (space @ np.append(positions[:, k], np.ones((anim.n_frames, 1)), axis=1)[..., None])[..., 0]
-                # the asset's local scale; the world turn is solved under it
-                sc = _decompose(local[None])[2]
-                mirror = mirror_signs(first[j, :3, :3])
-                q = Rotation.from_matrix(_solve_rotation(above[:, :3, :3], rotation_part(aim), sc[0] * mirror)).as_quat()
-                t = (np.linalg.inv(above) @ where[..., None])[:, :3, 0]
-                world[:, j] = above @ _trs(t, q, np.broadcast_to(sc[0], t.shape))
-                # no long-way slerp
-                q[1:] *= np.cumprod(np.where((q[1:] * q[:-1]).sum(-1) < 0, -1.0, 1.0))[:, None]
-                channels += [(int(j), "translation", t), (int(j), "rotation", q)]
-            else:
-                world[:, j] = above @ local
-                if j not in animated and (p >= 0 or not moved):
-                    # its own transform already
-                    continue
-                t, q, sc = _decompose(local[None])
-            node = doc["nodes"][j]
-            # an animated node must be TRS
-            node.pop("matrix", None)
-            node.update(translation=t[0].tolist(), rotation=q[0].tolist(), scale=sc[0].tolist())
-        arrays += [v.astype(np.float32) for _, _, v in channels]
-
-        _set_animations(doc, [])
-        blob, start = bytearray(scene.blob), len(doc.setdefault("accessors", []))
-        for a in arrays:
-            blob += b"\0" * (-len(blob) % 4)
-            doc.setdefault("bufferViews", []).append({"buffer": 0, "byteOffset": len(blob), "byteLength": a.nbytes})
-            accessor = {"bufferView": len(doc["bufferViews"]) - 1, "componentType": 5126, "count": len(a),
-                        "type": "SCALAR" if a.ndim == 1 else {3: "VEC3", 4: "VEC4"}[a.shape[1]]}
-            # the spec requires an input's bounds
-            if a.ndim == 1:
-                accessor.update(min=[float(a.min())], max=[float(a.max())])
-            doc["accessors"].append(accessor)
-            blob += a.tobytes()
-        doc["buffers"] = [{**(doc.get("buffers") or [{}])[0], "byteLength": len(blob)}]
-        doc["animations"] = [{"name": "Take 001",
-                              "samplers": [{"input": start, "output": start + 1 + i} for i in range(len(channels))],
-                              "channels": [{"sampler": i, "target": {"node": j, "path": path}}
-                                           for i, (j, path, _) in enumerate(channels)]}]
-        return replace(scene, doc=doc, blob=bytes(blob), animation=(0,), fps=float(anim.fps))
-
     def selected(self) -> GLB:
         """This scene with only its selected animations (a rig's rest asset: its rest clip)."""
         doc = copy.deepcopy(self.doc)
@@ -554,6 +493,67 @@ class GLB:
         body = struct.pack("<I4s", len(text), b"JSON") + text + (struct.pack("<I4s", len(blob), b"BIN\0") + blob if blob else b"")
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_bytes(struct.pack("<4sII", b"glTF", 2, 12 + len(body)) + body)
+
+    def _rest_trs(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        n = len(self.nodes)
+        t, q, s = np.zeros((n, 3)), np.tile([0.0, 0.0, 0.0, 1.0], (n, 1)), np.ones((n, 3))
+        for j, node in enumerate(self.nodes):
+            if "matrix" in node:
+                m = np.array(node["matrix"], dtype=float).reshape(4, 4).T
+                t[j], s[j] = m[:3, 3], np.linalg.norm(m[:3, :3], axis=0)
+                if np.linalg.det(m[:3, :3]) < 0:
+                    s[j, 0] = -s[j, 0]
+                q[j] = _quat(m[:3, :3] / np.where(s[j] == 0, 1.0, s[j]))
+            else:
+                t[j] = node.get("translation", t[j])
+                q[j] = node.get("rotation", q[j])
+                s[j] = node.get("scale", s[j])
+        return t, q, s
+
+    def _channels(self) -> list[tuple[int, str, np.ndarray, np.ndarray, str]]:
+        out = []
+        for anim in (self.doc["animations"][a] for a in self.animation):
+            for channel in anim["channels"]:
+                node, path = channel["target"].get("node"), channel["target"]["path"]
+                if node is None or path == "weights":
+                    continue
+                sampler = anim["samplers"][channel["sampler"]]
+                mode = sampler.get("interpolation", "LINEAR")
+                if mode not in ("LINEAR", "STEP"):
+                    raise ValueError(f"{self.path}: {mode} samplers are not supported")
+                out.append((node, path, self.accessor(sampler["input"])[:, 0].astype(float),
+                            self.accessor(sampler["output"]).astype(float), mode))
+        return out
+
+    def _primitives(self, node: dict) -> list[dict]:
+        return self.doc["meshes"][node["mesh"]]["primitives"]
+
+    def _compression(self, primitive: dict) -> str | None:
+        """The compression that hides ``primitive``'s vertices from this reader."""
+        if "KHR_draco_mesh_compression" in primitive.get("extensions", {}):
+            return "Draco compression"
+        read = [self.doc["accessors"][i] for i in (*primitive["attributes"].values(), primitive.get("indices")) if i is not None]
+        views = [self.doc["bufferViews"][a["bufferView"]] for a in read if "bufferView" in a]
+        return "meshopt compression" if any("EXT_meshopt_compression" in v.get("extensions", {}) for v in views) else None
+
+    def _count(self, primitive: dict) -> tuple[int, int]:
+        """``primitive``'s vertices and triangles, from the accessors' counts alone."""
+        position = primitive["attributes"].get("POSITION")
+        vertices = 0 if position is None else self.doc["accessors"][position]["count"]
+        corners = self.doc["accessors"][primitive["indices"]]["count"] if "indices" in primitive else vertices
+        return vertices, corners // 3 if vertices and primitive.get("mode", 4) == 4 else 0
+
+    def _link_bind(self, skin: dict) -> np.ndarray:
+        """``(C, 4, 4)``: each joint's bind in ``skin``'s own space, NaN where its inverse bind is singular."""
+        out = np.tile(np.eye(4), (len(skin["joints"]), 1, 1))
+        if "inverseBindMatrices" in skin:
+            inverse = self.accessor(skin["inverseBindMatrices"]).astype(float).reshape(-1, 4, 4).transpose(0, 2, 1)
+            for c, matrix in enumerate(inverse[: len(out)]):
+                try:
+                    out[c] = np.linalg.inv(matrix)
+                except np.linalg.LinAlgError:
+                    out[c] = np.nan
+        return out
 
 
 def _set_animations(doc: dict, keep: list[dict]) -> None:

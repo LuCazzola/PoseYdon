@@ -135,30 +135,9 @@ class FBX:
         scene.animate(world, anim.fps, space=space)
         return scene
 
-    def close(self) -> None:
-        """Free the SDK manager and everything it owns. The object is unusable after."""
-        self.manager.Destroy()
-
     @property
     def names(self) -> tuple[str, ...]:
         return tuple(node.GetName() for node in self.nodes)
-
-    def is_skeleton(self, index: int) -> bool:
-        attribute = self.nodes[index].GetNodeAttribute()
-        return attribute is not None and (
-            attribute.GetAttributeType() == fbx.FbxNodeAttribute.EType.eSkeleton
-        )
-
-    def _stacks(self) -> list:
-        kind = fbx.FbxCriteria.ObjectType(fbx.FbxAnimStack.ClassId)
-        found = (self.scene.GetSrcObject(kind, s) for s in range(self.scene.GetSrcObjectCount(kind)))
-        # The criteria is not a strict filter: Eagle's and Horse's files return
-        # FbxNodes through it, which `animate` would otherwise have destroyed.
-        return [o for o in found if isinstance(o, fbx.FbxAnimStack)]
-
-    def _stack(self):
-        stacks = self._stacks()
-        return stacks[0] if stacks else None
 
     @property
     def _mode(self):
@@ -171,6 +150,16 @@ class FBX:
         if self._mode == fbx.FbxTime.EMode.eDefaultMode:
             raise ValueError("this FBX declares no explicit frame rate")
         return fbx.FbxTime.GetFrameRate(self._mode)
+
+    def close(self) -> None:
+        """Free the SDK manager and everything it owns. The object is unusable after."""
+        self.manager.Destroy()
+
+    def is_skeleton(self, index: int) -> bool:
+        attribute = self.nodes[index].GetNodeAttribute()
+        return attribute is not None and (
+            attribute.GetAttributeType() == fbx.FbxNodeAttribute.EType.eSkeleton
+        )
 
     def frames(self) -> np.ndarray:
         """Every frame number of the first take (frame 0 alone if there is none)."""
@@ -284,12 +273,6 @@ class FBX:
         """The file's up axis from its global axis system: ``"+Y"``, ``"-Z"``, ..."""
         up, sign = self.scene.GetGlobalSettings().GetAxisSystem().GetUpVector()
         return ("+" if sign >= 0 else "-") + up.name[1]
-
-    def _skins(self) -> list:
-        kind = fbx.FbxCriteria.ObjectType(fbx.FbxSkin.ClassId)
-        found = (self.scene.GetSrcObject(kind, s) for s in range(self.scene.GetSrcObjectCount(kind)))
-        # the criteria is not a strict filter, and a deformer cut off its geometry skins nothing
-        return [o for o in found if isinstance(o, fbx.FbxSkin) and o.GetGeometry() is not None]
 
     def skins(self) -> list[Skin]:
         """Every skin deformer's per-node weight summary (see `Skin`)."""
@@ -438,16 +421,6 @@ class FBX:
             raise ValueError("this FBX has no skinned mesh")
         return np.concatenate(out)
 
-    def _check_transform_model(self, node) -> None:
-        if node.RotationOrder.Get() != fbx.EFbxRotationOrder.eEulerXYZ:
-            raise ValueError(f"{node.GetName()}: rotation order other than XYZ")
-        props = [node.RotationOffset, node.RotationPivot, node.ScalingOffset, node.ScalingPivot]
-        if node.RotationActive.Get():
-            props += [node.PreRotation, node.PostRotation]
-        for prop in props:
-            if np.abs(np.array(list(prop.Get()))).max() > 1e-9:
-                raise ValueError(f"{node.GetName()}: non-zero {prop.GetName()} is not supported")
-
     def animate(
         self, world: dict[str, np.ndarray], fps: float, space: np.ndarray | None = None
     ) -> None:
@@ -524,6 +497,46 @@ class FBX:
         # came back 70 units up in its attack pose until this reset.
         self.scene.GetAnimationEvaluator().Reset()
 
+    def write(self, path: str | Path, embed_textures: bool = False) -> None:
+        """Write the scene. ``embed_textures`` packs image files into the FBX,
+        so a skinned asset written away from its source folder still finds them."""
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.manager.GetIOSettings().SetBoolProp(fbx.EXP_FBX_EMBEDDED, embed_textures)
+        exporter = fbx.FbxExporter.Create(self.manager, "")
+        writer = self.manager.GetIOPluginRegistry().GetNativeWriterFormat()
+        if not exporter.Initialize(str(path), writer, self.manager.GetIOSettings()):
+            raise ValueError(f"{path}: {exporter.GetStatus().GetErrorString()}")
+        if not exporter.Export(self.scene):
+            raise ValueError(f"{path}: {exporter.GetStatus().GetErrorString()}")
+        exporter.Destroy()
+
+    def _stacks(self) -> list:
+        kind = fbx.FbxCriteria.ObjectType(fbx.FbxAnimStack.ClassId)
+        found = (self.scene.GetSrcObject(kind, s) for s in range(self.scene.GetSrcObjectCount(kind)))
+        # The criteria is not a strict filter: Eagle's and Horse's files return
+        # FbxNodes through it, which `animate` would otherwise have destroyed.
+        return [o for o in found if isinstance(o, fbx.FbxAnimStack)]
+
+    def _stack(self):
+        stacks = self._stacks()
+        return stacks[0] if stacks else None
+
+    def _skins(self) -> list:
+        kind = fbx.FbxCriteria.ObjectType(fbx.FbxSkin.ClassId)
+        found = (self.scene.GetSrcObject(kind, s) for s in range(self.scene.GetSrcObjectCount(kind)))
+        # the criteria is not a strict filter, and a deformer cut off its geometry skins nothing
+        return [o for o in found if isinstance(o, fbx.FbxSkin) and o.GetGeometry() is not None]
+
+    def _check_transform_model(self, node) -> None:
+        if node.RotationOrder.Get() != fbx.EFbxRotationOrder.eEulerXYZ:
+            raise ValueError(f"{node.GetName()}: rotation order other than XYZ")
+        props = [node.RotationOffset, node.RotationPivot, node.ScalingOffset, node.ScalingPivot]
+        if node.RotationActive.Get():
+            props += [node.PreRotation, node.PostRotation]
+        for prop in props:
+            if np.abs(np.array(list(prop.Get()))).max() > 1e-9:
+                raise ValueError(f"{node.GetName()}: non-zero {prop.GetName()} is not supported")
+
     @staticmethod
     def _euler(linear: np.ndarray) -> np.ndarray:
         """``(F, 3)`` LclRotation degrees giving these local linear parts."""
@@ -551,16 +564,3 @@ class FBX:
                 time = _frame(frame, mode)
                 curve.KeySet(curve.KeyAdd(time)[0], time, float(value), linear)
             curve.KeyModifyEnd()
-
-    def write(self, path: str | Path, embed_textures: bool = False) -> None:
-        """Write the scene. ``embed_textures`` packs image files into the FBX,
-        so a skinned asset written away from its source folder still finds them."""
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.manager.GetIOSettings().SetBoolProp(fbx.EXP_FBX_EMBEDDED, embed_textures)
-        exporter = fbx.FbxExporter.Create(self.manager, "")
-        writer = self.manager.GetIOPluginRegistry().GetNativeWriterFormat()
-        if not exporter.Initialize(str(path), writer, self.manager.GetIOSettings()):
-            raise ValueError(f"{path}: {exporter.GetStatus().GetErrorString()}")
-        if not exporter.Export(self.scene):
-            raise ValueError(f"{path}: {exporter.GetStatus().GetErrorString()}")
-        exporter.Destroy()

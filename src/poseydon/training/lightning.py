@@ -90,12 +90,6 @@ class MotionLitModule(L.LightningModule):
             self.log(metric_name(name), value, prog_bar=(name == "total"), batch_size=len(batch))
         return losses["total"]
 
-    def _accumulate_per_rig(self, loss: str, values: torch.Tensor, rigs) -> None:
-        for rig, value in zip(rigs, values.float().tolist()):
-            entry = self._rig_sums.setdefault((loss, rig), [0.0, 0])
-            entry[0] += value
-            entry[1] += 1
-
     def on_train_batch_end(self, outputs, batch, batch_index: int) -> None:
         """The weight statistics of a logging step, and the per-rig flush.
 
@@ -108,48 +102,6 @@ class MotionLitModule(L.LightningModule):
             self._before_step = None
         if self._rig_sums and self.global_step % RIG_LOG_EVERY == 0:
             self._flush_per_rig()
-
-    def _flush_per_rig(self) -> None:
-        """Each loss averaged per rig since the last flush: `loss_rig/<loss>/<Rig>`.
-
-        A batch-mean loss hides which rigs are hard; these show it.
-        """
-        metrics = {
-            f"loss_rig/{loss}/{rig}": total / count
-            for (loss, rig), (total, count) in self._rig_sums.items()
-        }
-        self._rig_sums.clear()
-        self._write(metrics)
-
-    def _log_weights(self, before: dict[str, torch.Tensor]) -> None:
-        """Per module, `weights/norm/<module>` and `weights/update_ratio/<module>`.
-
-        The norm shows whether weights inflate (weight decay is 0 by default);
-        the ratio, ``|after - before| / |before|``, is the step actually taken
-        relative to the weights it changed -- what a gradient norm only hints
-        at, since AdamW rescales the gradient and the clip may cut it.
-        """
-        norms: dict[str, float] = {}
-        updates: dict[str, float] = {}
-        for name, parameter in self.named_parameters():
-            if name not in before:
-                continue
-            group = _module_of(name)
-            after = parameter.detach().float()
-            norms[group] = norms.get(group, 0.0) + before[name].pow(2).sum().item()
-            updates[group] = updates.get(group, 0.0) + (after - before[name]).pow(2).sum().item()
-        metrics: dict[str, float] = {}
-        for group in norms:
-            metrics[f"weights/norm/{group}"] = norms[group] ** 0.5
-            metrics[f"weights/update_ratio/{group}"] = (updates[group] / max(norms[group], 1e-30)) ** 0.5
-        total, change = sum(norms.values()), sum(updates.values())
-        metrics["weights/norm/total"] = total ** 0.5
-        metrics["weights/update_ratio/total"] = (change / max(total, 1e-30)) ** 0.5
-        self._write(metrics)
-
-    def _write(self, metrics: dict[str, float]) -> None:
-        for logger in self.loggers:
-            logger.log_metrics(metrics, step=self.global_step)
 
     def on_before_optimizer_step(self, optimizer) -> None:
         """Gradient norms, before clipping.
@@ -220,6 +172,54 @@ class MotionLitModule(L.LightningModule):
             },
         }
 
+    def _accumulate_per_rig(self, loss: str, values: torch.Tensor, rigs) -> None:
+        for rig, value in zip(rigs, values.float().tolist()):
+            entry = self._rig_sums.setdefault((loss, rig), [0.0, 0])
+            entry[0] += value
+            entry[1] += 1
+
+    def _flush_per_rig(self) -> None:
+        """Each loss averaged per rig since the last flush: `loss_rig/<loss>/<Rig>`.
+
+        A batch-mean loss hides which rigs are hard; these show it.
+        """
+        metrics = {
+            f"loss_rig/{loss}/{rig}": total / count
+            for (loss, rig), (total, count) in self._rig_sums.items()
+        }
+        self._rig_sums.clear()
+        self._write(metrics)
+
+    def _log_weights(self, before: dict[str, torch.Tensor]) -> None:
+        """Per module, `weights/norm/<module>` and `weights/update_ratio/<module>`.
+
+        The norm shows whether weights inflate (weight decay is 0 by default);
+        the ratio, ``|after - before| / |before|``, is the step actually taken
+        relative to the weights it changed -- what a gradient norm only hints
+        at, since AdamW rescales the gradient and the clip may cut it.
+        """
+        norms: dict[str, float] = {}
+        updates: dict[str, float] = {}
+        for name, parameter in self.named_parameters():
+            if name not in before:
+                continue
+            group = _module_of(name)
+            after = parameter.detach().float()
+            norms[group] = norms.get(group, 0.0) + before[name].pow(2).sum().item()
+            updates[group] = updates.get(group, 0.0) + (after - before[name]).pow(2).sum().item()
+        metrics: dict[str, float] = {}
+        for group in norms:
+            metrics[f"weights/norm/{group}"] = norms[group] ** 0.5
+            metrics[f"weights/update_ratio/{group}"] = (updates[group] / max(norms[group], 1e-30)) ** 0.5
+        total, change = sum(norms.values()), sum(updates.values())
+        metrics["weights/norm/total"] = total ** 0.5
+        metrics["weights/update_ratio/total"] = (change / max(total, 1e-30)) ** 0.5
+        self._write(metrics)
+
+    def _write(self, metrics: dict[str, float]) -> None:
+        for logger in self.loggers:
+            logger.log_metrics(metrics, step=self.global_step)
+
 
 class MotionDataModule(L.LightningDataModule):
     """Wraps :class:`MotionDataset` with the padding collate."""
@@ -239,20 +239,9 @@ class MotionDataModule(L.LightningDataModule):
         self.num_workers = num_workers
         self.balanced = balanced
 
-    def _loader(self, dataset: MotionDataset, shuffle: bool) -> DataLoader:
-        return DataLoader(
-            dataset,
-            batch_size=self.batch_size,
-            shuffle=shuffle,
-            num_workers=self.num_workers,
-            collate_fn=collate,
-            drop_last=False,
-        )
-
-    def _worker_init(self, worker_id: int) -> None:
-        info = torch.utils.data.get_worker_info()
-        if info is not None:
-            info.dataset.set_worker_seed(worker_id)
+    @property
+    def has_validation(self) -> bool:
+        return self.val_dataset is not None
 
     def train_dataloader(self) -> DataLoader:
         sampler = None
@@ -287,6 +276,17 @@ class MotionDataModule(L.LightningDataModule):
             )
         return self._loader(self.val_dataset, shuffle=False)
 
-    @property
-    def has_validation(self) -> bool:
-        return self.val_dataset is not None
+    def _loader(self, dataset: MotionDataset, shuffle: bool) -> DataLoader:
+        return DataLoader(
+            dataset,
+            batch_size=self.batch_size,
+            shuffle=shuffle,
+            num_workers=self.num_workers,
+            collate_fn=collate,
+            drop_last=False,
+        )
+
+    def _worker_init(self, worker_id: int) -> None:
+        info = torch.utils.data.get_worker_info()
+        if info is not None:
+            info.dataset.set_worker_seed(worker_id)

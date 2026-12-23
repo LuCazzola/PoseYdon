@@ -98,6 +98,60 @@ class RigRecord:
     def _model_names(self) -> tuple[str, ...]:
         return tuple(self.reduction.source_names[i] for i in self.reduction.source_of)
 
+    @property
+    def source_channels(self) -> tuple[tuple[str, ...], ...] | None:
+        """The source BVH's CHANNELS layout, for writing a restored clip.
+
+        The declaration is the writer's job, not `EnforceRigid.invert`'s: a joint
+        the source gave position channels gets them back, carrying the clip's own
+        translation where the clip recorded one and the rest offset otherwise, so
+        the file is structurally the rig the user supplied.
+
+        ``None`` (the writers' default layout) where the source has no layout
+        (`fbx_cache`): `EnforceRigid` then infers one, flagged `inferred`, on the
+        pruned, BFS-ordered joints, which is not the order of a restored clip
+        (every joint `prune_unskinned` removed back, source order). A recorded
+        layout for another skeleton (joint count differs) is dropped too.
+        """
+        enforce = self.params.get("enforce_rigid", {})
+        recorded = enforce.get("source_channels")
+        restored = self.params.get("prune_unskinned", {}).get("source_names")
+        if (recorded is None or "inferred" in enforce
+                or (restored is not None and len(recorded) != len(restored))):
+            return None
+        return tuple(tuple(spec) for spec in recorded)
+
+    @property
+    def fixed(self) -> tuple[str, ...]:
+        """Joints a restored clip holds by structure, not by value: the chain
+        above a promoted root and its dead branches (`PromoteRoot`), and the
+        roots rig cleanup removed above the real one (`prune_unskinned`). A BVH
+        has to give them the motion `restore` puts on them, which follows the
+        body; an FBX leaves them at the asset's own rest transform
+        (`FBX.from_animation`'s ``fixed``), where a static locator really is,
+        and drives the body's root absolutely."""
+        promote = self.params.get("promote_root", {})
+        prune = self.params.get("prune_unskinned", {})
+        roots = [n for n, kind in zip(prune.get("removed", ()), prune.get("kind", ())) if kind == "root"]
+        names = list(promote.get("names", ())[:-1]) + list(promote.get("dead_names", ())) + roots
+        return tuple(str(n) for n in names)
+
+    @property
+    def asset(self) -> Path:
+        """The file a clip is written onto: the rig's rest asset
+        (`tools/build_rest_fbx.py`), mesh and skin included. An FBX rig's is
+        its vendor FBX held in the rest pose, a GLB rig's its GLB holding only
+        its rest clip; its suffix says which writer takes it."""
+        folder = rig_cache(self.corpus, self.rig)
+        found = [folder / name for name in (REST_FBX, REST_GLB) if (folder / name).is_file()]
+        if len(found) > 1:
+            raise ValueError(f"{folder} holds both {REST_FBX} and {REST_GLB}: delete the stale one")
+        if found:
+            return found[0]
+        raise ArtifactUnavailableError(
+            "corpus", self.rig, "source", "fbx", f"{folder / REST_FBX} (or {REST_GLB}) is missing (build the rig's rest asset)"
+        )
+
     def expand(self, anim: Animation) -> Animation:
         """The model view -> the prepared clip, every joint, still canonical."""
         if tuple(anim.names) != self._model_names:
@@ -178,60 +232,6 @@ class RigRecord:
         for stage in running:
             current = stage.invert(current, params[stage.name])
         return current
-
-    @property
-    def source_channels(self) -> tuple[tuple[str, ...], ...] | None:
-        """The source BVH's CHANNELS layout, for writing a restored clip.
-
-        The declaration is the writer's job, not `EnforceRigid.invert`'s: a joint
-        the source gave position channels gets them back, carrying the clip's own
-        translation where the clip recorded one and the rest offset otherwise, so
-        the file is structurally the rig the user supplied.
-
-        ``None`` (the writers' default layout) where the source has no layout
-        (`fbx_cache`): `EnforceRigid` then infers one, flagged `inferred`, on the
-        pruned, BFS-ordered joints, which is not the order of a restored clip
-        (every joint `prune_unskinned` removed back, source order). A recorded
-        layout for another skeleton (joint count differs) is dropped too.
-        """
-        enforce = self.params.get("enforce_rigid", {})
-        recorded = enforce.get("source_channels")
-        restored = self.params.get("prune_unskinned", {}).get("source_names")
-        if (recorded is None or "inferred" in enforce
-                or (restored is not None and len(recorded) != len(restored))):
-            return None
-        return tuple(tuple(spec) for spec in recorded)
-
-    @property
-    def fixed(self) -> tuple[str, ...]:
-        """Joints a restored clip holds by structure, not by value: the chain
-        above a promoted root and its dead branches (`PromoteRoot`), and the
-        roots rig cleanup removed above the real one (`prune_unskinned`). A BVH
-        has to give them the motion `restore` puts on them, which follows the
-        body; an FBX leaves them at the asset's own rest transform
-        (`FBX.from_animation`'s ``fixed``), where a static locator really is,
-        and drives the body's root absolutely."""
-        promote = self.params.get("promote_root", {})
-        prune = self.params.get("prune_unskinned", {})
-        roots = [n for n, kind in zip(prune.get("removed", ()), prune.get("kind", ())) if kind == "root"]
-        names = list(promote.get("names", ())[:-1]) + list(promote.get("dead_names", ())) + roots
-        return tuple(str(n) for n in names)
-
-    @property
-    def asset(self) -> Path:
-        """The file a clip is written onto: the rig's rest asset
-        (`tools/build_rest_fbx.py`), mesh and skin included. An FBX rig's is
-        its vendor FBX held in the rest pose, a GLB rig's its GLB holding only
-        its rest clip; its suffix says which writer takes it."""
-        folder = rig_cache(self.corpus, self.rig)
-        found = [folder / name for name in (REST_FBX, REST_GLB) if (folder / name).is_file()]
-        if len(found) > 1:
-            raise ValueError(f"{folder} holds both {REST_FBX} and {REST_GLB}: delete the stale one")
-        if found:
-            return found[0]
-        raise ArtifactUnavailableError(
-            "corpus", self.rig, "source", "fbx", f"{folder / REST_FBX} (or {REST_GLB}) is missing (build the rig's rest asset)"
-        )
 
     def placement(self, anim: Animation, facing_from: str | None = None) -> tuple[Animation, np.ndarray]:
         """The model view or a prepared clip as the asset takes it in canonical
