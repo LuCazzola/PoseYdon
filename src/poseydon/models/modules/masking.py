@@ -5,7 +5,7 @@
 classifier-free guidance needs.
 
 Both are no-ops until configured, and silent outside training unless a caller asks explicitly: sampling and
-retargeting see whole conditioning.
+retargeting see whole conditioning; an in-between hides frames itself (`poseydon.ops.inbetween`).
 """
 
 from __future__ import annotations

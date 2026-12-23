@@ -14,7 +14,7 @@ Every operation runs the same sampling loop. What changes is what its controls h
 Chapter 4 left a trained model. A sampler starts from pure noise and removes a little at each
 step. A control, a small hook, can change the clip or the model's input before or after each
 step. The model decides which operations run: AnyTop generates and in-betweens, and MoDiffAE
-blends and retargets.
+in-betweens, blends and retargets.
 
 <div class="px-wide px-light" markdown>
 
@@ -141,12 +141,18 @@ tones:
   no: lead-2
 rows:
   - [yes, no, "`<Rig>__sample_NNN.positions.npy, .anim.npz, .bvh`"]
-  - [yes, no, "`the same sample files`"]
+  - [yes, yes, "`the same sample files`"]
   - [no, yes, "`the same sample files`"]
   - [no, yes, "`<Rig>_<action>__to__<Target>.npz, .anim.npz, .bvh, .mp4`"]
 ```
 
 </div>
+
+For an in-between, MoDiffAE makes a summary of the kept frames only. Its encoder does not see the frames to fill.
+A summary of the whole clip would give the old middle back.
+
+With the default training settings, the encoder never saw hidden frames in training (`masking.frames` is 0). No check
+here judges the quality of the new middle.
 
 Two more facts a reader meets early. Sampling with no checkpoint runs an untrained model with only
 a warning. `poseydon retarget` writes a clip that is one frame shorter than its source.
@@ -154,7 +160,7 @@ a warning. `poseydon retarget` writes a clip that is one frame shorter than its 
 
 All four operations also run from your own Python. `MotionPipeline` has the methods `generate`, `inbetween`,
 `blend` and `retarget`. Each method returns the clip in memory. `MotionPipeline` refuses to generate with MoDiffAE.
-With that model, its methods `generate` and `inbetween` raise a ValueError before they sample.
+With that model, its method `generate` raises a ValueError before it samples.
 
 Each method takes your own controls as `controls=[...]`. They run at each step, after the controls of the operation.
 To replace the sampler, the process or the model, set `pipe.sampler`, `pipe.process` or `pipe.model`.

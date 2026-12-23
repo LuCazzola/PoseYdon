@@ -32,7 +32,7 @@ temporal_window: 31
 # motion rather than carry a copy of it. Each rate is the MAXIMUM of a
 # per-sample draw from U(0, rate) -- the idiom `DropEndEffector` uses -- so
 # some samples in every batch are still seen whole and an always-on mask opens
-# no gap against a sampling path that never masks. All three compose by OR.
+# no gap against a sampling path that never uses the null token. All three compose by OR.
 # Masked slots take a learned null token, not zeros, and keep their joint-name
 # and frame-position embeddings: the encoder is told WHERE the hole is.
 # Off by default; this is a training-time bottleneck with no measured value yet.
