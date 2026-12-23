@@ -68,6 +68,8 @@ SIBLINGS = (
     ".skills/azimuth/RULES.md",
     ".skills/azimuth/tools/",
     ".githooks/",
+    ".claude/",  # hooks, skills and agents: what the next session starts or follows
+    ".mcp.json",
     "docs/parallax/parallax.toml",
     "docs/parallax/tools/",
     "docs/parallax/requirements.txt",
