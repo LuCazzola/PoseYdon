@@ -8,6 +8,7 @@ VERSION = "1.6.7"
 # Its own bundle, with no need for Node. It goes to ~/.codegraph, with a link in ~/.local/bin.
 INSTALL = ("curl -fsSL https://raw.githubusercontent.com/colbymchenry/codegraph/v{version}/install.sh"
            " | CODEGRAPH_VERSION=v{version} sh")
+BIN = "~/.codegraph/current/bin"
 INDEX = ".codegraph"
 # Its telemetry is on by default. No daemon: a command must leave nothing running behind it.
 ENV = {"CODEGRAPH_TELEMETRY": "0", "DO_NOT_TRACK": "1", "CODEGRAPH_NO_DAEMON": "1"}

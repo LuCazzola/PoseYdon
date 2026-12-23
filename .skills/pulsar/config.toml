@@ -39,7 +39,8 @@ allowed_domains = ["github.com", "api.github.com", "pypi.org", "files.pythonhost
 deny_read = ["~"]
 # The Python uv installs and the caches, never a folder of installed tools or of credentials
 # (~/.local/bin, ~/.local/share/uv/tools, ~/.local/share/uv/credentials): other projects use those.
-allow_read = ["~/.cache/uv", "~/.local/share/uv/python", "~/.gitconfig", "~/.config/git", "~/Desktop/PoseYdon/third_party", "~/Desktop/PoseYdon/data"]
+# ~/.codegraph is the exception: the code graph, one pinned program, for reading only.
+allow_read = ["~/.cache/uv", "~/.local/share/uv/python", "~/.gitconfig", "~/.config/git", "~/.codegraph", "~/Desktop/PoseYdon/third_party", "~/Desktop/PoseYdon/data"]
 allow_write = ["~/.cache/uv"]
 # `pulsar setup` writes the date when the checks passed in the sandbox. While it is empty, no agent starts.
 verified = "2026-12-21"
