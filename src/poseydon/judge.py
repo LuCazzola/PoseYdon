@@ -1,0 +1,213 @@
+"""Is a generated clip acceptable? Six questions, each answered by a number, with no reference clip.
+
+A `Judge` measures one thing on a `JudgedClip` and compares it with its threshold; `JUDGES` names them all, and
+`judge_clip` asks them of one clip. Every value is in the rig's mean bone length, so one threshold serves every size.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+from abc import ABC, abstractmethod
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+import numpy as np
+
+from poseydon.build.clips import activity
+from poseydon.core.animation import Animation
+from poseydon.core.registry import Registry
+from poseydon.core.skeleton import resolve
+from poseydon.rig import Rig
+from poseydon.training.metrics import (
+    BONE_TOLERANCE,
+    bone_length_drift,
+    contact_flags,
+    foot_skate,
+    mean_bone_length,
+)
+
+__all__ = ["JUDGES", "Judge", "JudgedClip", "judge_clip", "stands_in_source"]
+
+JUDGES: Registry[Judge] = Registry("judge")
+
+
+@dataclass(frozen=True)
+class JudgedClip:
+    """One clip as a judge sees it: joint positions in the corpus's prepared space, +Y up with the ground at y=0."""
+
+    #: ``(F, J, 3)``, J the joints of `rig.template`, in its order.
+    positions: np.ndarray
+    rig: Rig
+    #: The rig's mean bone length, the unit of every value.
+    bone: float
+
+
+class Judge(ABC):
+    """One question about a clip, answered by a number. Subclasses are frozen dataclasses with one field, `threshold`."""
+
+    threshold: float
+
+    @abstractmethod
+    def value(self, clip: JudgedClip) -> float:
+        """What this judge measures on ``clip``, in bone lengths."""
+
+    def passes(self, value: float) -> bool:
+        return value <= self.threshold
+
+
+# First values: about 1% of 1195 Objaverse clips are over the thresholds of `jitter` and `root_teleport`.
+# A corpus's own thresholds come from calibration later.
+
+
+@JUDGES.register("foot_skate")
+@dataclass(frozen=True)
+class FootSkate(Judge):
+    """How far a planted foot slides, on average, in bone lengths per frame.
+
+    A rig whose manifest names no feet, or a clip with no planted foot, passes with 0."""
+
+    threshold: float = 0.1
+
+    def value(self, clip: JudgedClip) -> float:
+        # Contact does not read the facing, and a body rolled on its side has none.
+        feet = dataclasses.replace(resolve(clip.rig.manifest, clip.rig.template.names), facing_indices=())
+        return foot_skate(clip.positions, contact_flags(clip.positions, feet), scale=clip.bone)
+
+
+@JUDGES.register("bone_length_drift")
+@dataclass(frozen=True)
+class BoneLengthDrift(Judge):
+    """How far the bones are from the rig's own lengths, on average, in bone lengths. A clip with rotations from
+    `sample` has rigid bones, so this finds a file whose joints translate or whose skeleton is not the rig's."""
+
+    threshold: float = 0.01
+
+    def value(self, clip: JudgedClip) -> float:
+        template = clip.rig.template
+        return bone_length_drift(clip.positions, template.parents, template.offsets, scale=clip.bone)
+
+
+@JUDGES.register("ground_penetration")
+@dataclass(frozen=True)
+class GroundPenetration(Judge):
+    """The deepest any joint goes below the ground on any frame, in bone lengths; 0 when none does."""
+
+    threshold: float = 0.5
+
+    def value(self, clip: JudgedClip) -> float:
+        return max(0.0, -float(clip.positions[..., 1].min())) / clip.bone
+
+
+@JUDGES.register("jitter")
+@dataclass(frozen=True)
+class Jitter(Judge):
+    """How much the joints shake: the third difference of their positions, the mean over joints and the median over
+    frames, in bone lengths per frame; 0 with fewer than 4 frames."""
+
+    threshold: float = 0.5
+
+    def value(self, clip: JudgedClip) -> float:
+        if len(clip.positions) < 4:
+            return 0.0
+        shake = np.linalg.norm(np.diff(clip.positions, n=3, axis=0), axis=-1)
+        return float(np.median(shake.mean(axis=1))) / clip.bone
+
+
+@JUDGES.register("frozen_motion")
+@dataclass(frozen=True)
+class FrozenMotion(Judge):
+    """How much the clip moves, in bone lengths: the larger of its most active joints' spread and its root's
+    (`poseydon.build.clips.activity`). It passes at the threshold or above."""
+
+    threshold: float = 0.1
+
+    def value(self, clip: JudgedClip) -> float:
+        return max(activity(clip.positions)) / clip.bone
+
+    def passes(self, value: float) -> bool:
+        return value >= self.threshold
+
+
+@JUDGES.register("root_teleport")
+@dataclass(frozen=True)
+class RootTeleport(Judge):
+    """The largest change of the root's step from one frame to the next, in bone lengths per frame, so a fast run is no
+    teleport; 0 with fewer than 3 frames."""
+
+    threshold: float = 1.5
+
+    def value(self, clip: JudgedClip) -> float:
+        if len(clip.positions) < 3:
+            return 0.0
+        return float(np.linalg.norm(np.diff(clip.positions[:, 0], n=2, axis=0), axis=-1).max()) / clip.bone
+
+
+def _template_positions(anim: Animation, rig: Rig) -> np.ndarray:
+    """``anim``'s positions of the joints of ``rig.template``, in the template's order."""
+    index = {name: j for j, name in enumerate(anim.names)}
+    missing = [name for name in rig.template.names if name not in index]
+    if missing:
+        raise ValueError(
+            f"{rig.record.rig}: the clip lacks {len(missing)} of the rig's joints ({', '.join(missing[:4])})")
+    return anim.global_positions()[:, [index[name] for name in rig.template.names]]
+
+
+def stands_in_source(anim: Animation, rig: Rig) -> bool:
+    """Whether ``anim`` stands in the source rig's space (`export` with ``representation="source"``), not the prepared one.
+
+    The joints only the source rig has decide. A rig with none is told by its size, and raises `ValueError` when its
+    two sizes are within 10% of each other.
+    """
+    positions = _template_positions(anim, rig)
+    record, template = rig.record, rig.template
+    if not record.rest:
+        raise ValueError(f"`{record.rig}`'s preproc.npz records no rest skeleton: prepare the corpus again")
+    only = set(map(str, record.rest["names"])) - set(record.reduction.source_names)
+    if only:
+        return not only.isdisjoint(anim.names)
+
+    rest = np.linalg.norm(template.offsets, axis=-1)
+    bones = [j for j in range(1, len(rest)) if rest[j] > BONE_TOLERANCE]
+    if not bones or not len(positions):
+        return False
+    lengths = np.linalg.norm(positions[:, bones] - positions[:, template.parents[bones]], axis=-1)
+    ratio = float(np.median(lengths / rest[bones]))
+    if not math.isfinite(ratio) or ratio <= 0:
+        return False
+    _, space = record.placement(template)
+    scale = float(np.linalg.norm(space[:3, 0]))
+    if abs(math.log(scale)) < math.log(1.1):
+        raise ValueError(
+            f"{record.rig}: the source rig and the prepared one have the same joints and nearly the same size, so the "
+            "clip does not say which space it stands in; pass `representation` (`--representation`)")
+    return abs(math.log(ratio * scale)) < abs(math.log(ratio))
+
+
+def judge_clip(
+    anim: Animation, rig: Rig, judges: Iterable[Judge], *, source: bool = False
+) -> list[tuple[Judge, float | None, bool]]:
+    """Each of ``judges`` with its value on ``anim`` and whether that passes, in the order given.
+
+    ``source`` says that the clip stands in the source rig's space: it is placed back in the prepared one, the exact
+    inverse of an `export` without ``facing_from``. An export made with ``--facing-from`` can stand at another height on
+    a corpus that grounds each clip (`ground_clip`). A clip with a position that is not finite is not measured: every
+    value is None and no judge passes; a value that is not finite (a square that overflows) is None and does not pass
+    either. Raises `ValueError` for a clip with no frame or without the rig's joints.
+    """
+    positions = _template_positions(anim, rig)
+    if not len(positions):
+        raise ValueError(f"{rig.record.rig}: the clip has no frame to judge")
+    if not np.isfinite(positions).all():
+        return [(judge, None, False) for judge in judges]
+    if source:
+        _, space = rig.record.placement(rig.template)
+        positions = positions @ space[:3, :3].T + space[:3, 3]
+    clip = JudgedClip(positions, rig, mean_bone_length(rig.template.offsets))
+    verdicts = []
+    with np.errstate(over="ignore", invalid="ignore"):
+        for judge in judges:
+            value = float(judge.value(clip))
+            finite = math.isfinite(value)
+            verdicts.append((judge, value if finite else None, finite and bool(judge.passes(value))))
+    return verdicts

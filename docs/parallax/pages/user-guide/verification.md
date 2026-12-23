@@ -6,10 +6,10 @@ hide:
 
 # Verification
 
-Code: `tests/test_roundtrip.py`, `tests/synthetic.py`, `tests/synthetic_glb.py`, `tests/test_verify.py`, `tools/verify`, `scripts/verify_motion.py`, `configs/verify/verify.yaml`
+Code: `tests/test_roundtrip.py`, `tests/synthetic.py`, `tests/synthetic_glb.py`, `tests/test_verify.py`, `tools/verify`, `scripts/verify_motion.py`, `configs/verify/verify.yaml`, `src/poseydon/judge.py`
 
-Verification is two checks on the motion that PoseYdon gives back: the round-trip test and the
-motion verifier. They exist to find an error before it reaches the user's character.
+Verification is three checks on the motion that PoseYdon gives back: the round-trip test, the
+motion verifier and the judges. They exist to find an error before it reaches the user's character.
 { .px-lead }
 
 Chapters 2 to 6 followed the clip out and back. This chapter asks how we know the way back is
@@ -135,15 +135,35 @@ items:
 
 </div>
 
-## Is the new motion any good? { data-kicker="3 · Not judged yet" data-box="lead-2" data-figure="right" }
+## Is the new motion any good? { data-kicker="3 · The judges" data-box="lead-2" data-figure="right" }
 
 For a generated clip there is no source to compare with. Four checks still run, and three do not
 apply. The limits are the largest values in the character's own vendor clips, times 1.1. They
 catch a flipped limb, not a knee bent 30° too far. For a GLB character they do not cover the joints that
 PoseYdon does not animate.
 
-Goal 4 is a machine that judges the quality of new motion, with no reference clip and no
-person. It does not exist yet.
+`poseydon judge` asks six questions of a clip, with no reference clip and no person.
+
+| Judge | Question | Unit |
+|---|---|---|
+| `foot_skate` | Does a planted foot slide? | bone lengths per frame |
+| `bone_length_drift` | Do the bones keep the character's lengths? | bone lengths |
+| `ground_penetration` | Does a joint go below the ground? | bone lengths |
+| `jitter` | Do the joints shake? | bone lengths per frame |
+| `frozen_motion` | Does the clip move at all? | bone lengths |
+| `root_teleport` | Does the root jump from one frame to the next? | bone lengths per frame |
+
+One bone length is the mean length of the character's bones.
+
+```bash
+poseydon judge samples/Dog__sample_000.anim.npz --corpus data/truebones
+```
+
+Each answer is one JSON line: the clip, the judge, the value, the threshold, and pass or fail. The
+command exits 1 when a clip fails. The thresholds are first values, not yet measured on each corpus.
+
+A clip with rotations from `poseydon sample` has rigid bones. Bone-length drift finds other files,
+such as one whose joints translate.
 
 ```parallax
 kind: status
@@ -153,7 +173,9 @@ items:
     value: C1 C2a C5 C6
   - label: not applicable
     value: C2b C3 C4
-  - label: quality judge
+  - label: quality judges
+    value: 6
+  - label: thresholds measured on each corpus
     value: none
     tone: lead-2
 ```

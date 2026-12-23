@@ -49,8 +49,8 @@ from poseydon.process.base import Process
 from poseydon.sampling.base import Sampler
 from poseydon.training import recipe
 
-#: `<content_rig>_<action>__to__<target>`. Nothing parses this back; it is for
-#: the human reading a validation directory of nine files.
+#: `<content_rig>_<action>__to__<target>`, for the human reading a validation directory of nine files.
+#: `poseydon.api.judge` reads the target rig back from it.
 SEPARATOR = "__to__"
 
 
