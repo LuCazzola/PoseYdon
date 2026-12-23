@@ -169,6 +169,7 @@ The docstring of each stage says what it does and what it gives back. This secti
 
     A joint with one child has the same tests without the stretch, and its parent's turn does not count. Such joints go
     deepest first, one in each round.
+
 - **A joint that `prune_unskinned` merges** gives its turn to its child, so nothing below it moves.
   Generated motion restored with the record of a clip of its own length takes the removed joints of that clip.
 - **`fbx_cache`** builds the armature by rules fitted to UniMate's published joint lists. The largest tree wins, as in its
