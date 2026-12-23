@@ -2,17 +2,23 @@
 
 A `Judge` measures one thing on a `JudgedClip` and compares it with its threshold; `JUDGES` names them all, and
 `judge_clip` asks them of one clip. Every value is in the rig's mean bone length, so one threshold serves every size.
+`calibrate` sets a judge's threshold from a corpus's own values, and `read_thresholds` reads the file that holds them.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import math
+import sys
 from abc import ABC, abstractmethod
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
+import yaml
 
 from poseydon.build.clips import activity
 from poseydon.core.animation import Animation
@@ -27,7 +33,12 @@ from poseydon.training.metrics import (
     mean_bone_length,
 )
 
-__all__ = ["JUDGES", "Judge", "JudgedClip", "judge_clip", "stands_in_source"]
+__all__ = ["JUDGES", "Judge", "JudgedClip", "calibrate", "judge_clip", "read_thresholds", "stands_in_source"]
+
+#: The share of a corpus's own clips, in percent, that a calibrated threshold passes.
+PERCENTILE = 99
+# In bone lengths, per frame or not: at or under it a value is the precision of numbers and files, not motion.
+RESOLUTION = 1e-3
 
 JUDGES: Registry[Judge] = Registry("judge")
 
@@ -44,20 +55,74 @@ class JudgedClip:
 
 
 class Judge(ABC):
-    """One question about a clip, answered by a number. Subclasses are frozen dataclasses with one field, `threshold`."""
+    """One question about a clip, answered by a number. Subclasses are frozen dataclasses with one field, `threshold`.
+
+    `unit` is the unit of the value. `fails_below` says that a value under the threshold fails, not one over it."""
 
     threshold: float
+    unit: ClassVar[str] = "bone lengths"
+    fails_below: ClassVar[bool] = False
 
     @abstractmethod
     def value(self, clip: JudgedClip) -> float:
-        """What this judge measures on ``clip``, in bone lengths."""
+        """What this judge measures on ``clip``, in `unit`."""
 
     def passes(self, value: float) -> bool:
-        return value <= self.threshold
+        return value >= self.threshold if self.fails_below else value <= self.threshold
 
 
-# First values: about 1% of 1195 Objaverse clips are over the thresholds of `jitter` and `root_teleport`.
-# A corpus's own thresholds come from calibration later.
+def calibrate(judge: Judge, values: Iterable[float | None]) -> dict:
+    """The thresholds file's entry for ``judge``, from the value it gave on each clip of a corpus.
+
+    None (a clip that is not finite) is left out. ``measured`` is the value of the corpus at `PERCENTILE`, counted from
+    the passing side. Over `RESOLUTION` it gives the threshold, and ``source`` is ``"corpus"``: only then do at least
+    `PERCENTILE` percent of the measured clips pass. Otherwise the judge keeps its own threshold, ``"default"``.
+    """
+    values = [value for value in values if value is not None]
+    if not values:
+        raise ValueError("no clip gave a value")
+    share, method = (100 - PERCENTILE, "lower") if judge.fails_below else (PERCENTILE, "higher")
+    measured = float(np.percentile(values, share, method=method))
+    threshold, source = float(judge.threshold), "default"
+    if measured > RESOLUTION:
+        # 4 significant digits, away from failing: another machine's last digit fails no clip.
+        exact = Decimal(repr(measured))
+        rounding = ROUND_FLOOR if judge.fails_below else ROUND_CEILING
+        threshold = float(exact.quantize(Decimal(1).scaleb(exact.adjusted() - 3), rounding=rounding))
+        source = "corpus"
+    return {"threshold": threshold, "unit": judge.unit, "clips": len(values), "measured": measured, "source": source}
+
+
+def read_thresholds(thresholds: str | Path | Mapping) -> dict[str, float]:
+    """The threshold per judge name, from a file that calibration wrote or from the mapping it holds.
+
+    Raises `ValueError` when it is not such a file or mapping, or names a judge that `JUDGES` lacks.
+    """
+    content, where = thresholds, ""
+    if isinstance(thresholds, (str, Path)):
+        where = f"{thresholds}: "
+        try:
+            content = yaml.safe_load(Path(thresholds).read_text(encoding="utf-8"))
+        except (UnicodeDecodeError, yaml.YAMLError) as error:
+            raise ValueError(f"{where}not a YAML thresholds file: {error}") from error
+    judges = content.get("judges") if isinstance(content, Mapping) else None
+    if not isinstance(judges, Mapping):
+        raise ValueError(f"{where}thresholds are a mapping with a mapping `judges`")
+    unknown = [str(name) for name in judges if name not in JUDGES.names()]
+    if unknown:
+        raise ValueError(f"{where}unknown judge {', '.join(unknown)}; the judges are {', '.join(JUDGES.names())} "
+                         "(`--custom_imports` registers a judge of your own)")
+    found = {}
+    for name, entry in judges.items():
+        value = entry.get("threshold") if isinstance(entry, Mapping) else None
+        finite = isinstance(value, (int, float)) and -sys.float_info.max <= value <= sys.float_info.max
+        if isinstance(value, bool) or not finite:
+            raise ValueError(f"{where}`{name}` needs a `threshold` that is a finite number, not {value!r}")
+        found[name] = float(value)
+    return found
+
+
+# The defaults: a judge whose threshold no file gives uses its own.
 
 
 @JUDGES.register("foot_skate")
@@ -68,6 +133,7 @@ class FootSkate(Judge):
     A rig whose manifest names no feet, or a clip with no planted foot, passes with 0."""
 
     threshold: float = 0.1
+    unit = "bone lengths per frame"
 
     def value(self, clip: JudgedClip) -> float:
         # Contact does not read the facing, and a body rolled on its side has none.
@@ -106,6 +172,7 @@ class Jitter(Judge):
     frames, in bone lengths per frame; 0 with fewer than 4 frames."""
 
     threshold: float = 0.5
+    unit = "bone lengths per frame"
 
     def value(self, clip: JudgedClip) -> float:
         if len(clip.positions) < 4:
@@ -121,12 +188,10 @@ class FrozenMotion(Judge):
     (`poseydon.build.clips.activity`). It passes at the threshold or above."""
 
     threshold: float = 0.1
+    fails_below = True
 
     def value(self, clip: JudgedClip) -> float:
         return max(activity(clip.positions)) / clip.bone
-
-    def passes(self, value: float) -> bool:
-        return value >= self.threshold
 
 
 @JUDGES.register("root_teleport")
@@ -136,6 +201,7 @@ class RootTeleport(Judge):
     teleport; 0 with fewer than 3 frames."""
 
     threshold: float = 1.5
+    unit = "bone lengths per frame"
 
     def value(self, clip: JudgedClip) -> float:
         if len(clip.positions) < 3:

@@ -58,9 +58,10 @@ class Blend(Operation):
         device: torch.device | str = "cpu",
         generator: torch.Generator | None = None,
         masks: Masks | None = None,
+        controls: Sequence[Control] = (),
     ) -> torch.Tensor:
         _refuse_no_encoder(model)
-        return super().run(model, process, sampler, shape, cond, device, generator, masks)
+        return super().run(model, process, sampler, shape, cond, device, generator, masks, controls)
 
 
 @OPERATIONS.register("blend")
@@ -90,6 +91,7 @@ class BlendClips(Operation):
         device: torch.device | str = "cpu",
         generator: torch.Generator | None = None,
         masks: Masks | None = None,
+        controls: Sequence[Control] = (),
     ) -> torch.Tensor:
         _refuse_no_encoder(model)
         latents = []
@@ -98,4 +100,4 @@ class BlendClips(Operation):
             latent = semantic_latent(model, x.to(device), self._loaded[name].cond.to(device), clip_masks.to(device))
             latents.append(latent)
         operation = Blend(*latents, schedule=self.schedule, frame_dim=self.frame_dim)
-        return operation.run(model, process, sampler, shape, cond, device, generator, masks)
+        return operation.run(model, process, sampler, shape, cond, device, generator, masks, controls)

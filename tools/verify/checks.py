@@ -645,7 +645,10 @@ def _c3_stage(case: Case, cfg: dict, name: str, path: Path) -> list[Check]:
     file, record = run.file, run.record
     stages = [s for s in record.stages if name == "3_model" or s not in record.reduction]
     # A placed file holds the prepared clip, whose bones are rigid (`RigRecord.placement`).
-    expected = _expected(run, stages, record.params | {"enforce_rigid": {}})
+    rigid = {"enforce_rigid": {}}
+    if "prune_unskinned" in record.params:
+        rigid["prune_unskinned"] = record.params["prune_unskinned"] | {"replayed": False}
+    expected = _expected(run, stages, record.params | rigid)
     if isinstance(expected, str):
         return stop(Status.NOT_RUN, expected)
     if isinstance(expected, laws.MissingLaw):
@@ -1100,8 +1103,8 @@ def rig_limits(data_name: str, rig: str, cfg: dict) -> dict:
     frames are sampled per clip. Cached at ``tmp/verify/limits/<data>/<rig>.json`` under a stamp of `LIMITS_VERSION`,
     ``n_frames``, the margin, the reference file and every clip's name, size and mtime: any change re-measures.
     A GLB rig differs twice. Its limits come from every vendor frame: the file is often a cut of the one vendor clip, so
-    its samples fall on other frames. And ``held`` also names what the pipeline does not animate: the nodes outside the
-    rig's skeleton and the joints rig cleanup removed.
+    its samples fall on other frames. And ``held`` also names what the pipeline does not drive for a generated clip:
+    the nodes outside the rig's skeleton and the joints rig cleanup removed.
     A quantity no clip could measure is absent from ``limit``; a clip that cannot drive the skin is named in ``skipped``."""
     from poseydon.config import load_data  # noqa: PLC0415 - the pipeline loads only when this check runs
     from poseydon.export import RigRecord  # noqa: PLC0415 - the pipeline loads only when this check runs

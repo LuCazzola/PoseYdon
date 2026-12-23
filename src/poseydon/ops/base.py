@@ -71,13 +71,15 @@ class Operation(ABC):
         device: torch.device | str = "cpu",
         generator: torch.Generator | None = None,
         masks: Masks | None = None,
+        controls: Sequence[Control] = (),
     ) -> torch.Tensor:
+        """Sample. ``controls`` are the caller's own: at each step they run after the operation's."""
         return sampler.sample(
             model=self.wrap_model(model),
             process=process,
             shape=shape,
             cond=cond,
-            controls=self.build_controls(cond),
+            controls=[*self.build_controls(cond), *controls],
             device=device,
             generator=generator,
             masks=masks,
