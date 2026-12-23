@@ -107,7 +107,7 @@ steps:
     note: MotionTask.compute_losses
 ```
 
-The same loop runs in your own Python. [Train in your own loop](index.md#own-python) shows it.
+The same loop runs in your own Python. [Train in your own loop](python.md#own-python) shows it.
 
 ## A folder you can read { data-kicker="3 · What a run leaves" data-figure="right" }
 

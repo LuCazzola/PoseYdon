@@ -1342,7 +1342,7 @@ def test_pipeline_refusals(anytop_run, tmp_path, request):
         assert torch.all(row == value), f"corpus {number} got the embeddings of another corpus"
 
 
-GUIDE = Path("docs/parallax/pages/user-guide/index.md")
+GUIDE = Path("docs/parallax/pages/user-guide/python.md")
 SNIPPET_LINES = 15
 # The test's own code around the training snippet: it keeps each total loss and the weights before the first step.
 TRAINING_PROLOGUE = """
@@ -1403,23 +1403,20 @@ assert motion.n_frames == 60 and numpy.isfinite(motion.rotations).all(), "the cl
 
 
 def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
-    """Every Python block of the User Guide's `#own-python` section, run from the built wheel in an empty folder."""
+    """Every Python block of the User Guide's page PoseYdon in Python, run from the built wheel in an empty folder."""
     import dataclasses  # noqa: PLC0415 - only this test edits a parsed BVH
 
     from poseydon.core.animation import Animation  # noqa: PLC0415 - only this test and the pipeline's read a clip
 
     page = GUIDE.read_text(encoding="utf-8")
-    heading = re.search(r"^## .*#own-python.*$", page, re.MULTILINE)
-    assert heading, f"{GUIDE} has no `#own-python` section"
-    section = re.split(r"^## ", page[heading.end():], flags=re.MULTILINE)[0]
-    blocks = re.findall(r"^```python\n(.*?)^```$", section, re.MULTILINE | re.DOTALL)
-    assert blocks, f"{GUIDE}: the `#own-python` section has no Python block"
+    blocks = re.findall(r"^```python\n(.*?)^```$", page, re.MULTILINE | re.DOTALL)
+    assert blocks, f"{GUIDE} has no Python block"
     importing = [block for block in blocks if "from mine import" in block]
-    assert len(importing) == 1, f"{GUIDE}: {len(importing)} blocks of `#own-python` import from `mine`, not one"
+    assert len(importing) == 1, f"{GUIDE}: {len(importing)} blocks import from `mine`, not one"
     using = importing[0]
     names = re.search(r"^from mine import (.+)$", using, re.MULTILINE)[1].split(", ")
     declaring = [block for block in blocks if all(f"class {name}(" in block for name in names)]
-    assert len(declaring) == 1, f"{GUIDE}: {len(declaring)} blocks of `#own-python` define all of {names}, not one"
+    assert len(declaring) == 1, f"{GUIDE}: {len(declaring)} blocks define all of {names}, not one"
     defining = declaring[0]
     for what, block in (("that defines the user's parts", defining), ("that uses them", using)):
         count = sum(1 for line in block.splitlines() if line.strip())
@@ -1428,10 +1425,10 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
             assert barred not in block, f"the snippet {what} holds `{barred}`"
         blocks.remove(block)
     generating = [block for block in blocks if "pipe.generate(" in block]
-    assert len(generating) == 1, f"{GUIDE}: {len(generating)} blocks of `#own-python` call `pipe.generate(`, not one"
+    assert len(generating) == 1, f"{GUIDE}: {len(generating)} blocks call `pipe.generate(`, not one"
     calls = ("pipe.inbetween(", "pipe.blend(", "pipe.retarget(")
     operating = [block for block in blocks if all(call in block for call in calls)]
-    assert len(operating) == 1, f"{GUIDE}: {len(operating)} blocks of `#own-python` call all of {calls}, not one"
+    assert len(operating) == 1, f"{GUIDE}: {len(operating)} blocks call all of {calls}, not one"
     for block in (generating[0], operating[0]):
         assert "poseydon.config" not in block and "yaml" not in block.replace("manifest.yaml", "")
     asked = int(re.search(r"frames=(\d+)", generating[0])[1])
@@ -1439,7 +1436,7 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
         count = sum(1 for line in block.splitlines() if line.strip())
         assert count <= SNIPPET_LINES, f"snippet {number} has {count} lines, {SNIPPET_LINES} at most"
     loops = [number for number, block in enumerate(blocks, 1) if "optimizer.step()" in block]
-    assert len(loops) == 1, f"{GUIDE}: `#own-python` has {len(loops)} blocks that call `optimizer.step()`, not one"
+    assert len(loops) == 1, f"{GUIDE}: {len(loops)} blocks that call `optimizer.step()`, not one"
     training = blocks[loops[0] - 1]
     assert "poseydon.config" not in training and "yaml" not in training, "the training snippet reads a config"
     # It runs on its own, at the end.

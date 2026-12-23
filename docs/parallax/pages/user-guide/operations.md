@@ -161,4 +161,4 @@ To replace the sampler, the process or the model, set `pipe.sampler`, `pipe.proc
 
 `poseydon sample` and `poseydon retarget` run through the same `MotionPipeline`. When `poseydon sample` generates with
 MoDiffAE, it still stops with the KeyError described above. See
-[the same path in your own Python](index.md#own-python).
+[the same path in your own Python](python.md#own-python).

@@ -103,8 +103,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
 - `test_a_rig_without_a_training_clip_is_refused`: on `synthetic`, a rig whose only clip has one frame gets no
   statistics. Stage 2 fails it and removes the file an earlier build left. `Rig.load` names the missing file, and
   refuses a `stats.npz` with NaN in it, as a corpus built before that check holds.
-- `test_guide_snippets`: every Python block of the User Guide's `#own-python` section, at most 15 lines each, runs from
-  the built wheel in an empty folder, and the clip the first one restores is compared with its source.
+- `test_guide_snippets`: every Python block of [PoseYdon in Python](../user-guide/python.md), at most 15 lines each,
+  runs from the built wheel in an empty folder, and the clip the first one restores is compared with its source.
   The training block runs once, on a copy of the corpus. Each loss of its loop must be finite, the weights must change,
   and it must import neither `lightning` nor `poseydon.config`.
   The block that imports `mine` runs once, beside the block that defines those parts, saved as the module `mine`; the
