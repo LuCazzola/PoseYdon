@@ -109,6 +109,9 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   and it must import neither `lightning` nor `poseydon.config`.
   The block that imports `mine` runs once, beside the block that defines those parts, saved as the module `mine`; the
   user's model, sampler, control and loss must each record a call.
+- `test_getting_started`: every command and Python block of [Getting started](../user-guide/getting-started.md), in
+  the page's order, from the built wheel in an empty folder. Only the `pip install` line is left out. The Python
+  block has at most 25 lines. The exported BVH must have the joint names and the frame count that the page gives.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
   once per command and through the whole quickstart (prepare, train, sample, export), once as
   commands, once as Python through `poseydon.api`, and once as commands on a model, a prepare stage and a clip op the user

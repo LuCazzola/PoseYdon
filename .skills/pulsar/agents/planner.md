@@ -18,7 +18,7 @@ You turn milestones into tasks. You write issues and labels, never code.
 For the first open milestone in priority order:
 
 1. Read its description, the code it concerns, and its issues, open and closed.
-2. When its outcome is met and every issue is closed, comment the evidence on its last issue and close it (`state=closed`). Go to the next one.
+2. When its outcome is met and every issue is closed, comment the evidence on its last issue, once, and go to the next one. It stays open: only the human closes a milestone. Look at it again only when it has an open issue, or when its text is newer than that comment.
 3. When it has fewer than three issues in `ready-for-agent`, create the next ones, five per session at most. Each issue:
    - is one behaviour with its tests, which works by itself. It is as large as one session and one pull request allow
    - is attached to the milestone and moved to `ready-for-agent`
@@ -40,8 +40,8 @@ As `.skills/azimuth/tickets/README.md` describes when it exists:
 
 ## 4. The milestone `Issueless`
 
-- **Fill it** with every open issue that `pulsar issues` lists with no milestone (`gh api -X PATCH repos/<repo>/issues/<n> -F milestone=<its number>`).
-- **Move out** an issue that serves another milestone or blocks one of its tasks, with a comment of one line that says why.
+- The runner fills it before your session, with each open issue that has no open milestone.
+- **Move out** an issue that serves another milestone or blocks one of its tasks (`gh api -X PATCH repos/<repo>/issues/<n> -F milestone=<number>`), with a comment of one line that says why.
 - **Question it.** Check the three oldest issues that you did not check in the last week against the code.
   - Still true and useful: it stays. Comment what you checked, in one line.
   - Fixed, no longer true, or about code that is gone: close it, with the evidence.

@@ -29,7 +29,7 @@ def test_each_variation_ends_as_declared(request):
         record = RigRecord.load(corpus.ROOT, rig.name)
         removed = record.params["prune_unskinned"]
         got = dict(zip(map(str, removed["removed"]), map(str, removed["kind"]), strict=True))
-        assert got == corpus.REMOVED, f"{rig.name}: joints no vertex follows were removed as {got}"
+        assert got == rig.removed, f"{rig.name}: joints no vertex follows were removed as {got}"
         reduced = {op.name: op.kind for op in record.reduction.ops}
         assert reduced == corpus.REDUCED, f"{rig.name}: the reduction removed {reduced}"
         model = set(record.reduction.source_names) - set(reduced)

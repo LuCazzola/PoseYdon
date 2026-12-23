@@ -21,7 +21,7 @@ The cases:
   3. any other write of code, of a pull request or of a commit status with `gh`: the runner does
      it, after `pulsar pull`, `verdict`, `merge` or `drop`. And the deletion of a local branch
      that is not an agent's work branch, `agents/pulsar/<agent>/<name>`
-  4. closing a milestone is for `plan`; every other milestone write and all
+  4. every milestone write and all
      branch-protection writes are for the human
   5. in an agent session, any connector (MCP) tool call: a connector acts outside
      every rule here
@@ -560,9 +560,8 @@ def check_github(command, can):
                   "`pulsar verdict`, `pulsar merge` or `pulsar drop`.")
         if writes and re.search(r"/protection\b|/rulesets\b", part):
             block("branch protection is changed by the human only.")
-        if writes and re.search(r"/milestones\b", part) and not (
-                can == "plan" and "state=closed" in part and not re.search(r"\b(title|description|due_on)=|--input\b|\bDELETE\b", part)):
-            block("milestones belong to the human; the planner may only close a finished one.")
+        if writes and re.search(r"/milestones\b", part):
+            block("milestones belong to the human. A finished one stays open: say in your report that it is met, and go to the next one.")
 
 
 def questions_on():
