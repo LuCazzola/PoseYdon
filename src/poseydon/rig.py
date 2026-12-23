@@ -20,7 +20,7 @@ from poseydon.core.animation import Animation, RigidBodyAnimation
 from poseydon.core.rotations import QUAT_IDENTITY
 from poseydon.core.skeleton import SkeletonManifest, contact_defaults, resolve
 from poseydon.data.normalize import BlockPolicy, Normalizer
-from poseydon.export.rig import RigRecord
+from poseydon.export.rig import RigRecord, in_order
 from poseydon.features import DEFAULT_FEATURES, extract_features
 from poseydon.features.recover import features_to_anim
 from poseydon.features.reduce import (
@@ -63,23 +63,10 @@ def _skeleton(offsets: np.ndarray, parents: np.ndarray, names: Sequence[str], fp
         parents=np.asarray(parents).astype(np.int32), names=tuple(names), fps=fps)
 
 
-def _in_order(anim: Animation, names: Sequence[str]) -> Animation:
-    """``anim`` with its joints in the order of ``names``, or unchanged when its joints are not those of ``names``."""
-    names = tuple(names)
-    # A corpus with `bfs_order` records its joints as the BVH reads back, depth first; the chain returns them
-    # breadth first, and `apply_reduction` and `RigRecord.restore` compare ordered names.
-    if tuple(anim.names) != names and set(anim.names) == set(names):
-        take = [anim.names.index(name) for name in names]
-        parents = [names.index(anim.names[anim.parents[j]]) if anim.parents[j] >= 0 else -1 for j in take]
-        anim = Animation(anim.rotations[:, take], anim.translations[:, take], anim.offsets[take],
-                         np.array(parents, dtype=np.int32), names, anim.fps)
-    return anim
-
-
 def _reduced(anim: Animation, reduction: JointReduction) -> RigidBodyAnimation:
     """``anim`` made rigid, in the record's joint order, then reduced."""
     return apply_reduction(
-        _in_order(anim, reduction.source_names).as_rigid_body(joint_translation="drop"), reduction)
+        in_order(anim, reduction.source_names).as_rigid_body(joint_translation="drop"), reduction)
 
 
 @dataclass(frozen=True)
@@ -250,7 +237,6 @@ class Rig:
         With ``like``, it takes that clip's own facing and joint translation. The joint translation comes back only on
         a clip of ``like``'s own frame count, as `RigRecord.restore` does it.
         """
-        anim = _in_order(anim, self.record.reduction.source_names)
         if like is None:
             return self.record.restore(anim)
         return dataclasses.replace(self.record, clip_params={"like": like.params}).restore(anim, facing_from="like")

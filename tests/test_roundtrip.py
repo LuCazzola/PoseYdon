@@ -17,6 +17,7 @@ OFFSET block) is asserted for `bvh_files` alone.
 `test_round_trip_mesh` closes the same loop in the rig's mesh format, FBX or GLB:
 what animators use. FBX needs the Autodesk FBX SDK (`uv sync --group fbx`) and
 is skipped without it; GLB needs nothing.
+`test_prepared_clip_restores` closes the loop in memory: `RigRecord.prepare`, then `RigRecord.restore`.
 One test per clip, so `-k Camel` or `-k Camel/bite` narrows the probe:
 
     uv run pytest -q tests/test_roundtrip.py --dataset truebones
@@ -439,6 +440,66 @@ def test_round_trip(clip: Path, tmp_path, request):
     miss = np.linalg.norm(back_pos[:, kept] - src_pos[:, kept], axis=-1).max(axis=0) / extent
     worst = int(miss.argmax())
     assert miss[worst] <= POS_TOL, f"export leg: `{names[kept[worst]]}` off the source by {miss[worst]:.2e} of extent"
+
+
+def test_prepared_clip_restores(clip: Path, request):
+    """What `RigRecord.prepare` returns goes straight back through `RigRecord.restore`, its joints in any order."""
+    dataset = request.config.getoption("--dataset")
+    corpus = Path("data") / dataset
+    rig, action = clip.parent.name, clip.stem
+    record = _record(corpus, rig)
+    manifest = SkeletonManifest.load(corpus / "rigs" / rig / "manifest.yaml")
+    window = record.clip_params[action].get("frames", {}).get("window")
+    raw = _raw_source(dataset, manifest, action, window).anim
+    prepared = record.prepare(raw)
+
+    def assert_source_rig(got):
+        assert got.names == raw.names, "joint names differ from the source"
+        np.testing.assert_array_equal(got.parents, raw.parents, "hierarchy differs from the source")
+        assert got.n_frames == raw.n_frames, "frame count differs from the source"
+
+    # Without `facing_from` the clip takes the rig-level facing by design, so positions are not compared.
+    assert_source_rig(record.restore(prepared))
+    back = record.restore(prepared, facing_from=action)
+    assert_source_rig(back)
+
+    names = raw.names
+    pruned = {names.index(str(n)) for n in record.params.get("prune_unskinned", {}).get("removed", ())}
+    kept = [j for j, name in enumerate(names) if j not in pruned and name not in record.fixed]
+    raw_pos, back_pos = raw.global_positions(), back.global_positions()
+    extent = _extent(raw_pos)
+    diff = back_pos - raw_pos
+    whole = _raw_source(dataset, manifest, action).anim
+    if window is not None and tuple(int(x) for x in window) != (0, whole.n_frames, 1):
+        # `prepare` refits the clip-scoped stages on the cut clip, and some `clips:` ops (`max_length`,
+        # `trim_static`) cut after stage 1 fitted them: the two are one translation apart.
+        diff = diff - diff[0, kept[0]]
+    miss = np.linalg.norm(diff[:, kept], axis=-1).max(axis=0) / extent
+    worst = int(miss.argmax())
+    assert miss[worst] <= POS_TOL, f"`{names[kept[worst]]}` off the source by {miss[worst]:.2e} of extent"
+
+    # A removed joint is where its kept ancestors put it (`_pruned_tolerance`).
+    rigid_pos = raw.as_rigid_body(joint_translation="drop").global_positions()
+    off = []
+    for j, (k, bound) in _pruned_tolerance(raw, pruned).items():
+        miss = np.linalg.norm((back_pos[:, j] - back_pos[:, k]) - (rigid_pos[:, j] - rigid_pos[:, k]), axis=-1).max()
+        if (rig, names[j]) not in PRUNED_SKIP and miss > bound + POS_TOL * extent:
+            off.append(f"`{names[j]}` {miss:.2e} from `{names[k]}`'s frame (bound {bound:.2e})")
+    assert not off, f"removed joints off the source: {'; '.join(off)}"
+
+    # Deepest last, siblings reversed: another order of the same joints.
+    order = sorted(range(prepared.n_joints), key=lambda j: (len(_chain(prepared.parents, j)), -j))
+    parents = [order.index(int(prepared.parents[j])) if prepared.parents[j] >= 0 else -1 for j in order]
+    shuffled = replace(
+        prepared, rotations=prepared.rotations[:, order], translations=prepared.translations[:, order],
+        offsets=prepared.offsets[order], parents=np.array(parents, dtype=np.int32),
+        names=tuple(prepared.names[j] for j in order))
+    again = record.restore(shuffled, facing_from=action)
+    assert again.names == names, "joint names differ from the source"
+    _assert_same_world(again, back, EXACT_TOL, "restore of the joints in another order")
+
+    with pytest.raises(ValueError, match="neither the model view nor the prepared rig"):
+        record.restore(replace(prepared, names=("renamed", *prepared.names[1:])))
 
 
 def test_stage1_survives_a_broken_rig(request, tmp_path):
