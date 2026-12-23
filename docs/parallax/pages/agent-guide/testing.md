@@ -124,8 +124,14 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   With `POSEYDON_WHEEL_DECLARED_DEPS=1` it also runs the quickstart with the wheel's declared
   dependencies installed alone (off in `gate`; meant for the nightly run). A subprocess that a signal
   kills fails the test with its return code and, when Python could write it, its Python stack.
-- `test_generated_glb`, once per registered model, in the default `synthetic` run. It builds `synthetic_glb` itself,
-  trains a few steps, exports one clip with `--format glb`, and checks the node names, parents and frame count read back.
+- `test_generated_glb`, once per registered model, in the default `synthetic` run. It builds `synthetic_glb` itself
+  and trains a few steps. It runs generate and in-between, and, for a model with `encode`, retarget and blend.
+  A model that `CANNOT_GENERATE` names does not generate, but it retargets and blends. It may refuse to in-between.
+  Each clip is exported with `--format glb`. The test checks the node names, parents and frame count read back.
+  `gate` judges each generated GLB with the motion verifier. The verdict must be PASS.
+  C1, C2a and C5-stability are among the lines that pass.
+  C5-stability compares joint positions after one fitted similarity. So a clip turned or lifted as a whole passes.
+  A turned joint that moves no other joint passes also.
 - `test_judges`, once per judge, on `synthetic` only. `poseydon judge` must pass a clean clip on every judge and exit 0.
   The same clip with the break that `BREAKS` names must fail that judge and exit 1. `BREAKS` also names the other judges
   that may fail on that break. `poseydon.api.judge` must give what the command prints.

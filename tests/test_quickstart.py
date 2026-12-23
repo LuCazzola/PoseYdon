@@ -500,15 +500,19 @@ RUN_GLB = ["--data", "synthetic_glb", "--conditioners", "[{type: topology, max_p
 
 @pytest.mark.parametrize("model", sorted(MODELS.names()))
 def test_generated_glb(model: str, tmp_path, request, monkeypatch):
-    """A clip of the model's own, on a GLB rig of `synthetic_glb`, written by `poseydon export --format glb` onto the
-    rig's rest asset: read back, it has the source GLB's node names and parents and the frames asked. A model that
-    cannot generate (`CANNOT_GENERATE`) retargets a clip onto the rig instead, as long as its content clip."""
+    """A clip of every operation the model runs, on a GLB rig of `synthetic_glb`: generate and in-between, and retarget
+    and blend for a model with `encode`. Each one is written by `poseydon export --format glb` onto the rig's rest asset:
+    read back, it has the source GLB's node names and parents and the frames asked. The motion verifier judges each file
+    with the clip it was written from. It fits one similarity first, so it does not see a clip that is turned or lifted
+    as a whole."""
     if request.config.getoption("--dataset") != synthetic.NAME:
         pytest.skip("the generated GLB runs on the synthetic corpus")
     monkeypatch.setenv("WANDB_MODE", "disabled")
     import synthetic_glb  # noqa: PLC0415 - the GLB corpus is built by this test, so it is imported where it is used
     from poseydon.core.animation import Animation  # noqa: PLC0415 - only this test reads a clip's frame rate
     from poseydon.io.gltf import GLB  # noqa: PLC0415 - only this test reads a GLB back
+    from scripts.verify_motion import file_case, judge  # noqa: PLC0415 - only this test runs the motion verifier
+    from tools.verify.report import Status  # noqa: PLC0415 - only this test reads a verdict
 
     if not _GLB_BUILT:
         synthetic_glb.build()
@@ -517,29 +521,43 @@ def test_generated_glb(model: str, tmp_path, request, monkeypatch):
     assert main(["train", *glb, "--model", model, *MAX_PATH, "--trainer", "debug", "--validation", "null",
                  "--out", str(tmp_path / "runs"), "--quiet"]) == 0
     ckpt = next((tmp_path / "runs").glob("*/checkpoints/last.ckpt"))
-    if model not in CANNOT_GENERATE:
-        rig, frames = "Critter", FRAMES
-        assert main(["sample", *glb, "--model", model, *MAX_PATH, "--checkpoint", str(ckpt), "--skeleton", rig,
+
+    def sample(operation: str, rig: str, *args: str) -> Path:
+        assert main(["sample", *glb, "--model", model, *MAX_PATH, "--checkpoint", str(ckpt), *args,
                      "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1",
-                     "--out", str(tmp_path / "samples")]) == 0
-        file = tmp_path / "samples" / "Critter__sample_000.anim.npz"
-    else:
-        rig = "Mite"
+                     "--out", str(tmp_path / operation)]) == 0
+        return tmp_path / operation / f"{rig}__sample_000.anim.npz"
+
+    made = []
+    if model not in CANNOT_GENERATE:
+        made.append(("generate", sample("generate", "Critter", "--skeleton", "Critter"), "Critter", FRAMES))
+    made.append(("inbetween", sample("inbetween", "Critter", "--operation",
+                                     f"{{type: inbetween, clip: Critter/Carried, head: {KEEP}, tail: {KEEP}}}"),
+                 "Critter", FRAMES))
+    if model in CANNOT_GENERATE or hasattr(MODELS.get(model), "encode"):
         assert main(["retarget", *glb, "--model", model, *MAX_PATH, "--checkpoint", str(ckpt),
-                     "--content", "Critter/Carried", "--target", rig, "--out", str(tmp_path / "retarget")]) == 0
-        file = tmp_path / "retarget" / "Critter_Carried__to__Mite.anim.npz"
+                     "--content", "Critter/Carried", "--target", "Mite", "--out", str(tmp_path / "retarget")]) == 0
         content = next(r for r in CorpusIndex.load(synthetic_glb.ROOT / "index.jsonl").records
                        if (r.skeleton, r.action) == ("Critter", "Carried"))
-        frames = content.n_frames - 1  # a retarget is one frame shorter than its content clip, as in the BVH one
-    out = tmp_path / "out.glb"
-    assert main(["export", str(file), "--corpus", str(synthetic_glb.ROOT), "--rig", rig, "--out", str(out),
-                 "--format", "glb", "--representation", "source"]) == 0
-    back = GLB.read(out, animation=(0,), fps=Animation.load(file).fps)
-    source = GLB.read(synthetic_glb.RAW / "source" / "glb" / f"{rig}.glb", None)
-    what = f"{model} on {rig}"
-    assert back.names == source.names, f"{what}: node names differ from the source GLB"
-    np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
-    assert len(back.frames()) == frames, f"{what}: {len(back.frames())} frames, asked for {frames}"
+        # a retarget is one frame shorter than its content clip, as in the BVH one
+        made.append(("retarget", tmp_path / "retarget" / "Critter_Carried__to__Mite.anim.npz", "Mite", content.n_frames - 1))
+        made.append(("blend", sample("blend", "Mite", "--operation",
+                                     "{type: blend, reference: Critter/Carried, target: Mite/Walk, schedule: linear}",
+                                     "--skeleton", "Mite"), "Mite", FRAMES))
+    for operation, file, rig, frames in made:
+        out = tmp_path / f"{operation}.glb"
+        assert main(["export", str(file), "--corpus", str(synthetic_glb.ROOT), "--rig", rig, "--out", str(out),
+                     "--format", "glb", "--representation", "source"]) == 0
+        back = GLB.read(out, animation=(0,), fps=Animation.load(file).fps)
+        source = GLB.read(synthetic_glb.RAW / "source" / "glb" / f"{rig}.glb", None)
+        what = f"{model} on {rig}, {operation}"
+        assert back.names == source.names, f"{what}: node names differ from the source GLB"
+        np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
+        assert len(back.frames()) == frames, f"{what}: {len(back.frames())} frames, asked for {frames}"
+        report = judge(file_case(out, None, tmp_path / "verify", synthetic_glb.NAME, rig, file), sheets=False)
+        assert report.verdict is Status.PASS, f"{what}: {report.summary()}"
+        passed = {c.id for c in report.checks if c.status is Status.PASS}
+        assert {"C1", "C2a", "C5-stability"} <= passed, f"{what}: {report.summary()}"
 
 
 def _shifted(anim, by, joint: int = 0):
