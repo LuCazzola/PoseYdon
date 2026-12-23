@@ -85,31 +85,6 @@ class DDIM(Sampler):
         #: `sample` must read it: it once ignored it, so `DDIM(eta=1.0)` silently ran deterministic.
         self.eta = eta
 
-    def _schedule(self, process: GaussianDiffusion) -> list[int]:
-        steps = self.steps or process.num_steps
-        if steps > process.num_steps:
-            raise ValueError(
-                f"cannot take {steps} DDIM steps from a {process.num_steps}-step process"
-            )
-        # Counted down from the last step: counted up from 0, a strided ladder starts above
-        # unit noise at a step that still holds signal, and biases every sample.
-        stride = process.num_steps / steps
-        return sorted({round(process.num_steps - 1 - i * stride) for i in range(steps)})
-
-    def _alpha_bar(self, process: GaussianDiffusion, step: int, device) -> torch.Tensor:
-        if step < 0:
-            return torch.ones((), device=device)
-        return process.alphas_cumprod[step].to(device)
-
-    def _sigma(self, alpha: torch.Tensor, alpha_prev: torch.Tensor) -> torch.Tensor:
-        """How much of the step is taken as fresh noise rather than direction."""
-        if self.eta == 0.0:
-            return torch.zeros_like(alpha)
-        ratio = (1.0 - alpha_prev) / (1.0 - alpha).clamp(min=1e-12)
-        return self.eta * (ratio * (1.0 - alpha / alpha_prev.clamp(min=1e-12))).clamp(
-            min=0.0
-        ).sqrt()
-
     def sample(
         self,
         model: Denoiser,
@@ -185,3 +160,28 @@ class DDIM(Sampler):
             alpha_next = self._alpha_bar(gaussian, step, device)
             z_t = alpha_next.sqrt() * estimate + (1.0 - alpha_next).sqrt() * eps
         return z_t
+
+    def _schedule(self, process: GaussianDiffusion) -> list[int]:
+        steps = self.steps or process.num_steps
+        if steps > process.num_steps:
+            raise ValueError(
+                f"cannot take {steps} DDIM steps from a {process.num_steps}-step process"
+            )
+        # Counted down from the last step: counted up from 0, a strided ladder starts above
+        # unit noise at a step that still holds signal, and biases every sample.
+        stride = process.num_steps / steps
+        return sorted({round(process.num_steps - 1 - i * stride) for i in range(steps)})
+
+    def _alpha_bar(self, process: GaussianDiffusion, step: int, device) -> torch.Tensor:
+        if step < 0:
+            return torch.ones((), device=device)
+        return process.alphas_cumprod[step].to(device)
+
+    def _sigma(self, alpha: torch.Tensor, alpha_prev: torch.Tensor) -> torch.Tensor:
+        """How much of the step is taken as fresh noise rather than direction."""
+        if self.eta == 0.0:
+            return torch.zeros_like(alpha)
+        ratio = (1.0 - alpha_prev) / (1.0 - alpha).clamp(min=1e-12)
+        return self.eta * (ratio * (1.0 - alpha / alpha_prev.clamp(min=1e-12))).clamp(
+            min=0.0
+        ).sqrt()

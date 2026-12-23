@@ -89,6 +89,11 @@ class PreparationReport:
     def start(cls, dataset: str, rig: str, policy: AuthorityPolicy) -> PreparationReport:
         return cls(dataset=dataset, rig=rig, policy=policy)
 
+    @property
+    def semantic_sha256(self) -> str:
+        encoded = json.dumps(self.semantic_dict(), sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(encoded).hexdigest()
+
     def record_transform(self, *, stage: str, direction: str, scope: str,
                          parameters: Mapping[str, Any], before: Animation,
                          after: Animation) -> str:
@@ -108,11 +113,6 @@ class PreparationReport:
             "joint_decisions": [asdict(item) for item in self.joint_decisions],
             "skinning_decisions": [asdict(item) for item in self.skinning_decisions],
         })
-
-    @property
-    def semantic_sha256(self) -> str:
-        encoded = json.dumps(self.semantic_dict(), sort_keys=True, separators=(",", ":")).encode()
-        return hashlib.sha256(encoded).hexdigest()
 
     def write(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)

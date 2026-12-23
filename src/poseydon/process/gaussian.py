@@ -89,14 +89,6 @@ class GaussianDiffusion(Process):
     def sample_t(self, batch_size: int, device: torch.device | str = "cpu") -> torch.Tensor:
         return torch.randint(0, self._num_steps, (batch_size,), device=device)
 
-    def _coefficients(
-        self, t: torch.Tensor, like: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        index = t.to(self.sqrt_alphas_cumprod.device).long()
-        signal = self.sqrt_alphas_cumprod[index].to(like.device, like.dtype)
-        noise = self.sqrt_one_minus_alphas_cumprod[index].to(like.device, like.dtype)
-        return expand_to(signal, like), expand_to(noise, like)
-
     def corrupt(self, z0: torch.Tensor, t: torch.Tensor, noise: torch.Tensor) -> torch.Tensor:
         signal, noise_scale = self._coefficients(t, z0)
         return signal * z0 + noise_scale * noise
@@ -131,3 +123,11 @@ class GaussianDiffusion(Process):
         if self.parameterization == "eps":
             return (z_t - noise_scale * pred) / signal
         return signal * z_t - noise_scale * pred
+
+    def _coefficients(
+        self, t: torch.Tensor, like: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        index = t.to(self.sqrt_alphas_cumprod.device).long()
+        signal = self.sqrt_alphas_cumprod[index].to(like.device, like.dtype)
+        noise = self.sqrt_one_minus_alphas_cumprod[index].to(like.device, like.dtype)
+        return expand_to(signal, like), expand_to(noise, like)

@@ -353,31 +353,6 @@ class MoDiffAE(Denoiser):
         )
         self.output_process = OutputProcess(feature_dim, d_model)
 
-    def _valid_with_band(self, joint_valid: torch.Tensor, frame_valid: torch.Tensor):
-        """Joint validity and pairwise frame validity, band-limited.
-
-        Index 0 of the pair mask is the REST frame, which conditions everything
-        and attends only itself; the band applies to the real frames after it.
-        The band is ANDed with the padding mask, never ORed: it NARROWS
-        attention and must never make a padded frame visible.
-        """
-        return joint_valid, temporal_pair_mask(frame_valid, self.temporal_window)
-
-    @staticmethod
-    def _frame_valid(masks: Masks | None, batch: int, frames: int, device) -> torch.Tensor:
-        """Which frames are real. ``None`` masks mean all of them."""
-        if masks is None:
-            return torch.ones(batch, frames, dtype=torch.bool, device=device)
-        return masks.frames.to(device)
-
-    def _valid(self, masks: Masks | None, batch: int, joints: int, frames: int, device):
-        """Joint validity and pairwise frame validity, including the rest frame."""
-        if masks is None:
-            joint_valid = torch.ones(batch, joints, dtype=torch.bool, device=device)
-        else:
-            joint_valid = masks.joints.to(device)
-        return self._valid_with_band(joint_valid, self._frame_valid(masks, batch, frames, device))
-
     def encode(self, clean, cond, masks=None, temporal_valid=None):
         """Semantic latent for a clean clip, plus any KL terms."""
         topology = cond["topology"]
@@ -437,3 +412,28 @@ class MoDiffAE(Denoiser):
             pair,
         )
         return Prediction(out=self.output_process(hidden), aux={**aux, Z_SEM: z_sem})
+
+    def _valid_with_band(self, joint_valid: torch.Tensor, frame_valid: torch.Tensor):
+        """Joint validity and pairwise frame validity, band-limited.
+
+        Index 0 of the pair mask is the REST frame, which conditions everything
+        and attends only itself; the band applies to the real frames after it.
+        The band is ANDed with the padding mask, never ORed: it NARROWS
+        attention and must never make a padded frame visible.
+        """
+        return joint_valid, temporal_pair_mask(frame_valid, self.temporal_window)
+
+    @staticmethod
+    def _frame_valid(masks: Masks | None, batch: int, frames: int, device) -> torch.Tensor:
+        """Which frames are real. ``None`` masks mean all of them."""
+        if masks is None:
+            return torch.ones(batch, frames, dtype=torch.bool, device=device)
+        return masks.frames.to(device)
+
+    def _valid(self, masks: Masks | None, batch: int, joints: int, frames: int, device):
+        """Joint validity and pairwise frame validity, including the rest frame."""
+        if masks is None:
+            joint_valid = torch.ones(batch, joints, dtype=torch.bool, device=device)
+        else:
+            joint_valid = masks.joints.to(device)
+        return self._valid_with_band(joint_valid, self._frame_valid(masks, batch, frames, device))

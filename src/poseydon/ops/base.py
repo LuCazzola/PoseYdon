@@ -23,12 +23,17 @@ from poseydon.sampling.base import Control, Sampler
 class Operation(ABC):
     """What to do with a trained model."""
 
+    #: The rig the operation's clips fix the sample to, or None to leave it to the caller.
+    rig: str | None = None
+
+    #: Classifier-free guidance strength, `uncond + w * (cond - uncond)`: 0 unconditional, 1 the
+    #: default identity (samples the model as trained), (0, 1) weakens, above 1 extrapolates. Declared
+    #: here so `wrap_model` has ONE implementation: operations differ in what they condition on.
+    guidance_scale: float = 1.0
+
     @abstractmethod
     def build_controls(self, cond: Cond) -> Sequence[Control]:
         """The controls that express this operation."""
-
-    #: The rig the operation's clips fix the sample to, or None to leave it to the caller.
-    rig: str | None = None
 
     def bind(self, load: Callable[[str], MotionBatch]) -> None:
         """Take the clips a config names as ``<rig>/<action>``; ``load`` gives each at full length, one row per sample.
@@ -36,11 +41,6 @@ class Operation(ABC):
         `poseydon.api.sample` calls it before `run`. An operation built from tensors names no clip and needs nothing.
         """
         return None
-
-    #: Classifier-free guidance strength, `uncond + w * (cond - uncond)`: 0 unconditional, 1 the
-    #: default identity (samples the model as trained), (0, 1) weakens, above 1 extrapolates. Declared
-    #: here so `wrap_model` has ONE implementation: operations differ in what they condition on.
-    guidance_scale: float = 1.0
 
     def wrap_model(self, model: Denoiser) -> Denoiser:
         """The denoiser this operation actually samples with.

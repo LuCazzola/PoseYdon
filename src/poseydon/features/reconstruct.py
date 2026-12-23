@@ -98,6 +98,20 @@ class SolvedPositions(Reconstructor):
         self.learning_rate = learning_rate
         self.smoothness = smoothness
 
+    def positions(self, features, spec, template) -> np.ndarray:
+        return self._solve(features, spec, template)[1]
+
+    def anim(self, features, spec, template) -> RigidBodyAnimation:
+        quaternions, _, root = self._solve(features, spec, template)
+        return RigidBodyAnimation.from_root_motion(
+            rotations=quaternions,
+            root_pos=root.astype(np.float64),
+            offsets=template.offsets,
+            parents=template.parents,
+            names=template.names,
+            fps=template.fps,
+        )
+
     def _solve(self, features, spec, template):
         import torch
 
@@ -121,20 +135,6 @@ class SolvedPositions(Reconstructor):
             rotations, targets[:, 0], skeleton.offsets, skeleton.parents
         )
         return matrix_to_quat(rotations.numpy()), solved.numpy(), targets[:, 0].numpy()
-
-    def positions(self, features, spec, template) -> np.ndarray:
-        return self._solve(features, spec, template)[1]
-
-    def anim(self, features, spec, template) -> RigidBodyAnimation:
-        quaternions, _, root = self._solve(features, spec, template)
-        return RigidBodyAnimation.from_root_motion(
-            rotations=quaternions,
-            root_pos=root.astype(np.float64),
-            offsets=template.offsets,
-            parents=template.parents,
-            names=template.names,
-            fps=template.fps,
-        )
 
 
 def reconstruct(

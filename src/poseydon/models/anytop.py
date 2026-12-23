@@ -164,10 +164,6 @@ class AnyTop(Denoiser):
         self.project_root = nn.Linear(d_model, feature_dim)
         self.project_joint = nn.Linear(d_model, feature_dim)
 
-    def _embed(self, x: torch.Tensor, root: nn.Linear, joint: nn.Linear) -> torch.Tensor:
-        """``(B, T, J, D)`` to ``(B, T, J, C)``, root projected separately."""
-        return torch.cat([root(x[:, :, :1]), joint(x[:, :, 1:])], dim=2)
-
     def forward(
         self,
         # (B, J, D, T)
@@ -212,6 +208,10 @@ class AnyTop(Denoiser):
             [self.project_root(tokens[:, :, :1]), self.project_joint(tokens[:, :, 1:])], dim=2
         )
         return Prediction(out=out.permute(0, 2, 3, 1))
+
+    def _embed(self, x: torch.Tensor, root: nn.Linear, joint: nn.Linear) -> torch.Tensor:
+        """``(B, T, J, D)`` to ``(B, T, J, C)``, root projected separately."""
+        return torch.cat([root(x[:, :, :1]), joint(x[:, :, 1:])], dim=2)
 
     def _positions(
         self, batch: int, frames: int, cond: Cond, device: torch.device

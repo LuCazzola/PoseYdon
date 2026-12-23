@@ -55,21 +55,6 @@ class GraphAttention(nn.Module):
             self.hop_value = nn.Embedding(n_hops, d_model)
             self.edge_value = nn.Embedding(n_edges, d_model)
 
-    def _heads(self, x: torch.Tensor) -> torch.Tensor:
-        batch, length, _ = x.shape
-        return x.view(batch, length, self.n_heads, self.head_dim).transpose(1, 2)
-
-    def _table(self, embedding: nn.Embedding) -> torch.Tensor:
-        count = embedding.weight.shape[0]
-        return embedding.weight.view(1, count, self.n_heads, self.head_dim).transpose(1, 2)
-
-    def _relative(
-        self, projected: torch.Tensor, table: torch.Tensor, index: torch.Tensor
-    ) -> torch.Tensor:
-        """Pick, for every (i, j) pair, the bias for their relation type."""
-        scores = torch.matmul(projected, table.transpose(2, 3))
-        return torch.gather(scores, 3, index.unsqueeze(1).expand(-1, self.n_heads, -1, -1))
-
     def forward(
         self,
         x: torch.Tensor,
@@ -100,6 +85,21 @@ class GraphAttention(nn.Module):
 
         attended = attended.transpose(1, 2).contiguous().view(batch, joints, -1)
         return self.out(attended)
+
+    def _heads(self, x: torch.Tensor) -> torch.Tensor:
+        batch, length, _ = x.shape
+        return x.view(batch, length, self.n_heads, self.head_dim).transpose(1, 2)
+
+    def _table(self, embedding: nn.Embedding) -> torch.Tensor:
+        count = embedding.weight.shape[0]
+        return embedding.weight.view(1, count, self.n_heads, self.head_dim).transpose(1, 2)
+
+    def _relative(
+        self, projected: torch.Tensor, table: torch.Tensor, index: torch.Tensor
+    ) -> torch.Tensor:
+        """Pick, for every (i, j) pair, the bias for their relation type."""
+        scores = torch.matmul(projected, table.transpose(2, 3))
+        return torch.gather(scores, 3, index.unsqueeze(1).expand(-1, self.n_heads, -1, -1))
 
     def _value_bias(
         self, weights: torch.Tensor, index: torch.Tensor, embedding: nn.Embedding

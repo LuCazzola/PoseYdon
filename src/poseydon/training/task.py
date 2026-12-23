@@ -102,6 +102,9 @@ class MotionTask(nn.Module):
             terms.update(self._by_noise_quartile(x0_hat, batch, prediction.aux, t))
         return terms
 
+    def forward(self, batch: MotionBatch) -> torch.Tensor:
+        return self.compute_losses(batch)["total"]
+
     def _by_noise_quartile(
         self,
         x0_hat: torch.Tensor,
@@ -165,6 +168,3 @@ class MotionTask(nn.Module):
             selected = values[quartile == index]
             if selected.numel():
                 out[f"{key}/noise_q{index + 1}"] = selected.mean()
-
-    def forward(self, batch: MotionBatch) -> torch.Tensor:
-        return self.compute_losses(batch)["total"]

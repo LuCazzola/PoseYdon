@@ -344,17 +344,6 @@ class BfsOrder(PrepareStage):
             queue.extend(sorted(kids[j], key=lambda c: (-size[c], length[c])))
         return {"order": np.array(order, dtype=np.int64), "names": np.array([anim.names[j] for j in order])}
 
-    @staticmethod
-    def _reorder(anim: Animation, order: np.ndarray) -> Animation:
-        """``anim`` with joint ``order[k]`` at position ``k``; parents follow."""
-        new = np.argsort(order)
-        old = anim.parents[order]
-        return type(anim)(
-            anim.rotations[:, order], anim.translations[:, order], anim.offsets[order],
-            np.where(old >= 0, new[np.maximum(old, 0)], -1).astype(np.int32),
-            tuple(anim.names[j] for j in order), anim.fps,
-        )
-
     def apply(self, anim: Animation, params: dict[str, np.ndarray]) -> Animation:
         return self._reorder(anim, params["order"])
 
@@ -365,3 +354,14 @@ class BfsOrder(PrepareStage):
         if list(anim.names) != bfs:
             anim = self._reorder(anim, np.array([anim.names.index(n) for n in bfs]))
         return self._reorder(anim, np.argsort(params["order"]))
+
+    @staticmethod
+    def _reorder(anim: Animation, order: np.ndarray) -> Animation:
+        """``anim`` with joint ``order[k]`` at position ``k``; parents follow."""
+        new = np.argsort(order)
+        old = anim.parents[order]
+        return type(anim)(
+            anim.rotations[:, order], anim.translations[:, order], anim.offsets[order],
+            np.where(old >= 0, new[np.maximum(old, 0)], -1).astype(np.int32),
+            tuple(anim.names[j] for j in order), anim.fps,
+        )

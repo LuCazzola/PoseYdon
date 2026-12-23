@@ -52,18 +52,6 @@ class GraphMultiHeadAttention(nn.Module):
         self.dropout = nn.Dropout(dropout)
         self.graph_embed = GraphRelEmbedder(d_model, max_path_len, virtual)
 
-    def _heads(self, x: torch.Tensor) -> torch.Tensor:
-        batch, length, _ = x.shape
-        return x.view(batch, length, self.nheads, self.att_size).transpose(1, 2)
-
-    def _table(self, embedding: nn.Embedding) -> torch.Tensor:
-        count = embedding.weight.shape[0]
-        return embedding.weight.view(1, count, self.nheads, self.att_size).transpose(1, 2)
-
-    def _bias(self, projected, embedding, index) -> torch.Tensor:
-        scores = torch.matmul(projected, self._table(embedding).transpose(2, 3))
-        return torch.gather(scores, 3, index.unsqueeze(1).expand(-1, self.nheads, -1, -1))
-
     def forward(self, x, distance, edge_attr, mask=None) -> torch.Tensor:
         batch, joints, _ = x.shape
         q, k, v = self._heads(self.linear_q(x)), self._heads(self.linear_k(x)), self._heads(self.linear_v(x))
@@ -81,6 +69,18 @@ class GraphMultiHeadAttention(nn.Module):
         weights = self.dropout(torch.softmax(logits, dim=3))
         attended = torch.matmul(weights, v).transpose(1, 2).contiguous()
         return self.output_layer(attended.view(batch, joints, -1))
+
+    def _heads(self, x: torch.Tensor) -> torch.Tensor:
+        batch, length, _ = x.shape
+        return x.view(batch, length, self.nheads, self.att_size).transpose(1, 2)
+
+    def _table(self, embedding: nn.Embedding) -> torch.Tensor:
+        count = embedding.weight.shape[0]
+        return embedding.weight.view(1, count, self.nheads, self.att_size).transpose(1, 2)
+
+    def _bias(self, projected, embedding, index) -> torch.Tensor:
+        scores = torch.matmul(projected, self._table(embedding).transpose(2, 3))
+        return torch.gather(scores, 3, index.unsqueeze(1).expand(-1, self.nheads, -1, -1))
 
 
 class SpatialAttention(nn.Module):
@@ -176,20 +176,6 @@ class ConditionAttention(nn.Module):
         # used (`gate_gen`, `dropout` hold no parameters). Re-run the pre-branch parameter-equality check.
         self.out_proj = nn.Linear(d_model, d_model)
 
-    @staticmethod
-    def _projector(d_model: int) -> nn.Module:
-        return nn.Sequential(
-            nn.Linear(d_model * 2, d_model),
-            nn.LayerNorm(d_model),
-            nn.GELU(),
-            nn.Linear(d_model, d_model),
-        )
-
-    def _head(self, index: int) -> tuple[nn.Module, nn.Module]:
-        if self.n_heads == 1:
-            return self.query_projector, self.value_map
-        return self.heads[index]["query_projector"], self.heads[index]["value_map"]
-
     def forward(self, x: torch.Tensor, memory: torch.Tensor) -> torch.Tensor:
         joints = x.shape[2]
         expanded = memory.expand(-1, -1, joints, -1)
@@ -203,6 +189,20 @@ class ConditionAttention(nn.Module):
         if self.aggregate == "mean" and self.n_heads > 1:
             total = total / self.n_heads
         return self.dropout(self.out_proj(total))
+
+    @staticmethod
+    def _projector(d_model: int) -> nn.Module:
+        return nn.Sequential(
+            nn.Linear(d_model * 2, d_model),
+            nn.LayerNorm(d_model),
+            nn.GELU(),
+            nn.Linear(d_model, d_model),
+        )
+
+    def _head(self, index: int) -> tuple[nn.Module, nn.Module]:
+        if self.n_heads == 1:
+            return self.query_projector, self.value_map
+        return self.heads[index]["query_projector"], self.heads[index]["value_map"]
 
 
 class GraphMotionDecoderLayer(nn.Module):

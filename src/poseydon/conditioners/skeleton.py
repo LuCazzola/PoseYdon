@@ -147,6 +147,19 @@ class JointNames(Conditioner):
         self._path: Path | None = None
         self._table: dict[str, np.ndarray] | None = None
 
+    def extract(self, item: Any) -> torch.Tensor:
+        names = list(item.anim.names)
+        path = self.cache or cache_dir(item.root) / JOINT_NAME_CACHE
+        if path != self._path:
+            self._load(path, names)
+        parents = np.asarray(item.anim.parents)
+        rows = [self._row(names, parents, j) for j in range(len(names))]
+        return torch.from_numpy(np.stack(rows).astype("float32"))
+
+    @classmethod
+    def collate(cls, payloads: list[torch.Tensor], max_joints: int) -> torch.Tensor:
+        return torch.stack([_pad_joints(p, max_joints) for p in payloads])
+
     def _load(self, path: Path, joints: Sequence[str]) -> None:
         if not path.exists():
             raise FileNotFoundError(
@@ -187,16 +200,3 @@ class JointNames(Conditioner):
                 f"no cached embedding for joint name {name!r}. The cache at "
                 f"{self._path} predates this rig -- rebuild it."
             ) from None
-
-    def extract(self, item: Any) -> torch.Tensor:
-        names = list(item.anim.names)
-        path = self.cache or cache_dir(item.root) / JOINT_NAME_CACHE
-        if path != self._path:
-            self._load(path, names)
-        parents = np.asarray(item.anim.parents)
-        rows = [self._row(names, parents, j) for j in range(len(names))]
-        return torch.from_numpy(np.stack(rows).astype("float32"))
-
-    @classmethod
-    def collate(cls, payloads: list[torch.Tensor], max_joints: int) -> torch.Tensor:
-        return torch.stack([_pad_joints(p, max_joints) for p in payloads])

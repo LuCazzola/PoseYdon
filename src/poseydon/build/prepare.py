@@ -196,13 +196,6 @@ class PrepareChain:
                 )
         return params
 
-    @staticmethod
-    def _through(stage: PrepareStage, clip: Animation, resolved: Any, rest: Animation, rig_params) -> Animation:
-        """``clip`` after ``stage``: with the rig's parameters, or its own if clip-scoped."""
-        if stage.scope == CLIP:
-            rig_params = stage.fit(clip, _rebind(resolved, rest, clip))
-        return stage.apply(clip, rig_params)
-
     def apply(
         self, anim: Animation, resolved: Any, rig_params: dict[str, dict],
         audit: AuditSink | None = None,
@@ -246,6 +239,13 @@ class PrepareChain:
                     parameters=params[stage.name], before=before, after=current,
                 )
         return current
+
+    @staticmethod
+    def _through(stage: PrepareStage, clip: Animation, resolved: Any, rest: Animation, rig_params) -> Animation:
+        """``clip`` after ``stage``: with the rig's parameters, or its own if clip-scoped."""
+        if stage.scope == CLIP:
+            rig_params = stage.fit(clip, _rebind(resolved, rest, clip))
+        return stage.apply(clip, rig_params)
 
 
 def _rebind(resolved: Any, source: Animation, current: Animation) -> Any:
@@ -307,17 +307,6 @@ class RestRelative(PrepareStage):
             "source_offsets": anim.offsets.copy(),
             "names": np.array(anim.names, dtype=object),
         }
-
-    @staticmethod
-    def _check(anim: Animation, params: dict[str, np.ndarray]) -> None:
-        fitted = tuple(str(n) for n in params["names"])
-        if tuple(anim.names) != fitted:
-            raise ValueError(
-                "this animation's joints differ from the rig `rest_relative` was "
-                f"fitted to ({len(anim.names)} vs {len(fitted)} joints); a clip "
-                "rigged differently from its own rest pose cannot be prepared "
-                "against it"
-            )
 
     def apply(self, anim: Animation, params: dict[str, np.ndarray]) -> Animation:
         self._check(anim, params)
@@ -382,6 +371,17 @@ class RestRelative(PrepareStage):
             names=anim.names,
             fps=anim.fps,
         )
+
+    @staticmethod
+    def _check(anim: Animation, params: dict[str, np.ndarray]) -> None:
+        fitted = tuple(str(n) for n in params["names"])
+        if tuple(anim.names) != fitted:
+            raise ValueError(
+                "this animation's joints differ from the rig `rest_relative` was "
+                f"fitted to ({len(anim.names)} vs {len(fitted)} joints); a clip "
+                "rigged differently from its own rest pose cannot be prepared "
+                "against it"
+            )
 
 
 def _subtree(parents: np.ndarray, root: int) -> set[int]:
@@ -788,6 +788,20 @@ class EnforceRigid(PrepareStage):
         # A prepared clip read back from its BVH lists joints depth-first, not in this order.
         return {**self._channels(anim), "names": np.array(anim.names)}
 
+    def apply(self, anim: Animation, params: dict[str, np.ndarray]) -> Animation:
+        return anim.as_rigid_body(joint_translation=self.joint_translation)
+
+    def invert(self, anim: Animation, params: dict[str, np.ndarray]) -> Animation:
+        dropped, names = params.get("dropped"), [str(n) for n in params.get("names", ())]
+        if dropped is None or len(dropped) != anim.n_frames or sorted(names) != sorted(anim.names):
+            # generated motion, or another clip's record
+            return anim
+        return Animation(
+            rotations=anim.rotations, translations=anim.translations + dropped[:, [names.index(n) for n in anim.names]],
+            offsets=anim.offsets,
+            parents=anim.parents, names=anim.names, fps=anim.fps,
+        )
+
     def _channels(self, anim: Animation) -> dict[str, np.ndarray]:
         if self.source_channels is not None:
             stored = np.empty(len(self.source_channels), dtype=object)
@@ -821,20 +835,6 @@ class EnforceRigid(PrepareStage):
         # Recorded so `RigRecord.source_channels` does not hand a guessed layout
         # to a writer as if it were the source's.
         return {"source_channels": stored, "inferred": np.array(True)}
-
-    def apply(self, anim: Animation, params: dict[str, np.ndarray]) -> Animation:
-        return anim.as_rigid_body(joint_translation=self.joint_translation)
-
-    def invert(self, anim: Animation, params: dict[str, np.ndarray]) -> Animation:
-        dropped, names = params.get("dropped"), [str(n) for n in params.get("names", ())]
-        if dropped is None or len(dropped) != anim.n_frames or sorted(names) != sorted(anim.names):
-            # generated motion, or another clip's record
-            return anim
-        return Animation(
-            rotations=anim.rotations, translations=anim.translations + dropped[:, [names.index(n) for n in anim.names]],
-            offsets=anim.offsets,
-            parents=anim.parents, names=anim.names, fps=anim.fps,
-        )
 
 
 @dataclass(frozen=True)
@@ -1178,6 +1178,39 @@ class RigTransform:
     #: later is prepared on (`RigRecord.prepare`).
     rest: dict[str, np.ndarray] = field(default_factory=dict)
 
+    @classmethod
+    def load(cls, path) -> RigTransform:
+        rig: dict[str, dict] = {}
+        clips: dict[str, dict[str, dict]] = {}
+        rest: dict[str, np.ndarray] = {}
+        with np.load(Path(path), allow_pickle=True) as data:
+            for name in json.loads(str(data["__clips__"])):
+                clips[name] = {}
+            chain = tuple(json.loads(str(data["__chain__"]))) if "__chain__" in data.files else ()
+            for key in data.files:
+                if key in ("__clips__", "__chain__"):
+                    continue
+                head, *parts = key.split("/")
+                if head == "rest":
+                    rest[parts[0]] = data[key]
+                elif head == "rig":
+                    # `save`'s record of a stage that fitted nothing
+                    if len(parts) == 1:
+                        rig.setdefault(parts[0], {})
+                        continue
+                    stage, name = parts
+                    value = data[key]
+                    if name == "source_channels":
+                        if getattr(value, "dtype", None) is not None and value.dtype == object:
+                            value = tuple(tuple(str(channel) for channel in channels) for channels in value.tolist())
+                        else:
+                            value = tuple(tuple(channel for channel in channels) for channels in json.loads(str(value)))
+                    rig.setdefault(stage, {})[name] = value
+                else:
+                    clip, stage, name = parts
+                    clips.setdefault(clip, {}).setdefault(stage, {})[name] = data[key]
+        return cls(rig_params=rig, clip_params=clips, chain=chain, rest=rest)
+
     def prepare_chain(self) -> PrepareChain:
         """The chain this corpus was prepared with, to invert it by. A stage of
         the user's own must be imported first (``custom_imports``)."""
@@ -1222,36 +1255,3 @@ class RigTransform:
         arrays["__chain__"] = np.array(json.dumps(list(self.chain)))
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(Path(path), **arrays)
-
-    @classmethod
-    def load(cls, path) -> RigTransform:
-        rig: dict[str, dict] = {}
-        clips: dict[str, dict[str, dict]] = {}
-        rest: dict[str, np.ndarray] = {}
-        with np.load(Path(path), allow_pickle=True) as data:
-            for name in json.loads(str(data["__clips__"])):
-                clips[name] = {}
-            chain = tuple(json.loads(str(data["__chain__"]))) if "__chain__" in data.files else ()
-            for key in data.files:
-                if key in ("__clips__", "__chain__"):
-                    continue
-                head, *parts = key.split("/")
-                if head == "rest":
-                    rest[parts[0]] = data[key]
-                elif head == "rig":
-                    # `save`'s record of a stage that fitted nothing
-                    if len(parts) == 1:
-                        rig.setdefault(parts[0], {})
-                        continue
-                    stage, name = parts
-                    value = data[key]
-                    if name == "source_channels":
-                        if getattr(value, "dtype", None) is not None and value.dtype == object:
-                            value = tuple(tuple(str(channel) for channel in channels) for channels in value.tolist())
-                        else:
-                            value = tuple(tuple(channel for channel in channels) for channels in json.loads(str(value)))
-                    rig.setdefault(stage, {})[name] = value
-                else:
-                    clip, stage, name = parts
-                    clips.setdefault(clip, {}).setdefault(stage, {})[name] = data[key]
-        return cls(rig_params=rig, clip_params=clips, chain=chain, rest=rest)

@@ -81,6 +81,19 @@ class Animation:
             raise ValueError("joint names must be unique")
         check_topological_order(self.parents)
 
+    @classmethod
+    def load(cls, path: str | Path) -> Animation:
+        """Read a saved animation. Returns whichever class this is called on."""
+        with np.load(Path(path), allow_pickle=True) as data:
+            return cls(
+                rotations=data["rotations"],
+                translations=data["translations"],
+                offsets=data["offsets"],
+                parents=data["parents"].astype(np.int32),
+                names=tuple(str(n) for n in data["names"]),
+                fps=float(data["fps"]),
+            )
+
     @property
     def n_frames(self) -> int:
         return int(self.rotations.shape[0])
@@ -169,19 +182,6 @@ class Animation:
             names=np.asarray(self.names, dtype="<U"),
             fps=np.float64(self.fps),
         )
-
-    @classmethod
-    def load(cls, path: str | Path) -> Animation:
-        """Read a saved animation. Returns whichever class this is called on."""
-        with np.load(Path(path), allow_pickle=True) as data:
-            return cls(
-                rotations=data["rotations"],
-                translations=data["translations"],
-                offsets=data["offsets"],
-                parents=data["parents"].astype(np.int32),
-                names=tuple(str(n) for n in data["names"]),
-                fps=float(data["fps"]),
-            )
 
 
 def rest_geometry(anim: Animation) -> RigidBodyAnimation:

@@ -60,14 +60,6 @@ class RetargetPair:
     content_action: str
     target: str
 
-    @property
-    def content(self) -> str:
-        return f"{self.content_rig}/{self.content_action}"
-
-    @property
-    def slug(self) -> str:
-        return f"{self.content_rig}_{self.content_action}__to__{self.target}"
-
     @classmethod
     def parse(cls, entry: Any) -> RetargetPair:
         """From the config's `{content: {rig, action}, target}` shape.
@@ -82,6 +74,14 @@ class RetargetPair:
             content_action=str(content["action"]),
             target=str(entry["target"]),
         )
+
+    @property
+    def content(self) -> str:
+        return f"{self.content_rig}/{self.content_action}"
+
+    @property
+    def slug(self) -> str:
+        return f"{self.content_rig}_{self.content_action}__to__{self.target}"
 
 
 class RetargetValidation(L.Callback):

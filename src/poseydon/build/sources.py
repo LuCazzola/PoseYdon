@@ -106,24 +106,12 @@ class BvhFiles(Source):
         self.pattern = pattern
         self.fps = fps
 
-    def _paths(self, data, manifest) -> dict[str, Path]:
-        species_dir = Path(data.paths.raw) / "source" / manifest.name
-        if not species_dir.is_dir():
-            raise ValueError(f"no raw directory at {species_dir}, skipped")
-        paths = sorted(species_dir.glob(self.pattern))
-        if not paths:
-            raise ValueError(f"no .bvh files found in {species_dir}, skipped")
-        return {strip_skeleton_prefix(action_slug(p.stem), manifest.name): p for p in paths}
-
     def rigs(self, data) -> list[str]:
         source = Path(data.paths.raw) / "source"
         return sorted(p.name for p in source.iterdir() if p.is_dir()) if source.is_dir() else []
 
     def actions(self, data, manifest) -> list[str]:
         return list(self._paths(data, manifest))
-
-    def _rest_path(self, data, manifest) -> Path:
-        return rest_source(manifest, list(self._paths(data, manifest).values()))
 
     def rest(self, data, manifest) -> Animation:
         return BVH.read(self._rest_path(data, manifest)).to_animation()
@@ -138,6 +126,18 @@ class BvhFiles(Source):
         if fps is not None and not math.isclose(fps, anim.fps, rel_tol=1e-3):
             raise ValueError(f"the dataset requires {fps} fps but this clip is {anim.fps:.4f}")
         return SourceClip(action, anim, bvh.channels)
+
+    def _paths(self, data, manifest) -> dict[str, Path]:
+        species_dir = Path(data.paths.raw) / "source" / manifest.name
+        if not species_dir.is_dir():
+            raise ValueError(f"no raw directory at {species_dir}, skipped")
+        paths = sorted(species_dir.glob(self.pattern))
+        if not paths:
+            raise ValueError(f"no .bvh files found in {species_dir}, skipped")
+        return {strip_skeleton_prefix(action_slug(p.stem), manifest.name): p for p in paths}
+
+    def _rest_path(self, data, manifest) -> Path:
+        return rest_source(manifest, list(self._paths(data, manifest).values()))
 
 
 def fbx_index(path: str | Path) -> list[tuple[str, str, str]]:
@@ -332,39 +332,6 @@ class FbxCache(Source):
     def actions(self, data, manifest) -> list[str]:
         return self._actions[manifest.name]
 
-    def _load(self, species: str, action: str, *, world: bool = True) -> dict:
-        path = self.cache / species / f"{action}.npz"
-        if not path.is_file():
-            raise ValueError(f"{path}: not cached (build this corpus's FBX cache first)")
-        with np.load(path) as z:
-            skip = {"world", "frames"} if not world else set()
-            d = {k: z[k] for k in z.files if k not in skip}
-        raw = Path(str(d["source"]))
-        if raw.is_file() and (raw.stat().st_size != int(d["source_size"])
-                              or raw.stat().st_mtime != float(d["source_mtime"])):
-            raise ValueError(f"{path}: stale, {raw} changed since it was cached")
-        return d
-
-    def _rig(self, species: str):
-        """``(armature, main-group actions, representative cache)`` of a species."""
-        if species not in self._rigs:
-            armatures = {}
-            for a in self._actions[species]:
-                try:
-                    armatures[a] = armature_of(self._load(species, a, world=False))
-                except ValueError as error:
-                    # `clip` raises the same for this action
-                    self.dropped[f"{species}-{a}"] = str(error)
-            if not armatures:
-                raise ValueError(f"{species}: no clip could be loaded from the cache")
-            groups = Counter(frozenset(x.names) for x in armatures.values())
-            # first-inserted wins a tie
-            key = max(groups, key=lambda g: groups[g])
-            first = next(a for a, x in armatures.items() if frozenset(x.names) == key)
-            self._rigs[species] = (armatures[first], first)
-            self.dropped_trees[species] = armatures[first].dropped_trees
-        return self._rigs[species]
-
     def rest(self, data, manifest) -> Animation:
         armature, first = self._rig(manifest.name)
         if self.rest_asset:
@@ -408,11 +375,6 @@ class FbxCache(Source):
         return SourceClip(action, _animation(_local(world, armature.parents), self._rest_offsets(data, manifest),
                                              armature.parents, armature.names, float(d["fps"])), None)
 
-    def _rest_offsets(self, data, manifest) -> np.ndarray:
-        if manifest.name not in self._offsets:
-            self._offsets[manifest.name] = self.rest(data, manifest).offsets
-        return self._offsets[manifest.name]
-
     def skin(self, data, manifest) -> dict[str, float] | None:
         armature, first = self._rig(manifest.name)
         d = self._load(manifest.name, first, world=False)
@@ -422,3 +384,41 @@ class FbxCache(Source):
         rows = slice(None) if self.skin_meshes == "all" else [int(np.argmax(d["skin_vertices"]))]
         top = d["skin_max"][rows].max(axis=0)
         return {n: float(top[k]) for n, k in zip(armature.names, armature.nodes)}
+
+    def _load(self, species: str, action: str, *, world: bool = True) -> dict:
+        path = self.cache / species / f"{action}.npz"
+        if not path.is_file():
+            raise ValueError(f"{path}: not cached (build this corpus's FBX cache first)")
+        with np.load(path) as z:
+            skip = {"world", "frames"} if not world else set()
+            d = {k: z[k] for k in z.files if k not in skip}
+        raw = Path(str(d["source"]))
+        if raw.is_file() and (raw.stat().st_size != int(d["source_size"])
+                              or raw.stat().st_mtime != float(d["source_mtime"])):
+            raise ValueError(f"{path}: stale, {raw} changed since it was cached")
+        return d
+
+    def _rig(self, species: str):
+        """``(armature, main-group actions, representative cache)`` of a species."""
+        if species not in self._rigs:
+            armatures = {}
+            for a in self._actions[species]:
+                try:
+                    armatures[a] = armature_of(self._load(species, a, world=False))
+                except ValueError as error:
+                    # `clip` raises the same for this action
+                    self.dropped[f"{species}-{a}"] = str(error)
+            if not armatures:
+                raise ValueError(f"{species}: no clip could be loaded from the cache")
+            groups = Counter(frozenset(x.names) for x in armatures.values())
+            # first-inserted wins a tie
+            key = max(groups, key=lambda g: groups[g])
+            first = next(a for a, x in armatures.items() if frozenset(x.names) == key)
+            self._rigs[species] = (armatures[first], first)
+            self.dropped_trees[species] = armatures[first].dropped_trees
+        return self._rigs[species]
+
+    def _rest_offsets(self, data, manifest) -> np.ndarray:
+        if manifest.name not in self._offsets:
+            self._offsets[manifest.name] = self.rest(data, manifest).offsets
+        return self._offsets[manifest.name]

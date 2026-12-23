@@ -235,24 +235,6 @@ class BVH:
     fps: float
 
     @classmethod
-    def read_names(cls, path: str | Path) -> tuple[str, ...]:
-        """Just the joint-name tuple, parsing only the HIERARCHY block.
-
-        The same first step as :meth:`read` -- ``text.partition("MOTION")``
-        then ``_parse_hierarchy(head)`` -- stopped short of the MOTION block,
-        which is where a full parse spends nearly all its time. For a caller
-        that only needs to compare joint sets across a large corpus (choosing
-        a rest reference by modal skeleton, say), this is a small honest
-        reuse rather than a second parser.
-        """
-        text = Path(path).read_text()
-        head, marker, _motion = text.partition("MOTION")
-        if not marker:
-            raise BvhParseError(f"{path}: no MOTION block found")
-        names, _parents, _offsets, _channels = _parse_hierarchy(head)
-        return names
-
-    @classmethod
     def read(cls, path: str | Path) -> BVH:
         """Parse a BVH file. Never rejects a legal file."""
         text = Path(path).read_text()
@@ -279,21 +261,6 @@ class BVH:
             translations=translations,
             channels=tuple(tuple(spec) for spec in channels),
             fps=1.0 / frame_time,
-        )
-
-    def to_animation(self) -> Animation:
-        """The parsed file as an :class:`Animation`, still lossless.
-
-        Call ``.as_rigid_body()`` on the result to impose the rigid-bone
-        assumption and choose what happens to per-joint translation.
-        """
-        return Animation(
-            rotations=self.rotations,
-            translations=self.translations,
-            offsets=self.offsets,
-            parents=self.parents,
-            names=self.names,
-            fps=self.fps,
         )
 
     @classmethod
@@ -365,6 +332,39 @@ class BVH:
             translations=animation.translations,
             channels=tuple(tuple(spec) for spec in channels),
             fps=animation.fps,
+        )
+
+    @classmethod
+    def read_names(cls, path: str | Path) -> tuple[str, ...]:
+        """Just the joint-name tuple, parsing only the HIERARCHY block.
+
+        The same first step as :meth:`read` -- ``text.partition("MOTION")``
+        then ``_parse_hierarchy(head)`` -- stopped short of the MOTION block,
+        which is where a full parse spends nearly all its time. For a caller
+        that only needs to compare joint sets across a large corpus (choosing
+        a rest reference by modal skeleton, say), this is a small honest
+        reuse rather than a second parser.
+        """
+        text = Path(path).read_text()
+        head, marker, _motion = text.partition("MOTION")
+        if not marker:
+            raise BvhParseError(f"{path}: no MOTION block found")
+        names, _parents, _offsets, _channels = _parse_hierarchy(head)
+        return names
+
+    def to_animation(self) -> Animation:
+        """The parsed file as an :class:`Animation`, still lossless.
+
+        Call ``.as_rigid_body()`` on the result to impose the rigid-bone
+        assumption and choose what happens to per-joint translation.
+        """
+        return Animation(
+            rotations=self.rotations,
+            translations=self.translations,
+            offsets=self.offsets,
+            parents=self.parents,
+            names=self.names,
+            fps=self.fps,
         )
 
     def write(self, path: str | Path, order: str = DEFAULT_ROTATION_ORDER) -> None:
