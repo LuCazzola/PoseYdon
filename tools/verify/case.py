@@ -10,12 +10,17 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from tools.verify.scene import Take, is_glb
+
+NO_REST = "the rig's preproc.npz records no rest skeleton: prepare the corpus again"
+
 
 @dataclass
 class Case:
     """``files`` are the files under test by name; ``clip_fbx`` is the clip's own vendor
-    file (joint motion) and ``skin_fbx`` the rig's reference (mesh, skin, bind). Frames
-    are positions in the file under test and in ``clip_fbx``."""
+    file (joint motion) and ``skin_fbx`` the rig's reference (mesh, skin, bind). Both are the vendor's
+    files, FBX or GLB; ``clip_animation`` and ``skin_animation`` say which animations of a GLB to read
+    (`clip_take`, `skin_take`). Frames are positions in the file under test and in ``clip_fbx``."""
 
     data_name: str
     rig: str
@@ -25,11 +30,26 @@ class Case:
     skin_fbx: Path
     frames: np.ndarray
     source_frames: np.ndarray
-    window: tuple[int, int, int] | None = None  # the clip's recorded (start, stop, step) over the vendor keys
-    floor: bool = False  # the file is the source clip written with no preparation (`build --floor`)
-    run: Path | None = None  # the run directory, where `blender_read.py` leaves its output and the sheets go
-    sheets: list[Path] = field(default_factory=list)  # written by C2a, C2b and C4
-    draw_sheets: bool = True  # `judge(sheets=False)` turns them off
+    # the clip's recorded (start, stop, step) over the vendor keys
+    window: tuple[int, int, int] | None = None
+    # the file is the source clip written with no preparation (`build --floor`)
+    floor: bool = False
+    # the run directory, where `blender_read.py` leaves its output and the sheets go
+    run: Path | None = None
+    # written by C2a, C2b and C4
+    sheets: list[Path] = field(default_factory=list)
+    # `judge(sheets=False)` turns them off
+    draw_sheets: bool = True
+    clip_animation: tuple[int, ...] | None = None
+    skin_animation: tuple[int, ...] | None = None
+
+    @property
+    def clip_take(self) -> Take:
+        return Take(self.clip_fbx, self.clip_animation)
+
+    @property
+    def skin_take(self) -> Take:
+        return Take(self.skin_fbx, self.skin_animation)
 
 
 @dataclass
@@ -40,9 +60,14 @@ class LossRecord:
 
     stages: list[str]
     params: dict[str, dict]
-    asset: Path  # the FBX the returned file is written onto
-    bind_of: Path | None  # the file whose bind is the dataset's rest pose; None where the asset's pose is it
-    reduction: tuple[str, ...] = ()  # the stages that are the reduction's rules: the model view, not the prepared clip
+    # the FBX or GLB the returned file is written onto
+    asset: Path
+    # the file whose bind is the dataset's rest pose; None where the asset's pose is it
+    bind_of: Path | None
+    # the stages that are the reduction's rules: the model view, not the prepared clip
+    reduction: tuple[str, ...] = ()
+    # the source rig's joints; a GLB's other nodes stay as the asset has them
+    joints: tuple[str, ...] = ()
 
 
 def loss_record(case: Case) -> LossRecord:
@@ -60,14 +85,16 @@ def loss_record(case: Case) -> LossRecord:
     if "promote_root" in params:
         params["promote_root"] = {"chain": [str(n) for n in promote["names"][:-1]],
                                   "dead": [str(n) for n in promote["dead_names"]]}
-    if "enforce_rigid" in params:   # `4_roundtrip` is restored with the clip's own record, where it has one
-        own = record.clip_params.get(case.action, {}).get("enforce_rigid", {})
-        params["enforce_rigid"] = {"replayed": "dropped" in own}
+    # `4_roundtrip` is restored with the clip's own record, where it has one
+    own = record.clip_params.get(case.action, {})
+    if "enforce_rigid" in params:
+        params["enforce_rigid"] = {"replayed": "dropped" in own.get("enforce_rigid", {})}
     prune = record.params.get("prune_unskinned")
     if prune is not None:
         params["prune_unskinned"] = {"removed": [str(n) for n in prune["removed"]],
                                      "kind": [str(k) for k in prune["kind"]],
-                                     "source_names": [str(n) for n in prune["source_names"]]}
+                                     "source_names": [str(n) for n in prune["source_names"]],
+                                     "replayed": "translations" in own.get("prune_unskinned", {})}
     with np.load(record.rigs_dir / case.rig / "skeleton.npz", allow_pickle=True) as z:
         still = load_still(z)
     # The rules the rig recorded are its stages: one with no law reaches MissingLaw even if it removed nothing.
@@ -82,14 +109,16 @@ def loss_record(case: Case) -> LossRecord:
             params[rule]["rotations"].append(list(op.rotation))
     if "fold_into_root" in params:
         params["fold_into_root"]["relative"] = "rest_relative" in stages
-    if "drop_still" in params:  # up_axis, then face_rest_axis, conjugated every recorded local rotation
+    # up_axis, then face_rest_axis, conjugated every recorded local rotation
+    if "drop_still" in params:
         turn = Rotation.identity()
         for stage in ("up_axis", "face_rest_axis"):
             if stage in record.params:
                 turn = Rotation.from_quat(np.asarray(record.params[stage]["rotation"])) * turn
         params["drop_still"]["turn"] = turn.as_matrix().tolist()
     return LossRecord(stages, params, record.asset, None if getattr(data.source, "rest_asset", False) else case.skin_fbx,
-                      tuple(rule.name for rule in record.reduction_rules))
+                      tuple(rule.name for rule in record.reduction_rules),
+                      tuple(str(n) for n in record.rest["names"]) if record.rest else ())
 
 
 def recorded_space(case: Case, stage: str) -> np.ndarray:
@@ -116,13 +145,17 @@ class ZeroRecord:
     stages: tuple[str, ...]
     rest: Path
     joints: tuple[str, ...]
-    facing: tuple[tuple[str, str], ...]  # (right, left) pairs
+    # (right, left) pairs
+    facing: tuple[tuple[str, str], ...]
     extra_yaw_deg: float
     up_axis: str
     ground: str | None
-    fixed: tuple[str, ...]  # joints a file holds by structure (`RigRecord.fixed`)
-    space: np.ndarray  # the 4x4 similarity `RigRecord.placement` puts the zero in
-    rest_pose: Path | None  # the manifest's authored or vendor rest-pose BVH
+    # joints a file holds by structure (`RigRecord.fixed`)
+    fixed: tuple[str, ...]
+    # the 4x4 similarity `RigRecord.placement` puts the zero in
+    space: np.ndarray
+    # the manifest's authored or vendor rest-pose BVH
+    rest_pose: Path | None
 
 
 def zero_clip(record):
@@ -174,6 +207,27 @@ def rig_skin(data, rig: str) -> Path:
         return Path(str(z["source_fbx"]))
 
 
+def index_takes(data, rig: str) -> dict[str, Take]:
+    """The rig's vendor clips, as the dataset's clip index lists them: action -> its file, and which of a GLB's
+    animations make it."""
+    from poseydon.build.sources import fbx_index, index_animations  # noqa: PLC0415 - the pipeline loads only when this runs
+
+    animations, source = index_animations(data.source.index), Path(data.paths.raw) / "source"
+    return {action: Take(source / file, animations.get((rig, action), (0,)) if is_glb(file) else None)
+            for r, action, file in fbx_index(data.source.index) if r == rig}
+
+
+def rig_take(data, rig: str) -> Take:
+    """`rig_skin`, read with the animations of the rig's rest clip: a GLB's bind has the size its clip plays at."""
+    from poseydon.build.sources import SOURCES, index_animations  # noqa: PLC0415 - the pipeline loads only when this runs
+
+    path = rig_skin(data, rig)
+    if not is_glb(path):
+        return Take(path)
+    rest = SOURCES.build(data.source).rest_clip(rig)
+    return Take(path, index_animations(data.source.index).get((rig, rest), (0,)))
+
+
 def sha256(path: str | Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -210,4 +264,9 @@ def load_case(run_dir: str | Path) -> Case:
     return Case(meta["data"], meta["rig"], meta["action"],
                 {k: Path(v) for k, v in meta["files"].items()}, Path(meta["clip_fbx"]), Path(meta["skin_fbx"]),
                 np.array(meta["frames"], dtype=int), np.array(meta["source_frames"], dtype=int),
-                tuple(meta["window"]) if meta.get("window") else None, bool(meta.get("floor", False)), Path(run_dir))
+                tuple(meta["window"]) if meta.get("window") else None, bool(meta.get("floor", False)), Path(run_dir),
+                clip_animation=_animation(meta.get("clip_animation")), skin_animation=_animation(meta.get("skin_animation")))
+
+
+def _animation(saved: list[int] | None) -> tuple[int, ...] | None:
+    return None if saved is None else tuple(saved)

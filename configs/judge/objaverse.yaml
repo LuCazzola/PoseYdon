@@ -1,0 +1,39 @@
+date: '2026-12-23'
+percentile: 99
+judges:
+  bone_length_drift:
+    threshold: 0.01
+    unit: bone lengths
+    clips: 9558
+    measured: 6.936914413935746e-16
+    source: default
+  foot_skate:
+    threshold: 0.1
+    unit: bone lengths per frame
+    clips: 9558
+    measured: 0.0
+    source: default
+  frozen_motion:
+    threshold: 0.1306
+    unit: bone lengths
+    clips: 9558
+    measured: 0.1306161413416469
+    source: corpus
+  ground_penetration:
+    threshold: 0.5
+    unit: bone lengths
+    clips: 9558
+    measured: 1.2463739024276497e-14
+    source: default
+  jitter:
+    threshold: 0.5446
+    unit: bone lengths per frame
+    clips: 9558
+    measured: 0.5445279691690298
+    source: corpus
+  root_teleport:
+    threshold: 1.417
+    unit: bone lengths per frame
+    clips: 9558
+    measured: 1.4169290659209186
+    source: corpus

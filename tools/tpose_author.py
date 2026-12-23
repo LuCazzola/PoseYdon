@@ -133,12 +133,15 @@ from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 from tools.verify.sheet import _plt, draw
 
-PROB = Path("tmp/tposes4")                     # problem + faces files (build output)
-CONFIGS = Path("configs/tpose")                 # a <Rig>.yaml here overrides RIGS below
+# problem + faces files (build output)
+PROB = Path("tmp/tposes4")
+# a <Rig>.yaml here overrides RIGS below
+CONFIGS = Path("configs/tpose")
 RAW = Path("data/_raw/truebones/source")
 M = np.diag([-1.0, 1, 1])
 
-RIGS = {   # the configs used for the authored poses (see STATUS)
+# the configs used for the authored poses (see STATUS)
+RIGS = {
     "Ant": """
 base: rule
 level: [Bip01_Spine]
@@ -432,7 +435,8 @@ def build(rig, out=PROB):
         a = axis / np.linalg.norm(axis); K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
         return np.eye(3) + np.sin(angle) * K + (1 - np.cos(angle)) * K @ K
     def swing(world, vec, target): return quat_to_matrix(quat_between(world @ vec, target)) @ world
-    def swing_pitch(world, vec, target):   # a near-opposite turn of a midline bone goes through a pitch, never a yaw
+    # a near-opposite turn of a midline bone goes through a pitch, never a yaw
+    def swing_pitch(world, vec, target):
         d_ = world @ vec; d_ = d_ / np.linalg.norm(d_)
         if d_ @ target < -0.2: world = rot_about(OUT, np.arctan2(d_[1], d_[2]) - np.arctan2(target[1], target[2])) @ world
         return swing(world, vec, target)
@@ -462,7 +466,8 @@ def build(rig, out=PROB):
         else:
             bone[j] = quat_to_matrix(rot0[0, p]).T @ (pos0[0, j] - pos0[0, p])
             if not linked[j]: Wb[j] = Wb[p] @ quat_to_matrix(base.rotations[0, j]); Pb[j] = Pb[p] + Wb[p] @ bone[j]
-    bone[np.linalg.norm(bone, axis=1) < 1e-4 * np.ptp(Pb, axis=0).max()] = 0.0   # bind-solve noise is not a bone
+    # bind-solve noise is not a bone
+    bone[np.linalg.norm(bone, axis=1) < 1e-4 * np.ptp(Pb, axis=0).max()] = 0.0
     def place(Wx):
         p = np.zeros((n, 3))
         for j in range(1, n): p[j] = p[parents[j]] + Wx[parents[j]] @ bone[j]
@@ -479,14 +484,16 @@ def build(rig, out=PROB):
     centre = [j for j in range(n) if j not in right_of and j not in left_of and not names_side(names[j])]
     mode_b = (max((np.linalg.norm(M @ P[r] - P[l]) for r, l in pairs), default=0.0) / ext > 0.01
               or max((abs(P[j, 0]) for j in centre), default=0.0) / ext > 0.01)
-    if mode_b:   # an asymmetric bind: the manifest's facing sets the frame
+    # an asymmetric bind: the manifest's facing sets the frame
+    if mode_b:
         T = facing_frame(Pb); W = T @ Wb; P = place(W)
         pairs = side_pairs(names, parents, P); right_of = {l: r for r, l in pairs}; left_of = {r: l for r, l in pairs}
         centre = [j for j in range(n) if j not in right_of and j not in left_of and not names_side(names[j])]
     L0 = W.copy(); L0[1:] = np.swapaxes(W[parents[1:]], -1, -2) @ W[1:]
     side = {j: ("c" if j in centre else "l" if j in right_of else "r" if j in left_of else "u") for j in range(n)}
     S, Sc = {}, {}
-    if not mode_b:   # a symmetric bind: its mirror conventions are exact
+    # a symmetric bind: its mirror conventions are exact
+    if not mode_b:
         def snap(R):
             best = max(CLEAN, key=lambda C: np.trace(C.T @ R)); return best if angle_of(best.T @ R) < 15 else R
         S = {r: snap((M @ W[l] @ M).T @ W[r]) for r, l in pairs}; Sc = {c: snap((M @ W[c] @ M).T @ W[c]) for c in centre}
@@ -674,7 +681,8 @@ def build(rig, out=PROB):
     # the skin: each vertex's (up to 4) influences, its offset in the joint's frame, its weight
     inf_j, inf_u, inf_w, keep_all = [], [], [], []
     scene = skin.scene; fbx_parent = {nm: (scene.names[scene.parents[i]] if scene.parents[i] >= 0 else None) for i, nm in enumerate(scene.names)}
-    def driver(nm):   # an FBX node not on the BVH rig follows its nearest ancestor that is
+    # an FBX node not on the BVH rig follows its nearest ancestor that is
+    def driver(nm):
         while nm is not None and not (nm in cal.joints and nm in names): nm = fbx_parent.get(nm)
         return nm
     for v_, links, binds, Wt in skin.parts:
@@ -691,7 +699,8 @@ def build(rig, out=PROB):
             keep[vi] = True; ws = np.array(ws) / sum(ws); pad = 4 - len(js)
             inf_j.append(js + [0] * pad); inf_u.append(us + [np.zeros(3)] * pad); inf_w.append(list(ws) + [0.0] * pad)
         keep_all.append(keep)
-    tris, basev = [], 0   # triangles, indexed like the kept vertices
+    # triangles, indexed like the kept vertices
+    tris, basev = [], 0
     for mesh, keep in zip(skin.meshes, keep_all):
         new = np.cumsum(keep) - 1 + basev
         for p in range(mesh.GetPolygonCount()):
@@ -742,7 +751,8 @@ def pose(rig, cfg):
     elif base == "bind": W = d["Wbind"].copy()
     else: W = d["W"].copy()
     if cfg.get("root_from_rule"): W[0] = d["W"][0]
-    for name in cfg.get("local_from_rule") or []:   # a joint given its rule-base turn on its parent; below keeps its world turn
+    # a joint given its rule-base turn on its parent; below keeps its world turn
+    for name in cfg.get("local_from_rule") or []:
         j = names.index(name); W[j] = W[parents[j]] @ d["W"][parents[j]].T @ d["W"][j]
     twin = {}
     for r, l in d["pairs"]: twin[int(r)] = int(l); twin[int(l)] = int(r)
@@ -783,13 +793,18 @@ def pose(rig, cfg):
             c = max((k for k in kids[j] if k in centre and np.linalg.norm(d["bone"][k]) > 1e-9), key=lambda k: len(sub(k)))
             Wt = W[p] @ Wc[p].T @ Wc[j]; a_, b_ = W[j] @ d["bone"][c], Wt @ d["bone"][c]
             W[j] = Rotation.align_vectors([a_ / np.linalg.norm(a_)], [b_ / np.linalg.norm(b_)])[0].as_matrix() @ Wt
-    if cfg.get("roll_to_bind"):   # each midline joint rolled about its own bone until its reference up (and left) axes point up / left:
-        X_, Y_ = np.array([1.0, 0, 0]), np.array([0, 1.0, 0])   # the rule base leaves a straight chain's rolls arbitrary (a twisted snake);
-        rb = cfg["roll_to_bind"]; Wref = d["Wbind"]; wl = 1.0   # reference: the bind (true) or "clip:frame" (a frame lying flat; up only,
-        if isinstance(rb, str): f_, k_ = rb.split(":"); Wref = clip_frames(rig, f_, d)[0][int(k_)]; wl = 0.0   # its heading is arbitrary)
-        for j in sorted(centre):   # only the joint's own turn changes, so every joint stays where it is
+    # each midline joint rolled about its own bone until its reference up (and left) axes point up / left: the rule base
+    # leaves a straight chain's rolls arbitrary (a twisted snake); reference: the bind (true) or "clip:frame" (a frame
+    # lying flat; up only, its heading is arbitrary)
+    if cfg.get("roll_to_bind"):
+        X_, Y_ = np.array([1.0, 0, 0]), np.array([0, 1.0, 0])
+        rb = cfg["roll_to_bind"]; Wref = d["Wbind"]; wl = 1.0
+        if isinstance(rb, str): f_, k_ = rb.split(":"); Wref = clip_frames(rig, f_, d)[0][int(k_)]; wl = 0.0
+        # only the joint's own turn changes, so every joint stays where it is
+        for j in sorted(centre):
             c = max(kids[j], key=lambda c: np.linalg.norm(d["bone"][c]), default=None)
-            if c is None or np.linalg.norm(d["bone"][c]) < 1e-9:   # a chain tip: straight on from its parent (its parent's turn)
+            # a chain tip: straight on from its parent (its parent's turn)
+            if c is None or np.linalg.norm(d["bone"][c]) < 1e-9:
                 if j and parents[j] in centre: W[j] = W[parents[j]].copy()
                 continue
             ax = W[j] @ d["bone"][c]; ax /= np.linalg.norm(ax); au, al = Wref[j].T @ Y_, Wref[j].T @ X_
@@ -807,9 +822,11 @@ def pose(rig, cfg):
                 v = W[jj] @ d["bone"][cc]; R = Rotation.align_vectors([dd / np.linalg.norm(dd)], [v / np.linalg.norm(v)])[0].as_matrix()
                 for q in sub(jj): W[q] = R @ W[q]
     aim(cfg.get("aim"))
-    for entry in cfg.get("palms_down") or []:   # a hand rolled about its arm's axis until its fingers lie flat (smallest such
-        name, root, *mode = (entry, entry) if isinstance(entry, str) else entry   # roll); [hand, shoulder]: the whole arm rolls (no wrist
-        flat_skin = bool(mode) and mode[0] == "skin"   # twist); a 3rd entry "skin": the hand's skin made flat (feathers), not its finger joints
+    # a hand rolled about its arm's axis until its fingers lie flat (smallest such roll); [hand, shoulder]: the whole
+    # arm rolls (no wrist twist); a 3rd entry "skin": the hand's skin made flat (feathers), not its finger joints
+    for entry in cfg.get("palms_down") or []:
+        name, root, *mode = (entry, entry) if isinstance(entry, str) else entry
+        flat_skin = bool(mode) and mode[0] == "skin"
         for j, j1 in [(names.index(name), names.index(root))] + ([(twin[names.index(name)], twin[names.index(root)])] if names.index(name) in twin else []):
             ch = [k for k in kids[j] if np.linalg.norm(d["bone"][k]) > 1e-9]; P_ = place()
             axis = (P_[j] - P_[parents[j]]) / np.linalg.norm(P_[j] - P_[parents[j]]); W0h = {q: W[q].copy() for q in sub(j1)}
@@ -822,7 +839,8 @@ def pose(rig, cfg):
             costs = [(spread(a_), a_) for a_ in np.arange(-180, 180, 0.5)]; lo_ = min(costs)[0]
             a_ = min((a_ for c_, a_ in costs if c_ <= lo_ * 1.01 + 1e-9), key=abs); spread(a_); say(f"{names[j]} rolled {a_:.1f} deg, fingers flat")
     for name in cfg.get("level") or []:
-        if name.startswith("^"):   # the bone into the chain levelled too, by pitching the parent (its other children keep their turn)
+        # the bone into the chain levelled too, by pitching the parent (its other children keep their turn)
+        if name.startswith("^"):
             name = name[1:]; c0 = names.index(name.partition(">")[0]); p0 = parents[c0]
             sib = max((k for k in kids[p0] if k != c0 and k in centre and np.linalg.norm(d["bone"][k]) > 1e-9), key=lambda k: len(sub(k)), default=None)
             v = W[p0] @ ((d["bone"][sib] - d["bone"][c0]) if sib is not None else d["bone"][c0])
@@ -832,7 +850,8 @@ def pose(rig, cfg):
             for q, Wq in keep.items(): W[q] = Wq
         name, _, stop = name.partition(">")
         for j0 in [names.index(name)] + ([twin[names.index(name)]] if names.index(name) in twin else []):
-            keep = {q: W[q].copy() for q in sub(j0) if q not in centre} if j0 in centre else {}   # limbs keep their turn
+            # limbs keep their turn
+            keep = {q: W[q].copy() for q in sub(j0) if q not in centre} if j0 in centre else {}
             if stop: keep.update({q: W[q].copy() for q in sub(names.index(stop))})
             chain = [j0]
             while stop not in [names[c] for c in chain]:
@@ -840,18 +859,22 @@ def pose(rig, cfg):
                 if not nxt: break
                 chain.append(max(nxt, key=lambda k: len(sub(k))))
             P_ = place()
-            if j0 in centre: head = np.array([0, 0, 1.0 if P_[chain[-1], 2] > P_[chain[0], 2] else -1.0])   # the way the chain runs
+            # the way the chain runs
+            if j0 in centre: head = np.array([0, 0, 1.0 if P_[chain[-1], 2] > P_[chain[0], 2] else -1.0])
             else: head = (P_[chain[-1]] - P_[chain[0]]) * [1, 0, 1]; head /= np.linalg.norm(head)
             for j, k in zip(chain, chain[1:]):
                 v = W[j] @ d["bone"][k]; v /= np.linalg.norm(v); R = Rotation.align_vectors([head], [v])[0].as_matrix()
                 for q in sub(j): W[q] = R @ W[q]
-            e = chain[-1]; me = dom_ == e   # a tip with no bone: its skin's centroid aimed
+            e = chain[-1]; me = dom_ == e
+            # a tip with no bone: its skin's centroid aimed
             if not stop and not any(np.linalg.norm(d["bone"][k]) > 1e-9 for k in kids[e]) and me.sum() >= 3:
                 P_, V_ = skin_(); v = V_[me].mean(0) - P_[e]; v /= np.linalg.norm(v); R = Rotation.align_vectors([head], [v])[0].as_matrix()
                 for q in sub(e): W[q] = R @ W[q]
             if keep: W[list(keep)] = np.array(list(keep.values()))
-    for root, end, *gap in cfg.get("legs_down") or []:   # a leg straight down, perpendicular to a level spine, splayed out
-        j0, je = names.index(root), names.index(end); chain = [j0]   # only as far as needed for its foot to clear its twin's
+    # a leg straight down, perpendicular to a level spine, splayed out only as far as needed for its foot to clear its
+    # twin's
+    for root, end, *gap in cfg.get("legs_down") or []:
+        j0, je = names.index(root), names.index(end); chain = [j0]
         while chain[-1] != je: chain.append(next(k for k in kids[chain[-1]] if je in sub(k)))
         W0l = W.copy(); ml, mr = np.isin(dom_, sub(je)), np.isin(dom_, sub(twin[je])); margin = (gap[0] if gap else 0.02)
         def splay(s_):
@@ -863,12 +886,14 @@ def pose(rig, cfg):
                     tgt = np.array([side_ * s_, -1.0, 0.0]); tgt /= np.linalg.norm(tgt); v = W[a_] @ d["bone"][b_]
                     R = Rotation.align_vectors([tgt], [v / np.linalg.norm(v)])[0].as_matrix()
                     for q in sub(a_): W[q] = R @ W[q]
-            V_ = skin_()[1]; return V_[ml, 0].min() - V_[mr, 0].max()   # left foot's inner edge minus the right's
+            # left foot's inner edge minus the right's
+            V_ = skin_()[1]; return V_[ml, 0].min() - V_[mr, 0].max()
         ext_ = np.ptp(skin_()[1], axis=0).max(); s_ = next((x for x in np.arange(0, 1.0, 0.005) if splay(x) >= margin * ext_), 1.0); splay(s_)
         say(f"{root} straight down, splayed {np.degrees(np.arctan(s_)):.1f} deg so the feet clear by {splay(s_):.1f}")
     def pca(m):
         X = skin_()[1][m]; X = X - X.mean(0); w, v = np.linalg.eigh(X.T @ X); return v[:, ::-1].T, w[::-1]
-    def msk(name):   # the right end joints turned until their skin is the left's mirror image
+    # the right end joints turned until their skin is the left's mirror image
+    def msk(name):
         for l in sub(names.index(name)):
             if l not in twin or any(np.isin(dom_, sub(k)).any() for k in kids[l]): continue
             r = twin[l]; ml, mr = np.isin(dom_, sub(l)), np.isin(dom_, sub(r))
@@ -891,11 +916,13 @@ def pose(rig, cfg):
                     return k
                 foot = max((q for q in sub(j) if np.linalg.norm(d["bone"][q]) > 1e-9), key=depth)
                 fwd = (Q[:, sp[1]] - Q[:, sp[0]]) * [1, 0, 1]; fwd /= np.linalg.norm(fwd, axis=1, keepdims=True)
-                h = Q[:, foot, 1]; low = h <= h.min() + 0.1 * np.ptp(h)   # planted frames, then the one with the paw under its root
+                # planted frames, then the one with the paw under its root
+                h = Q[:, foot, 1]; low = h <= h.min() + 0.1 * np.ptp(h)
                 off = np.abs(((Q[:, foot] - Q[:, u]) * fwd).sum(1)); off[~low] = np.inf; f = int(np.argmin(off))
                 yaw = Rotation.from_rotvec(-np.arctan2(fwd[f, 0], fwd[f, 2]) * np.array([0, 1.0, 0])).as_matrix()
                 for q in sub(j): W[q] = yaw @ G[f, q]
-                v = (place()[foot] - place()[u]) * [1, 1, 0]   # swung about the forward axis until the paw is under its root
+                # swung about the forward axis until the paw is under its root
+                v = (place()[foot] - place()[u]) * [1, 1, 0]
                 R = Rotation.from_rotvec(np.arctan2(-v[0], -v[1]) * np.array([0, 0, 1.0])).as_matrix()
                 for q in sub(j): W[q] = R @ W[q]
                 say(f"{names[j]} leg as in {cfg['stance_leg']['clip']} frame {f}")
@@ -904,7 +931,8 @@ def pose(rig, cfg):
         R = Rotation.from_rotvec(np.arctan2(a[1], a[2]) * np.array([1.0, 0, 0])).as_matrix()
         keep = {q: W[q].copy() for q in range(n) if q not in centre}; W[:] = R @ W
         for q, Wq in keep.items(): W[q] = Wq
-    for name, dirn in cfg.get("aim_pca") or []:   # a limb part turned whole until its skin's long (PCA) axis points along dirn
+    # a limb part turned whole until its skin's long (PCA) axis points along dirn
+    for name, dirn in cfg.get("aim_pca") or []:
         j0 = names.index(name); m = np.isin(dom_, sub(j0)); axes, _ = pca(m); a = axes[0]
         if a @ (skin_()[1][m].mean(0) - place()[j0]) < 0: a = -a
         t_ = np.array(dirn, float); R = Rotation.align_vectors([t_ / np.linalg.norm(t_)], [a])[0].as_matrix()
@@ -932,7 +960,8 @@ def pose(rig, cfg):
                 fw /= np.linalg.norm(fw); Ry = Rotation.from_rotvec(np.arctan2(-fw[0], fw[2]) * np.array([0, 1.0, 0])).as_matrix()
                 for q in sub(j): W[q] = Ry @ W[q]
     def plant(entries):
-        for entry in entries or []:   # a foot rocked until most sole vertices touch, then the flattest; each side on its own
+        # a foot rocked until most sole vertices touch, then the flattest; each side on its own
+        for entry in entries or []:
             name, axes_, *opt = (entry, "x") if isinstance(entry, str) else entry; lim = opt[0] if opt else None; one = len(opt) > 1
             for j in [names.index(name)] + ([twin[names.index(name)]] if names.index(name) in twin and not one else []):
                 m = np.isin(dom_, sub(j)); W0_ = {q: W[q].copy() for q in sub(j)}
@@ -989,7 +1018,8 @@ def pose(rig, cfg):
         x0s = (np.zeros(3), np.array([np.pi / 4, 0, 0]), np.array([-np.pi / 4, 0, 0]), np.array([0, np.pi / 2, 0]), np.array([0, -np.pi / 2, 0]), np.array([0, np.pi, 0]))
         cost(min((minimize(cost, x0, method="Nelder-Mead", options={"xatol": 1e-4, "fatol": 1e-6}) for x0 in x0s), key=lambda o: o.fun).x); msk(name)
     def fit(entries, one=False):
-        for upper, lower, axis_name, *rest in entries or []:   # bend th solved so this leg's paw meets the floor the others set
+        # bend th solved so this leg's paw meets the floor the others set
+        for upper, lower, axis_name, *rest in entries or []:
             u, lw = names.index(upper), names.index(lower)
             sign = rest[:1]; foot = names.index(rest[1]) if len(rest) > 1 else None; back = rest[2] if len(rest) > 2 else 2.0
             ax = np.eye(3)["xyz".index(axis_name)]; tw = None if one else twin.get(u)
@@ -1003,7 +1033,8 @@ def pose(rig, cfg):
                     if foot is not None:
                         for q in sub(foot if a_ == u else twin[foot]): W[q] = W0_[q]
                 return skin_()[1][mb, 1].min() - floor
-            if low(0.0) >= 0:   # short of the floor: unbend toward the side that lowers the paw
+            # short of the floor: unbend toward the side that lowers the paw
+            if low(0.0) >= 0:
                 sg = 1 if low(2.0) < low(-2.0) else -1; ths = np.arange(0, 85.5, 0.5) * sg; lows = np.array([low(t) for t in ths])
                 if (lows < 0).any(): lo, hi = ths[np.argmax(lows < 0)], 0.0
                 else: th = ths[np.argmin(lows)]; low(th); say(f"{upper} unbent {th:.1f} deg, still short of the floor"); continue
@@ -1016,7 +1047,8 @@ def pose(rig, cfg):
     Sof = {}
     if cfg.get("mirror_rig"):
         for r, l, S in flip_table(d): Sof[l] = S; W[r] = M @ W[l] @ S
-        P_ = place()   # limb roots whose vendor offset is not mirrored: aimed so their child joint mirrors too
+        # limb roots whose vendor offset is not mirrored: aimed so their child joint mirrors too
+        P_ = place()
         for r, l in d["pairs"]:
             r, l = int(r), int(l)
             if parents[l] in twin: continue
@@ -1024,10 +1056,13 @@ def pose(rig, cfg):
             if ch is None: continue
             tgt = P_[ch] * [-1, 1, 1] - P_[r]; v = W[r] @ d["bone"][twin[ch]]
             W[r] = Rotation.align_vectors([tgt / np.linalg.norm(tgt)], [v / np.linalg.norm(v)])[0].as_matrix() @ W[r]
-    for entry in cfg.get("flat_toes") or []:   # every digit bone under this paw pitched level (or [paw, deg]: deg below level),
-        name, slope = (entry, 0.0) if isinstance(entry, str) else entry   # keeping its heading: toes lie on their pads, not their claws
+    # every digit bone under this paw pitched level (or [paw, deg]: deg below level), keeping its heading: toes lie on
+    # their pads, not their claws
+    for entry in cfg.get("flat_toes") or []:
+        name, slope = (entry, 0.0) if isinstance(entry, str) else entry
         for h0 in [names.index(name)] + ([twin[names.index(name)]] if names.index(name) in twin else []):
-            for q in kids[h0]:   # each digit's base bone; the claw beyond keeps its own curl (levelled too, its tip would rise)
+            # each digit's base bone; the claw beyond keeps its own curl (levelled too, its tip would rise)
+            for q in kids[h0]:
                 c = max(kids[q], key=lambda c: np.linalg.norm(d["bone"][c]), default=None)
                 if c is None or np.linalg.norm(d["bone"][c]) < 1e-9: continue
                 v = W[q] @ d["bone"][c]; v /= np.linalg.norm(v); hz = v * [1, 0, 1]
@@ -1049,14 +1084,17 @@ def pose(rig, cfg):
         W0p = {q: W[q].copy() for q in sub(h0)}; reg = fp.get("reg", 0.0005)
         def setp(x):
             for q in sub(h0): W[q] = W0p[q]
-            for i, k in enumerate(segs):   # + tips the digit segment down, about its horizontal across-axis
+            # + tips the digit segment down, about its horizontal across-axis
+            for i, k in enumerate(segs):
                 c = max(kids[k], key=lambda c: np.linalg.norm(d["bone"][c])); fdir = (W[k] @ d["bone"][c]) * [1, 0, 1]
                 R = Rotation.from_rotvec(np.radians(x[3 + i]) * np.cross([0, 1, 0], fdir / (np.linalg.norm(fdir) + 1e-9))).as_matrix()
                 for q in sub(k): W[q] = R @ W[q]
             R = Rotation.from_rotvec(np.radians(x[:3])).as_matrix()
             for q in sub(h0): W[q] = R @ W[q]
-        pq = fp.get("pad_q")   # pad_q: a digit rests along its length: the mean of its lowest pad_q fraction of vertices counts
-        def pads_():   # each pad's 3rd lowest vertex (or lowest pad_q mean) above the paw's lowest point (a hanging claw must come up)
+        # pad_q: a digit rests along its length: the mean of its lowest pad_q fraction of vertices counts
+        pq = fp.get("pad_q")
+        # each pad's 3rd lowest vertex (or lowest pad_q mean) above the paw's lowest point (a hanging claw must come up)
+        def pads_():
             V_ = skin_()[1]; y0 = V_[mp, 1].min()
             if pq: return np.array([np.sort(V_[m, 1])[: max(3, int(pq * m.sum()))].mean() for m in tm]) - y0
             return np.array([np.sort(V_[m, 1])[2] for m in tm]) - y0
@@ -1066,9 +1104,12 @@ def pose(rig, cfg):
         if fp.get("mirror"):
             for q in sub(h0): W[twin[q]] = M @ W[q] @ Sof[q if q in Sof else twin[q]]
         say(f"{names[h0]} turned {np.round(best.x[:3], 1).tolist()} deg, digits pitched {np.round(best.x[3:], 1).tolist()}; worst pad {pads_().max():.2f} above the lowest point")
-    sym_skin(cfg.get("sym_skin_late"))   # a head re-rolled onto its own mirror after the level / rotate edits
-    for name, wmid in cfg.get("sym_hips") or []:   # a midline joint's own turn (3 dof) solved so its twin children (hips) mirror, against
-        from scipy.optimize import minimize   # wmid x how far its midline children leave the midline; nothing else turns
+    # a head re-rolled onto its own mirror after the level / rotate edits
+    sym_skin(cfg.get("sym_skin_late"))
+    # a midline joint's own turn (3 dof) solved so its twin children (hips) mirror, against wmid x how far its midline
+    # children leave the midline; nothing else turns
+    for name, wmid in cfg.get("sym_hips") or []:
+        from scipy.optimize import minimize
         j = names.index(name); W0j = W[j].copy(); tw = [(int(l), int(r)) for r, l in d["pairs"] if parents[int(l)] == j]
         mids = [k for k in kids[j] if k in centre and np.linalg.norm(d["bone"][k]) > 1e-9]; Wk = {q: W[q].copy() for k in kids[j] for q in sub(k)}
         def cst(rv):
@@ -1077,9 +1118,12 @@ def pose(rig, cfg):
             P_ = place(); return sum(np.linalg.norm(P_[l] - P_[r] * [-1, 1, 1]) for l, r in tw) + wmid * sum(abs(P_[k, 0]) for k in mids)
         c0 = cst(np.zeros(3)); b_ = minimize(cst, np.zeros(3), method="Nelder-Mead", options={"xatol": 1e-5, "fatol": 1e-6}); cst(b_.x)
         say(f"{name} turned {np.degrees(np.linalg.norm(b_.x)):.1f} deg: hips mirror + midline cost {c0:.2f} -> {b_.fun:.2f}")
-    if cfg.get("sym_chain"):   # a midline chain (root to tip) solved jointly: each joint yawed and rolled about its bone (what hangs below
-        from scipy.optimize import minimize   # follows) until every segment's own skin mirrors itself, against 0.5 x how far its joints leave
-        ch = [names.index(c) for c in cfg["sym_chain"]]; ms = [dom_ == j for j in ch]; W0c = W.copy()   # the midline (so only tips yaw)
+    # a midline chain (root to tip) solved jointly: each joint yawed and rolled about its bone (what hangs below
+    # follows) until every segment's own skin mirrors itself, against 0.5 x how far its joints leave the midline (so
+    # only tips yaw)
+    if cfg.get("sym_chain"):
+        from scipy.optimize import minimize
+        ch = [names.index(c) for c in cfg["sym_chain"]]; ms = [dom_ == j for j in ch]; W0c = W.copy()
         def turn(x):
             W[:] = W0c
             for i, j in enumerate(ch):
@@ -1091,11 +1135,14 @@ def pose(rig, cfg):
         def cost(x): g, off = gaps(x); return sum(g) + 0.5 * off
         x0 = np.zeros(2 * len(ch)); g0 = gaps(x0)[0]; best = minimize(cost, x0, method="Powell"); g1 = gaps(best.x)[0]
         say(f"{cfg['sym_chain'][0]}.. yaw/roll {np.round(best.x, 1).reshape(-1, 2).tolist()} deg, skin mirror gaps {np.round(g0, 2).tolist()} -> {np.round(g1, 2).tolist()}")
-    for name in cfg.get("sym_roll") or []:   # a midline joint rolled about its own bone until its own skin mirrors itself; only its
-        j = names.index(name); m = dom_ == j   # own turn changes (what hangs below keeps its world turn), joints stay on the midline
+    # a midline joint rolled about its own bone until its own skin mirrors itself; only its own turn changes (what hangs
+    # below keeps its world turn), joints stay on the midline
+    for name in cfg.get("sym_roll") or []:
+        j = names.index(name); m = dom_ == j
         c = max((k for k in kids[j] if k in centre and np.linalg.norm(d["bone"][k]) > 1e-9), key=lambda k: len(sub(k)), default=None)
         if m.sum() < 5: continue
-        W0j = W[j].copy(); ax = W0j @ d["bone"][c] if c is not None else W[parents[j]] @ d["bone"][j]   # a chain tip: about the bone into it
+        # a chain tip: about the bone into it
+        W0j = W[j].copy(); ax = W0j @ d["bone"][c] if c is not None else W[parents[j]] @ d["bone"][j]
         ax /= np.linalg.norm(ax)
         others = [k for k in kids[j] if k != c and np.linalg.norm(d["bone"][k]) > 1e-9]
         def gap(t_):
@@ -1106,7 +1153,8 @@ def pose(rig, cfg):
     fit(cfg.get("fit"))
     plant(cfg.get("plant_final"))
     fit(cfg.get("fit_one"), one=True)
-    for name in cfg.get("ground") or []:   # a leg tilted about its root until its lowest skin point is on the floor (twin mirrored)
+    # a leg tilted about its root until its lowest skin point is on the floor (twin mirrored)
+    for name in cfg.get("ground") or []:
         P_, V_ = skin_(); floor = V_[:, 1].min(); j0 = names.index(name); tw = twin.get(j0)
         both = sub(j0) + (sub(tw) if tw is not None else []); m = np.isin(dom_, sub(j0)); mb = np.isin(dom_, both); W0_ = {q: W[q].copy() for q in both}
         h = (V_[m][V_[m, 1].argmin()] - P_[j0]) * [1, 0, 1]; axis = np.cross([0, 1, 0], h / np.linalg.norm(h))

@@ -26,8 +26,8 @@ the code or the reason.
 uv run pytest -q
 ```
 
-Two corpora are made in code, so without the FBX SDK the suite needs no licensed file (with it,
-`tests/test_verify.py` reads the real corpora, below). Both are what CI runs
+Two corpora are made in code, so the suite needs no licensed file (with the FBX SDK,
+`tests/test_verify.py` also reads the real corpora that are present, below). Both are what CI runs
 (`.github/workflows/tests.yml`, with ruff, one `pytest` call per corpus) and what an agent runs anywhere:
 
 | `--dataset` | Made by | Raw source | Recipe |
@@ -52,7 +52,7 @@ part of the library, break that part and watch a synthetic run go red; where rea
 machine, the same break must go red there too. Neither corpus reads an FBX file, grounds on a mesh
 (`ground: mesh`) or builds a Truebones rest asset: those run only on the real corpora.
 
-`tests/test_quickstart.py` holds three tests ([what they assert](../user-guide/verification.md)):
+`tests/test_quickstart.py` holds these tests ([what they assert](../user-guide/verification.md)):
 
 - `test_quickstart`, once per registered model, on `synthetic` only. The corpus has no joint-name cache,
   so `joint_names` must fail on the first clip and name the cache path in the corpus's own `cache_dir`.
@@ -68,14 +68,67 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   `operation: {type: inbetween, ...}` in 4 strided steps, whose last is not step 0, and the held frames must be within
   `HELD` of the clip's frames, root-relative, as a fraction of its extent. Last the model generates on each rig. Every
   exported file must have the source rig's structure and the frame count asked.
+- `test_pipeline_matches_sample`, on `synthetic` only: `MotionPipeline.generate` gives the clip `poseydon sample`
+  writes, on both rigs, and another seed gives another clip. In `test_guide_snippets`, the first block that calls
+  `pipe.generate` must give an `Animation` on the rig and one on the source rig, with the asked frames. The block that
+  calls `pipe.inbetween`, `pipe.blend` and `pipe.retarget` gives each result on its rig, with the frames of its input
+  clip. Neither block may leave a new file in the folder.
+- `test_pipeline_operations_match_commands`, on `synthetic` only: with `keep_last=False`, `inbetween` and `blend` give
+  the clips of `poseydon sample`, and `retarget` that of `poseydon retarget`, within `SAME` of the clip's extent;
+  another seed gives another clip. With the default, each result has its input's frames. The frames `inbetween` holds
+  are within `HELD_FK` of the clip's under `fk` and within `HELD` under the recorded reconstruction; the tail is
+  compared with each side's root XZ taken off. The middle is new.
+- `test_pipeline_operations_refuse`, on `synthetic` only: a model without an encoder, MoDiffAE in-betweening, a rig or
+  a clip prepared by another chain, impossible `head` and `tail` counts, and a one-frame clip with `keep_last=False`.
+- `test_pipeline_refusals`, on `synthetic` only: what a `MotionPipeline` refuses, a checkpoint with no recorded chain,
+  and one trained with joint names.
+- `test_pipeline_takes_own_parts`, on `synthetic` only: a control given to `generate`, `inbetween`, `blend` or
+  `retarget` runs at every step, after the operation's own. A model put into the pipeline is refused by a method that
+  cannot use it, with the reason.
+- `test_rig_matches_the_dataset`: a `Rig` made from the raw files and one loaded from the prepared corpus give the
+  features `MotionDataset` gives, on every moving clip of `synthetic`. A loaded one gives them on `synthetic_glb` too,
+  whose chain reorders the joints (`bfs_order`), on the clips no `clips:` op cut. There `Rig.restore` must also bring
+  each prepared clip back onto the source rig, and each joint that `prune_unskinned` keeps must be where the source has
+  it. A `Rig` with no clip is refused.
+- `test_corpus_dataset_matches_build_dataset`: `MotionDataset.from_corpus` and `build_dataset` give equal items on
+  `synthetic`, and `index=` limits the items to the clips it holds.
+- `test_a_rig_without_a_training_clip_is_refused`: on `synthetic`, a rig whose only clip has one frame gets no
+  statistics. Stage 2 fails it and removes the file an earlier build left. `Rig.load` names the missing file, and
+  refuses a `stats.npz` with NaN in it, as a corpus built before that check holds.
+- `test_guide_snippets`: every Python block of the User Guide's `#own-python` section, at most 15 lines each, runs from
+  the built wheel in an empty folder, and the clip the first one restores is compared with its source.
+  The training block runs once, on a copy of the corpus. Each loss of its loop must be finite, the weights must change,
+  and it must import neither `lightning` nor `poseydon.config`.
+  The block that imports `mine` runs once, beside the block that defines those parts, saved as the module `mine`; the
+  user's model, sampler, control and loss must each record a call.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
   once per command and through the whole quickstart (prepare, train, sample, export), once as
   commands, once as Python through `poseydon.api`, and once as commands on a model, a prepare stage and a clip op the user
   registers from a module in that folder (`--custom_imports`), with `poseydon list` printing them beside the library's names.
   With `POSEYDON_WHEEL_DECLARED_DEPS=1` it also runs the quickstart with the wheel's declared
-  dependencies installed alone (off in `gate`; meant for the nightly run).
+  dependencies installed alone (off in `gate`; meant for the nightly run). A subprocess that a signal
+  kills fails the test with its return code and, when Python could write it, its Python stack.
 - `test_generated_glb`, once per registered model, in the default `synthetic` run. It builds `synthetic_glb` itself,
   trains a few steps, exports one clip with `--format glb`, and checks the node names, parents and frame count read back.
+- `test_judges`, once per judge, on `synthetic` only. `poseydon judge` must pass a clean clip on every judge and exit 0.
+  The same clip with the break that `BREAKS` names must fail that judge and exit 1. `BREAKS` also names the other judges
+  that may fail on that break. `poseydon.api.judge` must give what the command prints.
+- `test_thresholds_come_from_the_corpus`, on `synthetic` only. `poseydon judge --calibrate` writes one entry per judge,
+  and the corpus's clips must pass each written threshold at its percentile. `--thresholds` must change a verdict.
+- `test_judge_reads_what_sample_and_export_write`: on each rig, a clip of `poseydon sample` and its two BVH exports
+  (`source` and `prepared`) must get the same verdicts, with values within 1e-6. A clip that is not finite fails every
+  judge. A file that names no rig, holds no motion or has another suffix exits 2, with a line that says why.
+- `test_wheel_outside_the_checkout[quickstart-link-declared-deps]`, only with `POSEYDON_WHEEL_DECLARED_DEPS=1`: the
+  same quickstart, with poseydon installed from the repository link that `README.md` shows, at the commit of `HEAD`
+  and with the dependency versions of `uv.lock`. It tests the commit, not the working copy. A commit that is not on
+  GitHub fails the case, with a message that says to push it.
+
+`tests/test_gltf.py` holds two tests, and neither needs the FBX SDK:
+
+- `test_reader_gives_world_bind_takes_and_skin`: the GLB reader and writer on one file built in the test from known numbers.
+- `test_verifier_judges_a_glb_rig`: the motion verifier on `synthetic_glb`, which the test builds itself in a run on
+  another dataset. A built round trip of Critter and of Mirror must be PASS. Then each fault put in Critter's files must
+  turn the check that owns it red: a turned joint, a moved bind, a lost skin, slower keys, a file cut in half and a misplaced model view.
 
 `tests/test_sampling.py` needs no corpus: every registered process and sampler runs against the exact
 denoiser of Gaussian data ([Operations](../user-guide/operations.md)), so a broken schedule, `to_z0` or
@@ -100,7 +153,7 @@ sibling modules, because those tools run with a bare `python3`. The scan reads e
 statement with `ast`, including ones inside a function.
 `pip install poseydon` brings only `[project] dependencies` (`pyproject.toml`), while `uv sync` adds the
 `dev` and `train` groups and `test_wheel_outside_the_checkout` borrows that environment outside its
-`quickstart-declared-deps` case, so a second scan checks the library's third-party imports: each module's
+two `declared-deps` cases, so a second scan checks the library's third-party imports: each module's
 distribution (found through `importlib.metadata`, or the module's own name when nothing installed
 provides it) is a `[project]` dependency. A package only a dependency group provides (`wandb`,
 `transformers`, `fbx`) is imported inside a function, or inside a `try` whose handler catches
@@ -170,10 +223,14 @@ formats, install it once (`scripts/fetch_third_party.sh --accept-fbx-license`, t
   `data/<name>/` and the config `configs/data/<name>.yaml`; raw files come from that
   config's `paths.raw`.
 - There is one round-trip test per clip, so `-k Rig` or `-k Rig/action` narrows a run.
+- `test_prepared_clip_restores` asserts that what `RigRecord.prepare` returns, its joints in any order, goes back
+  through `RigRecord.restore` onto the source rig's names and hierarchy, with the joints where the raw clip has them.
 - On any other dataset the round-trip tests need its prepared corpus and its raw vendor files,
-  which are licensed and not in git. `tests/test_verify.py` reads the prepared `truebones` and `unimate` corpora in `data/`
-  whatever `--dataset` says, and its only skip is the missing SDK: with the SDK installed and those
-  corpora absent, its tests fail rather than skip.
+  which are licensed and not in git.
+- `tests/test_verify.py` reads the prepared `truebones` and `unimate` corpora in `data/` and their raw
+  files, whatever `--dataset` says. With the SDK installed, a test there skips when one of its corpus's
+  folders in `CORPUS_FOLDERS` (in that file) is absent, and the reason names that folder. A corpus that is
+  present but half-built or broken fails. The tests that read no corpus still run.
 
 ## What an agent may not change
 
@@ -193,7 +250,18 @@ pull request that weakens a check (`.skills/pulsar/RULES.md`, rule 7).
 scripts/verify_motion.sh --data truebones --rig Camel   # or --smoke
 ```
 
-One FBX or BVH, with no source clip (a BVH has no mesh, so only its joints are judged):
+A GLB rig is judged the same way, without the FBX SDK:
+
+```bash
+scripts/verify_motion.sh --data objaverse --rig RIG
+scripts/verify_motion.sh file FILE.glb --rig RIG --data objaverse
+```
+
+`--reference SOURCE.glb` also works. Of a GLB with several clips, the clip index says which one each run reads.
+The run holds the vendor GLB whole, so Blender does not read `1_source.glb`.
+A Draco or meshopt compressed mesh, or one with blend shapes, is NOT RUN with its reason.
+
+One FBX, GLB or BVH, with no source clip (a BVH has no mesh, so only its joints are judged):
 
 ```bash
 scripts/verify_motion.sh file FILE.bvh --reference SOURCE.bvh        # or --rig Camel --data truebones

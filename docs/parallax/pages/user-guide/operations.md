@@ -149,4 +149,12 @@ rows:
 </div>
 
 Two more facts a reader meets early. Sampling with no checkpoint runs an untrained model with only
-a warning. A retargeted clip is one frame shorter than its source.
+a warning. `poseydon retarget` writes a clip that is one frame shorter than its source.
+`MotionPipeline.retarget` keeps the length of the source.
+
+All four operations also run from your own Python. `MotionPipeline` has the methods `generate`, `inbetween`,
+`blend` and `retarget`. Each method returns the clip in memory. `MotionPipeline` refuses to generate with MoDiffAE.
+It raises a ValueError before it samples. See [the same path in your own Python](index.md#own-python).
+
+Each method takes your own controls as `controls=[...]`. They run at each step, after the controls of the operation.
+To replace the sampler, the process or the model, set `pipe.sampler`, `pipe.process` or `pipe.model`.

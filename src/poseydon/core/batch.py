@@ -27,8 +27,10 @@ class Masks:
     reshapes them inline; these are computed once and named.
     """
 
-    frames: torch.Tensor  # (B, T) bool
-    joints: torch.Tensor  # (B, J) bool
+    #: (B, T) bool
+    frames: torch.Tensor
+    #: (B, J) bool
+    joints: torch.Tensor
 
     def __post_init__(self) -> None:
         for name, tensor in (("frames", self.frames), ("joints", self.joints)):
@@ -70,8 +72,10 @@ class WindowInfo:
     arbitrary preprocessing slice.
     """
 
-    start: torch.Tensor  # (B,) long
-    source_length: torch.Tensor  # (B,) long
+    #: (B,) long
+    start: torch.Tensor
+    #: (B,) long
+    source_length: torch.Tensor
 
     def to(self, device: torch.device | str) -> WindowInfo:
         return WindowInfo(
@@ -125,7 +129,8 @@ class Cond:
 
 @dataclass(frozen=True)
 class MotionBatch:
-    x: torch.Tensor  # (B, J, D, T)
+    #: (B, J, D, T)
+    x: torch.Tensor
     spec: FeatureSpec
     masks: Masks
     window: WindowInfo

@@ -16,20 +16,27 @@ NO_TPOSE = {
     "Cricket":         "__Idle.bvh",
     "Dog":             "__Idle.bvh",
     "Goat":            "__Idle.bvh",
-    "Lion":            "__SlowIdle.bvh",     # __DeathIdle.bvh is the trap
+    # __DeathIdle.bvh is the trap
+    "Lion":            "__SlowIdle.bvh",
     "Monkey":          "__Idle1.bvh",
-    "Pteranodon":      "__FlyLoop.bvh",      # no idle clip; flying creature
-    "Rat":             "__Trottle.bvh",      # no idle clip; trot is the nearest gait
-    "SabreToothTiger": "__Startwalk.bvh",    # no idle clip
+    # no idle clip; flying creature
+    "Pteranodon":      "__FlyLoop.bvh",
+    # no idle clip; trot is the nearest gait
+    "Rat":             "__Trottle.bvh",
+    # no idle clip
+    "SabreToothTiger": "__Startwalk.bvh",
     "Scorpion-2":      "__Idle.bvh",
-    "Trex":            "__walk_loop.bvh",    # __STILL.bvh is the outlier skeleton (66j vs 78j)
+    # __STILL.bvh is the outlier skeleton (66j vs 78j)
+    "Trex":            "__walk_loop.bvh",
 }
 
 TPOSE_IS_OUTLIER = {
     "Ant":    "__Idle.bvh",
-    "Crab":   "__Walk.bvh",                  # no idle clip
+    # no idle clip
+    "Crab":   "__Walk.bvh",
     "Deer":   "__Idle.bvh",
-    "Jaguar": "__Idle.bvh",                  # __LieIdle.bvh is the trap
+    # __LieIdle.bvh is the trap
+    "Jaguar": "__Idle.bvh",
 }
 
 for label, table in (("no T-pose", NO_TPOSE), ("T-pose is an outlier", TPOSE_IS_OUTLIER)):

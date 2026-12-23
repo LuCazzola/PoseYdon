@@ -1,4 +1,7 @@
-"""The verifier's checks. Each takes a `Case` and returns `Check` lines."""
+"""The verifier's checks. Each takes a `Case` and returns `Check` lines, on FBX and on GLB files alike.
+
+A GLB is read by PoseYdon's own reader (`poseydon.io.gltf`), which also serves the writer: an error common to
+both is seen by C6 (Blender) alone."""
 
 from __future__ import annotations
 
@@ -14,10 +17,11 @@ from scipy.spatial.transform import Rotation
 
 from poseydon.build.prepare import similarity
 from poseydon.io.bvh import BVH
-from poseydon.io.fbx import FBX, Inventory, SkinData
+from poseydon.io.scene import Inventory, SkinData
 from tools.verify import laws
-from tools.verify.case import Case, LossRecord, rig_skin, sample_frames, ZeroRecord, loss_record, recorded_space, zero_record
+from tools.verify.case import NO_REST, Case, LossRecord, index_takes, rig_take, sample_frames, ZeroRecord, loss_record, recorded_space, zero_record
 from tools.verify.report import Check, Evidence, Status, not_applicable
+from tools.verify.scene import Take, asset_take, frame_numbers, is_glb, open_scene, parents_first, take_animations
 from tools.verify.sheet import sheet
 from tools.verify.skin import deform, extent
 
@@ -31,9 +35,17 @@ class _Read:
     mesh_bind: dict[str, np.ndarray]
 
 
-def _read(path: Path) -> _Read:
-    scene = FBX.read(path)
+def _path(file: Path | Take) -> Path:
+    return file.path if isinstance(file, Take) else file
+
+
+def _read(file: Path | Take) -> _Read:
+    """The inventory and bind matrices of ``file``. A GLB's are its skins' own: its world bind (`GLB.bind_matrices`)
+    moves with the clip and the placement, so it cannot be compared across files."""
+    scene = open_scene(file)
     try:
+        if is_glb(_path(file)):
+            return _Read(scene.inventory(), np.zeros((0, 4, 4)), {s.mesh: s.link_bind for s in scene.skin_data()})
         return _Read(scene.inventory(), scene.bind_matrices(),
                      {s.mesh: s.mesh_bind for s in scene.skin_data()})
     finally:
@@ -77,7 +89,8 @@ def _differences(want: _Read, got: _Read, want_clip: Inventory, tol: float,
         _close(want.mesh_bind[k], got.mesh_bind[k], tol) for k in want.mesh_bind
     ):
         out.append("mesh bind matrices differ")
-    if not timed:  # the zero file is one pose, not a clip
+    # the zero file is one pose, not a clip
+    if not timed:
         return out
     if window is not None:
         vendor, count = want_clip.frames, g.frames[1] - g.frames[0] + 1
@@ -97,14 +110,15 @@ def c1_inventory(case: Case, tol: float, run: dict | None = None) -> list[Check]
     file is held to the same, and a disagreement with the reference is noted in ``run["vendor_disagreement"]`` (information, not a check)."""
     evidence = _evidence(case)
     try:
-        reference, clip = _read(case.skin_fbx), _read(case.clip_fbx)
+        reference, clip = _read(case.skin_take), _read(case.clip_take)
     except Exception as error:  # noqa: BLE001 - an unreadable reference is a finding, not a crash
         return [Check("C1", Status.FAIL, evidence, note=f"unreadable reference: {error}")]
     problems, unsupported = [], list(reference.inventory.unsupported)
     for name, path in case.files.items():
         try:
             got = _read(path)
-            timing = replace(clip.inventory, frames=got.inventory.frames) if name == "file" else clip.inventory  # a `file` run has no clip to count against
+            # a `file` run has no clip to count against
+            timing = replace(clip.inventory, frames=got.inventory.frames) if name == "file" else clip.inventory
             found = _differences(reference, got, timing, tol, case.window, name != ZERO)
             unsupported += got.inventory.unsupported
         except Exception as error:  # noqa: BLE001 - an unreadable file is a problem line, not a crash
@@ -115,7 +129,7 @@ def c1_inventory(case: Case, tol: float, run: dict | None = None) -> list[Check]
                     note="; ".join(problems))]
     if unsupported:
         checks.append(Check("C1:unsupported", Status.NOT_RUN, evidence, note="; ".join(dict.fromkeys(unsupported))))
-    if case.clip_fbx != case.skin_fbx:
+    if case.clip_take != case.skin_take:
         split = _differences(reference, clip, clip.inventory, tol)
         if split and run is not None:
             run["vendor_disagreement"] = f"{case.clip_fbx.name}: " + "; ".join(split)
@@ -124,7 +138,7 @@ def c1_inventory(case: Case, tol: float, run: dict | None = None) -> list[Check]
 
 def reference_skin(case: Case) -> list[SkinData]:
     """The rig's reference skin: mesh, clusters and bind of ``case.skin_fbx``."""
-    scene = FBX.read(case.skin_fbx)
+    scene = open_scene(case.skin_take)
     try:
         return scene.skin_data()
     finally:
@@ -143,6 +157,12 @@ def _dominant(skin: SkinData, vertex: int) -> str:
     return skin.links[int(np.argmax(weights))] if max(weights, default=0.0) > 0 else "(unweighted)"
 
 
+def _unbound(skin: SkinData) -> str | None:
+    """Why a mesh cannot be posed: a GLB's singular inverse bind has no bind matrix (NaN in `SkinData`)."""
+    singular = any(len(i) and not np.isfinite(b).all() for i, b in zip(skin.indices, skin.link_bind))
+    return "a bind matrix is singular" if singular else None
+
+
 def _skipped(inventory, mesh: str) -> str | None:
     """Why C2a cannot judge ``mesh`` of a file: no skin to compare, or a skinning the verifier does not model."""
     if mesh in inventory.meshes and not inventory.meshes[mesh][2]:
@@ -157,7 +177,7 @@ def _c2a_file(case: Case, name: str, path: Path, ref: tuple[list[SkinData], Inve
     if not len(sampled):
         return [Check("C2a", Status.NOT_RUN, evidence, where=where, note=f"{name}: no frames to compare")]
     try:
-        scene = FBX.read(path)
+        scene = open_scene(path)
         try:
             skinned, inventory, frames = {s.mesh: s for s in scene.skin_data()}, scene.inventory(), scene.frames()
             if sampled.max() >= len(frames):
@@ -175,6 +195,8 @@ def _c2a_file(case: Case, name: str, path: Path, ref: tuple[list[SkinData], Inve
         other = skinned.get(mesh)
         if why:
             skipped.append(f"mesh {mesh} {why}")
+        elif _unbound(skin):
+            skipped.append(f"mesh {mesh}: {_unbound(skin)} in the reference")
         elif other is None:
             notes.append(f"mesh {mesh} is missing")
         elif (missing := sorted({*skin.links, *other.links} - joints.keys())):
@@ -226,7 +248,8 @@ def _sheets(case: Case, stage: str, drawn: list, sampled: np.ndarray) -> None:
     worst = int(error.max(axis=1).argmax())
     for label, i in (("first", 0), ("worst", worst)):
         if label == "worst" and worst == 0:
-            continue  # the first sheet already shows it
+            # the first sheet already shows it
+            continue
         case.sheets.append(sheet(case, stage, int(sampled[i]), got[i], want[i], error[i], tris,
                                  case.run / "sheets" / f"{stage}_{label}.png"))
 
@@ -238,7 +261,7 @@ def c2a_skin(case: Case, cfg: dict) -> list[Check]:
     with no mesh has nothing to compare. Takes no allowances."""
     try:
         skins = reference_skin(case)
-        scene = FBX.read(case.skin_fbx)
+        scene = open_scene(case.skin_take)
         try:
             inventory = scene.inventory()
         finally:
@@ -250,6 +273,10 @@ def c2a_skin(case: Case, cfg: dict) -> list[Check]:
     return [c for name, path in case.files.items() for c in _c2a_file(case, name, path, (skins, inventory), cfg["skin_tol"])]
 
 
+# a node axis shorter than this is scaled to zero
+FLAT = 1e-12
+
+
 @dataclass
 class _Joints:
     names: tuple[str, ...]
@@ -258,21 +285,29 @@ class _Joints:
     world: np.ndarray
 
 
-def _joints(path: Path, pick) -> _Joints:
-    """World matrices of every node of ``path`` at the frame numbers ``pick(all frame numbers)``."""
-    scene = FBX.read(path)
+def _ordered(scene, world: np.ndarray) -> _Joints:
+    """The nodes of ``scene`` parents first, as the laws need them: a GLB may store a child before its parent."""
+    order = parents_first(scene.parents)
+    # place: old index -> new, and -1 for a root
+    place = np.append(np.argsort(order), -1)
+    return _Joints(tuple(scene.names[j] for j in order), place[np.asarray(scene.parents, dtype=int)[order]],
+                   [scene.is_skeleton(int(j)) for j in order], world[:, order])
+
+
+def _joints(file: Path | Take, pick) -> _Joints:
+    """World matrices of every node of ``file`` at the frame numbers ``pick(all frame numbers)``."""
+    scene = open_scene(file)
     try:
-        return _Joints(scene.names, scene.parents, [scene.is_skeleton(i) for i in range(len(scene.nodes))],
-                       scene.world(pick(scene.frames())))
+        return _ordered(scene, scene.world(pick(scene.frames())))
     finally:
         scene.close()
 
 
-def _bind(path: Path) -> _Joints:
+def _bind(file: Path | Take) -> _Joints:
     """The vendor file's bind pose as one frame of world matrices (the first frame's where a node has none)."""
-    scene = FBX.read(path)
+    scene = open_scene(file)
     try:
-        return _Joints(scene.names, scene.parents, [], scene.bind_or_first()[None])
+        return _ordered(scene, scene.bind_or_first()[None])
     finally:
         scene.close()
 
@@ -311,29 +346,57 @@ def _summary(gap: dict) -> str:
            f"rotations {r['value']:.3g} ({r['joint']}, frame {r['frame']})"])
 
 
+def _local_scale(world: np.ndarray, parents: np.ndarray) -> np.ndarray:
+    """``(N, 3)`` column norms of each node's linear part relative to its parent's, NaN under a singular parent."""
+    out = np.full((len(world), 3), np.nan)
+    for j, p in enumerate(parents):
+        above = np.eye(3) if p < 0 else world[p, :3, :3]
+        if np.linalg.norm(above, axis=0).min() >= FLAT:
+            out[j] = np.linalg.norm(np.linalg.solve(above, world[j, :3, :3]), axis=0)
+    return out
+
+
+def _flat(names: tuple[str, ...], compare: list[int], world: np.ndarray, finite: bool = True) -> str | None:
+    """The first compared joint that ``world`` scales to zero in some frame or, with ``finite``, any joint that is
+    not a number there: such a frame has no direction to judge."""
+    thin = np.linalg.norm(world[:, compare][..., :3, :3], axis=-2).min(axis=(0, 2)) < FLAT
+    found = [names[compare[k]] for k in np.flatnonzero(thin)]
+    found += [n for j, n in enumerate(names) if finite and not np.isfinite(world[:, j]).all()]
+    return f"{found[0]} is scaled to zero" if found else None
+
+
 def _rest(case: Case, pose: laws.SourcePose, parents: np.ndarray, size: float, tol: float, evidence) -> Check:
     """C2b-rest: the rest inputs the laws read (bone lengths of the dataset's rest pose, node scales of the
     asset the file is written onto) against the vendor file's own bind. They come from the asset, which the
-    pipeline wrote, so this is what keeps a wrong asset from moving file and expected together."""
-    bind = _bind(case.skin_fbx)
+    pipeline wrote, so this is what keeps a wrong asset from moving file and expected together.
+    A GLB keeps each node's local scale, not its world one: there the skin joints' local scales are compared, as a ratio."""
+    bind = _bind(case.skin_take)
     names, rest, asset = pose.names, pose.rest, pose.placed
     known = [j for j, n in enumerate(names) if n in bind.names]
     if not known:
         return Check("C2b-rest", Status.NOT_RUN, evidence, where={"rig": case.rig, "clip": case.action},
                      note="no joint of the file is named in the vendor bind")
     worst, at = -1.0, ""
+    if pose.local_scale:
+        try:
+            ours, theirs = _local_scale(asset, parents), _local_scale(bind.world[0], bind.parents)
+        except np.linalg.LinAlgError as error:
+            return Check("C2b-rest", Status.NOT_RUN, evidence, where={"rig": case.rig, "clip": case.action}, note=f"a node's scale is singular ({error})")
     for j in known:
-        p = int(parents[j])
-        scale = np.abs(np.linalg.norm(asset[j, :3, :3], axis=-2)
-                       - np.linalg.norm(bind.world[0, bind.names.index(names[j]), :3, :3], axis=-2)).max()
+        p, b = int(parents[j]), bind.names.index(names[j])
+        if pose.local_scale:
+            # there: False also under a singular parent (NaN)
+            there = bind.skeleton[b] & (theirs[b] > 0)
+            scale = np.abs(ours[j][there] / theirs[b][there] - 1).max(initial=0.0)
+        else:
+            scale = np.abs(np.linalg.norm(asset[j, :3, :3], axis=-2) - np.linalg.norm(bind.world[0, b, :3, :3], axis=-2)).max()
         if scale > worst:
             worst, at = float(scale), f"{names[j]} node scale"
         if p >= 0 and names[p] in bind.names:
-            ours = np.linalg.norm(rest[j, :3, 3] - rest[p, :3, 3])
-            theirs = np.linalg.norm(bind.world[0, bind.names.index(names[j]), :3, 3]
-                                    - bind.world[0, bind.names.index(names[p]), :3, 3])
-            if abs(ours - theirs) / size > worst:
-                worst, at = float(abs(ours - theirs) / size), f"{names[j]} bone length {ours:.4g} against bind {theirs:.4g}"
+            bone = np.linalg.norm(rest[j, :3, 3] - rest[p, :3, 3])
+            bound = np.linalg.norm(bind.world[0, b, :3, 3] - bind.world[0, bind.names.index(names[p]), :3, 3])
+            if abs(bone - bound) / size > worst:
+                worst, at = float(abs(bone - bound) / size), f"{names[j]} bone length {bone:.4g} against bind {bound:.4g}"
     return Check("C2b-rest", Status.FAIL if not worst <= tol else Status.PASS, evidence, worst, tol,
                  {"rig": case.rig, "clip": case.action}, f"worst {at}")
 
@@ -355,11 +418,14 @@ def _load(case: Case, path: Path) -> _Run | str:
     """The inputs of C2b and C3 for the stage file ``path``, or the reason they cannot be had."""
     try:
         record = loss_record(case)
+        glb = is_glb(path)
+        if glb and not record.joints:
+            return NO_REST
         file = _joints(path, lambda f: f[case.frames])
-        asset = _joints(record.asset, lambda f: f[:1])
-        rest = asset if record.bind_of is None else _bind(record.bind_of)
-        source = _joints(case.clip_fbx, lambda f: case.source_frames)
-        skins, inventory = reference_skin(case), _read(case.skin_fbx).inventory
+        asset = _joints(asset_take(record.asset), lambda f: f[:1])
+        rest = asset if record.bind_of is None else _bind(case.skin_take)
+        source = _joints(case.clip_take, lambda f: case.source_frames)
+        skins, inventory = reference_skin(case), _read(case.skin_take).inventory
     except Exception as error:  # noqa: BLE001 - an unreadable file or record is NOT RUN, not a crash
         return f"unreadable: {error}"
     names = file.names
@@ -370,20 +436,42 @@ def _load(case: Case, path: Path) -> _Run | str:
     def order(other: _Joints) -> np.ndarray:
         return other.world[:, [other.names.index(n) for n in names]]
 
-    pose = laws.SourcePose(names, file.parents, order(source), order(rest)[0], asset=order(asset)[0])
+    pose = laws.SourcePose(names, file.parents, order(source), order(rest)[0], asset=order(asset)[0], local_scale=glb,
+                           held=tuple(n for n in names if n not in record.joints) if glb else ())
     modelled = _modelled(skins, inventory, file)
     return modelled if isinstance(modelled, str) else _Run(record, file, pose, *modelled)
 
 
+def _usable(skins: list[SkinData], inventory: Inventory) -> tuple[list[SkinData], list[str]]:
+    """The skins the verifier can pose, and why each other mesh is left out."""
+    why = [f"mesh {m} {_skipped(inventory, m)}" for m in {s.mesh for s in skins} if _skipped(inventory, m)]
+    modelled = [s for s in skins if not _skipped(inventory, s.mesh)]
+    return [s for s in modelled if not _unbound(s)], why + [f"mesh {s.mesh}: {_unbound(s)}" for s in modelled if _unbound(s)]
+
+
 def _modelled(skins: list[SkinData], inventory: Inventory, file: _Joints) -> tuple[list, list[str], list[int]] | str:
     """The reference skins the verifier models, why the others are skipped, and the joints to compare."""
-    usable = [s for s in skins if not _skipped(inventory, s.mesh)]
-    skipped = [f"mesh {m} {_skipped(inventory, m)}" for m in {s.mesh for s in skins} if _skipped(inventory, m)]
+    usable, skipped = _usable(skins, inventory)
     links = {n for s in usable for n in s.links}
     compare = [j for j, n in enumerate(file.names) if file.skeleton[j] or n in links]
     if not compare or links - set(file.names):
         return f"no joints to compare, or skin links missing from the file: {sorted(links - set(file.names))[:3]}"
     return usable, skipped, compare
+
+
+def _expected(run: _Run, stages: list[str], params: dict) -> laws.SourcePose | laws.MissingLaw | str:
+    """`laws.expected_pose` of ``run``, or why there is none to judge by. A GLB clip may scale a joint to zero, in the
+    source, the expected pose or the file; what is not a number in the file alone is left to the comparison, which fails it."""
+    def flat(world: np.ndarray, finite: bool = True) -> str | None:
+        return _flat(run.file.names, run.compare, world, finite) if run.pose.local_scale else None
+
+    if (why := flat(run.pose.world)):
+        return why
+    try:
+        expected = laws.expected_pose(run.pose, stages, params)
+    except np.linalg.LinAlgError as error:
+        return f"the loss laws meet a singular matrix ({error})"
+    return (None if isinstance(expected, laws.MissingLaw) else flat(expected.world)) or flat(run.file.world, finite=False) or expected
 
 
 def _size(run: _Run, world: np.ndarray) -> float:
@@ -434,7 +522,9 @@ def c2b_fidelity(case: Case, cfg: dict) -> list[Check]:
         if prune:
             roots = [(n, k) for n, k in zip(prune["removed"], prune["kind"]) if k == "root"]
             params = params | {"prune_unskinned": {"removed": [n for n, _ in roots], "kind": [k for _, k in roots]}}
-    expected = laws.expected_pose(pose, stages, params)
+    expected = _expected(run, stages, params)
+    if isinstance(expected, str):
+        return stop(Status.NOT_RUN, expected)
     try:
         size = _size(run, pose.world if isinstance(expected, laws.MissingLaw) else expected.world)
     except np.linalg.LinAlgError as error:
@@ -468,8 +558,8 @@ def c2b_fidelity(case: Case, cfg: dict) -> list[Check]:
     return [*out, rest]
 
 
-def _skins_of(path: Path) -> dict[str, SkinData]:
-    scene = FBX.read(path)
+def _skins_of(path: Path | Take) -> dict[str, SkinData]:
+    scene = open_scene(path)
     try:
         return {s.mesh: s for s in scene.skin_data()}
     finally:
@@ -555,7 +645,12 @@ def _c3_stage(case: Case, cfg: dict, name: str, path: Path) -> list[Check]:
     file, record = run.file, run.record
     stages = [s for s in record.stages if name == "3_model" or s not in record.reduction]
     # A placed file holds the prepared clip, whose bones are rigid (`RigRecord.placement`).
-    expected = laws.expected_pose(run.pose, stages, record.params | {"enforce_rigid": {}})
+    rigid = {"enforce_rigid": {}}
+    if "prune_unskinned" in record.params:
+        rigid["prune_unskinned"] = record.params["prune_unskinned"] | {"replayed": False}
+    expected = _expected(run, stages, record.params | rigid)
+    if isinstance(expected, str):
+        return stop(Status.NOT_RUN, expected)
     if isinstance(expected, laws.MissingLaw):
         return stop(Status.NOT_RUN, f"no loss law for stage `{expected.stage}`: declare it in tools/verify/laws.py")
     fitted = _fitted(path, file, run.skins, run.compare, expected.world, case.frames, cfg)
@@ -660,7 +755,8 @@ def _zero_joints(case: Case, cfg: dict, rec: ZeroRecord, file: _Joints) -> Check
     where = {"rig": case.rig, "clip": case.action}
     if rec.rest_pose is None:
         return Check("C4-joints", Status.NOT_RUN, None, where=where, note="the manifest declares no rest_pose BVH")
-    authored = rec.rest_pose.name.endswith("_authored.bvh")  # `tools/tpose_author.py`'s fixed output name
+    # `tools/tpose_author.py`'s fixed output name
+    authored = rec.rest_pose.name.endswith("_authored.bvh")
     evidence = Evidence.DERIVED if authored else Evidence.INDEPENDENT
     try:
         pose = BVH.read(rec.rest_pose).to_animation().slice(0, 1)
@@ -759,7 +855,7 @@ def c4_zero(case: Case, cfg: dict, run: dict | None = None) -> list[Check]:
     try:
         rec = zero_record(case)
         file = _joints(path, lambda f: f[:1])
-        skins, inventory = reference_skin(case), _read(case.skin_fbx).inventory
+        skins, inventory = reference_skin(case), _read(case.skin_take).inventory
     except Exception as error:  # noqa: BLE001 - an unreadable file or record is NOT RUN
         return [stop(c, Status.NOT_RUN, f"unreadable: {error}") for c in ("C4-mesh", "C4-placement", "C4-joints", "C4-pose")] + _symmetry(case, cfg, None, [])
     modelled = _modelled(skins, inventory, file)
@@ -768,11 +864,14 @@ def c4_zero(case: Case, cfg: dict, run: dict | None = None) -> list[Check]:
     rest = {}
     if "rest_relative" in rec.stages:
         with np.load(rec.rest, allow_pickle=True) as z:
-            rest = {str(n): m for n, m in zip(z["names"], z["rest"])}
+            # a GLB rig's record holds no rest
+            rest = {str(n): m for n, m in zip(z["names"], z["rest"])} if "rest" in z.files else None
     if "rest_relative" not in rec.stages:
         mesh = None
     elif isinstance(modelled, str) or not usable:
         mesh = stop("C4-mesh", Status.NOT_RUN, modelled if isinstance(modelled, str) else "no skinned mesh the verifier models: " + "; ".join(modelled[1]))
+    elif rest is None:
+        mesh = stop("C4-mesh", Status.NOT_RUN, "rest.npz records no rest pose")
     elif (lacking := [n for n in file.names if n not in rest]):
         mesh = stop("C4-mesh", Status.NOT_RUN, f"rest.npz has no node named {lacking[:3]}")
     else:
@@ -790,8 +889,10 @@ def c4_zero(case: Case, cfg: dict, run: dict | None = None) -> list[Check]:
             placement = _placement(rec.space, scale, rotation, shift, size, cfg, where, "C4-placement")
             _placed_sheet(case, f"{ZERO}-vs-rest", path, file, usable, np.array([[rest[n] for n in file.names]]),
                           np.zeros(1, dtype=int), rec.space)
-    if mesh is None:  # by construction: identity is not this chain's rest pose, so no mesh, placement or pose line
-        if rec.rest_pose is None:  # no rest pose at all, authored or vendor: nothing for C4-joints to hold the zero to
+    # by construction: identity is not this chain's rest pose, so no mesh, placement or pose line
+    if mesh is None:
+        # no rest pose at all, authored or vendor: nothing for C4-joints to hold the zero to
+        if rec.rest_pose is None:
             not_applicable(run if run is not None else {}, "C4-mesh, C4-placement, C4-pose, C4-joints: the chain has no rest_relative and the manifest no rest_pose, identity is not a rest pose")
             return _symmetry(case, cfg, file, usable)
         not_applicable(run if run is not None else {}, "C4-mesh, C4-placement, C4-pose: the chain has no rest_relative, identity is not a rest pose")
@@ -804,12 +905,8 @@ def c4_zero(case: Case, cfg: dict, run: dict | None = None) -> list[Check]:
 
 C5 = ("range", "stretch", "area", "bone-distance")
 LIMITS = Path("tmp/verify/limits")
-LIMITS_VERSION = 5  # bump with any change to what `_measure` computes: it invalidates every cached limit
-
-
-def _frame_numbers(scene: FBX) -> np.ndarray:
-    first, last = scene.key_range()  # not `frames()`: a vendor file's time span can end a key early
-    return np.arange(round(first), round(last) + 1)
+# bump with any change to what `_measure` computes: it invalidates every cached limit
+LIMITS_VERSION = 5
 
 
 def _worst_ratio(a: np.ndarray, b: np.ndarray, floor: float) -> float:
@@ -841,7 +938,8 @@ def _mesh_ratios(skin: SkinData, world: dict[str, np.ndarray]) -> tuple[float, f
         win = weight > best[index]
         best[index[win]], dominant[index[win]] = weight[win], c
     held = dominant >= 0
-    bone = np.stack([world[n][:, :3, 3] for n in skin.links], axis=1)  # (F, C, 3)
+    # bone: (F, C, 3)
+    bone = np.stack([world[n][:, :3, 3] for n in skin.links], axis=1)
     away = np.linalg.norm(moved[:, held] - bone[:, dominant[held]], axis=-1)
     away0 = np.linalg.norm(rest[held] - skin.link_bind[dominant[held], :3, 3], axis=-1)
     change = np.nan_to_num(np.abs(away - away0) / size, nan=np.inf, posinf=np.inf).max() if held.any() else float("nan")
@@ -857,12 +955,24 @@ class _Ref:
     skins: list[SkinData]
     why: list[str]
     size: float
-    bind: dict[str, np.ndarray]  # joint -> its world matrix in the reference's bind pose
-    axis: dict[str, np.ndarray | None]  # joint -> bone axis in its own frame (towards its children), None for a leaf
+    # joint -> its world matrix in the reference's bind pose
+    bind: dict[str, np.ndarray]
+    # joint -> bone axis in its own frame (towards its children), None for a leaf
+    axis: dict[str, np.ndarray | None]
+    glb: bool = False
+    # joints of a GLB whose bind is scaled to zero: no rest rotation to measure from
+    flat: frozenset = frozenset()
 
 
-def _reference(path: Path) -> _Ref:
-    scene = FBX.read(path)
+def _at_world(skin: SkinData, bind: dict[str, np.ndarray]) -> SkinData:
+    """A GLB skin bound where the clip plays it: in its own skin space the rest mesh has another size than the
+    moving one, and every stretch ratio would be the armature's scale."""
+    world = np.array([bind[n] for n in skin.links]).reshape(-1, 4, 4)
+    return replace(skin, link_bind=world, mesh_bind=world @ np.linalg.inv(skin.link_bind))
+
+
+def _reference(file: Path | Take) -> _Ref:
+    scene, glb = open_scene(file), is_glb(_path(file))
     try:
         skins, inventory = scene.skin_data(), scene.inventory()
         bind_world, names, parents = scene.bind_or_first(), scene.names, scene.parents
@@ -870,21 +980,32 @@ def _reference(path: Path) -> _Ref:
         skeleton = [i for i in range(len(scene.names)) if scene.is_skeleton(i)] or list(range(len(scene.names)))
     finally:
         scene.close()
-    usable = [s for s in skins if not _skipped(inventory, s.mesh)]
-    why = [f"mesh {m} {_skipped(inventory, m)}" for m in {s.mesh for s in skins} if _skipped(inventory, m)]
+    usable, why = _usable(skins, inventory)
+    flat = frozenset(n for n, m in zip(names, bind_world) if glb and not np.linalg.norm(m[:3, :3], axis=0).min() >= FLAT)
+    if glb:
+        why += [f"mesh {s.mesh}: a bind matrix is singular" for s in usable if flat & set(s.links)]
+        why += [f"joint {n}: its bind is scaled to zero" for n in names if n in flat]
+        usable = [_at_world(s, dict(zip(names, bind_world))) for s in usable if not flat & set(s.links)]
     rest = [deform(s, {n: m[None] for n, m in zip(s.links, s.link_bind)})[0] for s in usable]
     size = extent(np.concatenate(rest)) if rest else extent(bind[skeleton])
     axis = {}
     for j, n in enumerate(names):
+        if n in flat:
+            axis[n] = None
+            continue
         kids = [(np.linalg.inv(bind_world[j]) @ bind_world[c])[:3, 3] for c, p in enumerate(parents) if p == j]
         kids = [k / np.linalg.norm(k) for k in kids if np.linalg.norm(k) > 0]
         mean = np.mean(kids, axis=0) if kids else None
         axis[n] = None if mean is None or not np.linalg.norm(mean) > 1e-9 else mean / np.linalg.norm(mean)
-    return _Ref(usable, why, size, {n: bind_world[j] for j, n in enumerate(names)}, axis)
+    return _Ref(usable, why, size, {n: bind_world[j] for j, n in enumerate(names)}, axis, glb, flat)
 
 
-def _unscaled(m: np.ndarray) -> np.ndarray:
-    return m / np.linalg.norm(m, axis=-2, keepdims=True)
+def _unscaled(m: np.ndarray, mirrored: bool = False) -> np.ndarray:
+    """``m`` with unit columns; with ``mirrored``, a mirror's x column is negated, which leaves a proper rotation."""
+    m = m / np.linalg.norm(m, axis=-2, keepdims=True)
+    if mirrored:
+        m[..., 0] *= np.where(np.linalg.det(m) < 0, -1.0, 1.0)[..., None]
+    return m
 
 
 def _joint_motion(world: np.ndarray, names, parents, fps: float, ref: _Ref, held=frozenset()) -> dict[str, list[float]]:
@@ -893,7 +1014,8 @@ def _joint_motion(world: np.ndarray, names, parents, fps: float, ref: _Ref, held
     largest angular speed (degrees per frame at 30 fps). A joint with no bone axis (a leaf) has its whole turn as swing.
     A joint the file holds by structure (``held``, `RigRecord.fixed`) is left out, and one whose parent is held is
     measured against its nearest ancestor that is not, in the file and in the reference alike: a held joint's
-    motion would otherwise land on its child. A non-finite matrix is infinite."""
+    motion would otherwise land on its child. A GLB joint is left out too where a bind it is measured from is scaled to
+    zero. A non-finite matrix is infinite."""
     out = {}
     for j, n in enumerate(names):
         if n not in ref.bind or n in held:
@@ -901,12 +1023,12 @@ def _joint_motion(world: np.ndarray, names, parents, fps: float, ref: _Ref, held
         a = parents[j]
         while a >= 0 and names[a] in held:
             a = parents[a]
-        if a >= 0 and names[a] not in ref.bind:
+        if (a >= 0 and names[a] not in ref.bind) or {n, names[a] if a >= 0 else n} & ref.flat:
             continue
         m = world[:, j] if a < 0 else np.linalg.inv(world[:, a]) @ world[:, j]
-        rest = _unscaled((ref.bind[n] if a < 0 else np.linalg.inv(ref.bind[names[a]]) @ ref.bind[n])[:3, :3])
+        rest = _unscaled((ref.bind[n] if a < 0 else np.linalg.inv(ref.bind[names[a]]) @ ref.bind[n])[:3, :3], ref.glb)
         bad = ~np.isfinite(m).all(axis=(1, 2))
-        local = _unscaled(np.where(bad[:, None, None], np.eye(4), m)[:, :3, :3])
+        local = _unscaled(np.where(bad[:, None, None], np.eye(4), m)[:, :3, :3], ref.glb)
         axis = ref.axis[n]
         delta = Rotation.from_matrix(rest.T @ local)
         if axis is None:
@@ -931,14 +1053,14 @@ def joint_limits(clip_joints: dict[str, dict[str, list[float]]]) -> dict[str, li
     return {n: v.tolist() for n, v in seen.items() if np.isfinite(v).all()}
 
 
-def _measure(path: Path, n_frames: int, ref: _Ref, held=frozenset()) -> dict:
+def _measure(file: Path | Take, n_frames: int | None, ref: _Ref, held=frozenset()) -> dict:
     """``range`` (every key: how far a skeleton joint strays from the skeleton's centroid, as a fraction of the
     reference's rest extent; infinite if any is not a number; a ``held`` joint is left out, the body travelling
     away from a locator the file keeps at rest is `promote_root`'s traced loss) and the worst ``stretch``, ``area`` and ``bone-distance``
-    of the REFERENCE skin driven by the file's joints (as C2a does), over ``n_frames`` sampled frames. ``why`` says what is missing."""
-    scene = FBX.read(path)
+    of the REFERENCE skin driven by the file's joints (as C2a does), over ``n_frames`` sampled frames (None: every frame). ``why`` says what is missing."""
+    scene = open_scene(file)
     try:
-        world, names, parents, fps = scene.world(_frame_numbers(scene)), scene.names, scene.parents, scene.fps
+        world, names, parents, fps = scene.world(frame_numbers(scene)), scene.names, scene.parents, scene.fps
         skeleton = [i for i in range(len(names)) if scene.is_skeleton(i)] or list(range(len(names)))
         skeleton = [i for i in skeleton if names[i] not in held] or skeleton
     finally:
@@ -947,27 +1069,30 @@ def _measure(path: Path, n_frames: int, ref: _Ref, held=frozenset()) -> dict:
     pos = world[:, skeleton][..., :3, 3]
     reach = np.nan_to_num(np.linalg.norm(pos - pos.mean(axis=1, keepdims=True), axis=-1), nan=np.inf, posinf=np.inf)
     out = {"range": float(reach.max() / max(ref.size, 1e-12)), "joints": _joint_motion(world, names, parents, fps, ref, held)}
-    sampled = {n: m[sample_frames(world, n_frames)] for n, m in joints.items()}
+    picked = np.arange(len(world)) if n_frames is None else sample_frames(world, n_frames)
+    # a large mesh on every frame would not fit in memory
+    chunks = [picked[i:i + 16] for i in range(0, len(picked), 16)]
     why, rows = list(ref.why), []
     for skin in ref.skins:
         if set(skin.links) - joints.keys():
             why.append(f"mesh {skin.mesh}: skin links missing from the file: {sorted(set(skin.links) - joints.keys())[:3]}")
             continue
         try:
-            rows.append(_mesh_ratios(skin, sampled))
+            rows += [_mesh_ratios(skin, {n: joints[n][chunk] for n in skin.links}) for chunk in chunks]
         except np.linalg.LinAlgError as error:
             why.append(f"mesh {skin.mesh}: a bind matrix is singular ({error})")
     if rows:
-        columns = np.array(rows).T  # a mesh with nothing to measure is NaN, and drops out unless every mesh is
+        # a mesh with nothing to measure is NaN, and drops out unless every mesh is
+        columns = np.array(rows).T
         out |= {k: float("nan") if np.isnan(c).all() else float(np.nanmax(c)) for k, c in zip(C5[1:], columns)}
     elif not why:
         why.append("the reference holds no skinned mesh")
     return out | {"why": why}
 
 
-def _stamp(path: Path) -> list:
-    stat = path.stat()
-    return [path.name, stat.st_size, stat.st_mtime]
+def _stamp(take: Take) -> list:
+    stat = take.path.stat()
+    return [take.path.name, stat.st_size, stat.st_mtime, *([list(take.animation)] if take.animation else [])]
 
 
 def rig_limits(data_name: str, rig: str, cfg: dict) -> dict:
@@ -977,17 +1102,27 @@ def rig_limits(data_name: str, rig: str, cfg: dict) -> dict:
     REFERENCE skin (as C2a does), so the limits and the file under test share one bind and one rest extent; ``n_frames``
     frames are sampled per clip. Cached at ``tmp/verify/limits/<data>/<rig>.json`` under a stamp of `LIMITS_VERSION`,
     ``n_frames``, the margin, the reference file and every clip's name, size and mtime: any change re-measures.
+    A GLB rig differs twice. Its limits come from every vendor frame: the file is often a cut of the one vendor clip, so
+    its samples fall on other frames. And ``held`` also names what the pipeline does not drive for a generated clip:
+    the nodes outside the rig's skeleton and the joints rig cleanup removed.
     A quantity no clip could measure is absent from ``limit``; a clip that cannot drive the skin is named in ``skipped``."""
-    from poseydon.build.sources import fbx_index  # noqa: PLC0415 - the pipeline loads only when this check runs
     from poseydon.config import load_data  # noqa: PLC0415 - the pipeline loads only when this check runs
     from poseydon.export import RigRecord  # noqa: PLC0415 - the pipeline loads only when this check runs
 
     data = load_data(data_name)
-    reference = rig_skin(data, rig)
-    held = sorted(RigRecord.load(Path(data.paths.root), rig, rigs_dir=Path(data.paths.rigs)).fixed)
-    clips = sorted((a, Path(data.paths.raw) / "source" / f) for r, a, f in fbx_index(data.source.index) if r == rig)
-    stamp = {"version": LIMITS_VERSION, "n_frames": cfg["n_frames"], "margin": cfg["stretch_margin"],
-             "held": held, "reference": _stamp(reference), "clips": [_stamp(p) for _, p in clips]}
+    reference = rig_take(data, rig)
+    record = RigRecord.load(Path(data.paths.root), rig, rigs_dir=Path(data.paths.rigs))
+    held, n_frames = set(record.fixed), cfg["n_frames"]
+    if is_glb(reference.path):
+        if not record.rest:
+            raise ValueError(NO_REST)
+        n_frames = None
+        held |= set(open_scene(reference).names) - {str(n) for n in record.rest["names"]}
+        held |= {str(n) for n in record.params.get("prune_unskinned", {}).get("removed", ())}
+    held = sorted(held)
+    clips = sorted(index_takes(data, rig).items())
+    stamp = {"version": LIMITS_VERSION, "n_frames": n_frames, "margin": cfg["stretch_margin"],
+             "held": held, "reference": _stamp(reference), "clips": [_stamp(t) for _, t in clips]}
     cache = LIMITS / data_name / f"{rig}.json"
     try:
         saved = json.loads(cache.read_text())
@@ -1000,9 +1135,9 @@ def rig_limits(data_name: str, rig: str, cfg: dict) -> dict:
     clip_joints: dict[str, dict] = {}
     skipped: dict[str, str] = {}
     used = 0
-    for action, path in clips:
+    for action, take in clips:
         try:
-            got = _measure(path, cfg["n_frames"], ref, frozenset(held))
+            got = _measure(take, n_frames, ref, frozenset(held))
         except Exception as error:  # noqa: BLE001 - a clip that cannot be read gives no limit
             skipped[action] = f"unreadable: {error}"
             continue
@@ -1019,7 +1154,7 @@ def rig_limits(data_name: str, rig: str, cfg: dict) -> dict:
         for k in C5:
             if k in got and np.isfinite(got[k]):
                 seen[k] = max(seen.get(k, 0.0), got[k])
-    out = {"stamp": stamp, "n_frames": cfg["n_frames"], "reference": str(reference), "used": used, "seen": seen,
+    out = {"stamp": stamp, "reference": str(reference.path), "reference_animation": reference.animation, "used": used, "seen": seen,
            "limit": {k: v * cfg["stretch_margin"] for k, v in seen.items()}, "skipped": skipped,
            "held": held, "clip_joints": clip_joints}
     cache.parent.mkdir(parents=True, exist_ok=True)
@@ -1029,12 +1164,12 @@ def rig_limits(data_name: str, rig: str, cfg: dict) -> dict:
 
 def _with_joints(limits: dict, cfg: dict) -> dict:
     """``limits`` with the vendor maximum per joint and the current ``joint_unused_deg`` and ``joint_floor_deg``: the cache
-    holds each clip's raw per-joint maxima, so these two can change without re-measuring."""
-    return limits | {"joint_params": [cfg["joint_unused_deg"], cfg["joint_floor_deg"]], "joints": joint_limits(limits["clip_joints"])}
+    holds each clip's raw per-joint maxima, so these two can change without re-measuring. ``n_frames``: what the file under test is sampled with."""
+    return limits | {"n_frames": cfg["n_frames"], "joint_params": [cfg["joint_unused_deg"], cfg["joint_floor_deg"]], "joints": joint_limits(limits["clip_joints"])}
 
 
 def c5_sanity(file: Path, rig: str, limits: dict, run: dict | None = None) -> list[Check]:
-    """``C5-range``, ``-stretch``, ``-area`` and ``-bone-distance`` of one FBX against ``rig_limits`` (`derived`:
+    """``C5-range``, ``-stretch``, ``-area`` and ``-bone-distance`` of one FBX or GLB against ``rig_limits`` (`derived`:
     the rig's own vendor clips, with a margin), the rig's reference skin driven by the file's joints. A quantity with
     no limit, or that the reference cannot give (no mesh, nothing to measure), is NOT RUN, named; a value that is
     not a finite number within its limit is FAIL. The global worst values only catch gross faults (a flipped limb), not a
@@ -1045,12 +1180,15 @@ def c5_sanity(file: Path, rig: str, limits: dict, run: dict | None = None) -> li
     def line(k: str, status: Status, note: str, value=None, limit=None, evidence=None) -> Check:
         return Check(f"C5-{k}", status, evidence, value, limit, where, note)
 
+    animation = limits.get("reference_animation")
+    reference = Take(Path(limits["reference"]), None if animation is None else tuple(animation))
     try:
-        got = _measure(file, limits.get("n_frames", 8), _reference(Path(limits["reference"])), frozenset(limits.get("held", ())))
+        got = _measure(file, limits.get("n_frames", 8), _reference(reference), frozenset(limits.get("held", ())))
     except Exception as error:  # noqa: BLE001 - an unreadable file is NOT RUN
         return [line(k, Status.NOT_RUN, f"unreadable: {error}") for k in (*C5, "joints")]
     out = [_c5_joints(got["joints"], limits, where)]
-    if out[0].status is Status.NOT_RUN and out[0].note.startswith("no degree"):  # nothing to judge by construction
+    # nothing to judge by construction
+    if out[0].status is Status.NOT_RUN and out[0].note.startswith("no degree"):
         not_applicable(run if run is not None else {}, "C5-joints: " + out.pop().note)
     for k in C5:
         limit = limits.get("limit", {}).get(k)
@@ -1077,7 +1215,8 @@ def _c5_joints(found: dict, limits: dict, where: dict) -> Check:
     bound = limits.get("joints", {})
     unused, floor = limits["joint_params"]
     parts = ("swing", "twist", "speed")
-    todo = [(j, i) for j, m in bound.items() for i in range(3) if m[i] < unused]  # judged: from the vendor limits, not the file
+    # judged: from the vendor limits, not the file
+    todo = [(j, i) for j, m in bound.items() for i in range(3) if m[i] < unused]
     if not todo:
         return Check("C5-joints", Status.NOT_RUN, None, where=where,
                      note=f"no degree of freedom is unused by the {limits['used']} vendor clips, so nothing to judge")
@@ -1128,7 +1267,7 @@ def c5_stability(file: Path, record, prepared, data, cfg: dict) -> Check:
         source._rest_offsets(data, manifest)
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / record.rig).mkdir()
-            np.savez(Path(tmp) / record.rig / "stable.npz", **(read(file) | {"source": np.array("")}))
+            np.savez(Path(tmp) / record.rig / "stable.npz", **(read(file, take_animations(file)) | {"source": np.array("")}))
             source.cache = Path(tmp)
             clip = source.clip(data, manifest, "stable").anim
         again, _ = record.chain.apply(clip, resolve(manifest, clip.names), record.params)
@@ -1154,12 +1293,12 @@ def c5_stability(file: Path, record, prepared, data, cfg: dict) -> Check:
                 f"{len(common)} joints after one fitted similarity (worst {common[at[1]]}, frame {at[0]})", value)
 
 
-def _c6_gap(path: Path, frames: np.ndarray, blender: Path) -> tuple[float, str, float, float] | str:
-    """The worst vertex gap between the SDK's skin of ``path`` at frame numbers ``frames`` and Blender's
+def _c6_gap(file: Path | Take, frames: np.ndarray, blender: Path) -> tuple[float, str, float, float] | str:
+    """The worst vertex gap between the SDK's (a GLB: PoseYdon's) skin of ``file`` at frame numbers ``frames`` and Blender's
     evaluated vertices (``blender``: `blender_read.py`'s .npz), as a fraction of extent after one similarity
     for the whole file, with the fit's scale ratio to the file's unit factor and its shift as a fraction of
     extent; or why they cannot be compared (a failure: a dropped mesh, a lost skin)."""
-    scene = FBX.read(path)
+    scene = open_scene(file)
     try:
         skins, world, names, unit = scene.skin_data(), scene.world(frames), scene.names, scene.inventory().unit_cm / 100
     finally:
@@ -1176,19 +1315,20 @@ def _c6_gap(path: Path, frames: np.ndarray, blender: Path) -> tuple[float, str, 
             return f"Blender dropped mesh {skin.mesh}"
         sdk = deform(skin, joints)
         if got.shape != sdk.shape:
-            return f"mesh {skin.mesh}: SDK (F, V) = {sdk.shape[:2]}, Blender (F, V) = {got.shape[:2]}"
+            return f"mesh {skin.mesh}: {'PoseYdon' if is_glb(_path(file)) else 'SDK'} (F, V) = {sdk.shape[:2]}, Blender (F, V) = {got.shape[:2]}"
         ours.append((skin.mesh, sdk, got))
     a, b = (np.concatenate([o[i].reshape(-1, 3) for o in ours]) for i in (1, 2))
     scale, rotation, shift = similarity(a, b)
     error, size = np.linalg.norm(scale * a @ rotation.T + shift - b, axis=-1), max(extent(a.reshape(len(frames), -1, 3)[f]) for f in range(len(frames)))
     if not np.isfinite(error).all() or size <= 0:
         return "non-finite vertices or zero extent"
-    move = float(np.linalg.norm(shift) / (unit * size))  # shift is in Blender's units, extent in the file's
+    # shift is in Blender's units, extent in the file's
+    move = float(np.linalg.norm(shift) / (unit * size))
     return float(error.max() / size), f"fitted scale {scale:.5g} (file's units: {unit:.5g}), shift {move:.3g} of extent", float(scale / unit - 1), move
 
 
 def c6_second_reader(case: Case, cfg: dict) -> list[Check]:
-    """Blender's evaluated vertices of each file the pipeline wrote against the SDK's, one similarity per
+    """Blender's evaluated vertices of each file the pipeline wrote against the SDK's (a GLB: PoseYdon's own reader's), one similarity per
     file (units, axes), `independent`. The fit is judged too: its scale must match the file's unit factor and its
     shift stay within `blender_tol` of extent, so it cannot absorb a real resize or move. A mesh Blender drops is
     FAIL; a skin it loses shows only as a vertex gap; no Blender output is NOT RUN. The vendor file's gap is in the note only: Blender's importer disagrees with the SDK on it.
@@ -1200,12 +1340,13 @@ def c6_second_reader(case: Case, cfg: dict) -> list[Check]:
         npz = None if blender is None else blender / f"{name}.npz"
         if npz is None or not npz.is_file():
             error = None if blender is None else blender / f"{name}.error"
-            failed = error is not None and error.is_file()  # the import raised: not a quiet skip
+            # the import raised: not a quiet skip
+            failed = error is not None and error.is_file()
             out.append(Check("C6", Status.FAIL if failed else Status.NOT_RUN, Evidence.INDEPENDENT, where=where,
                              note=f"{name}: " + (f"Blender import failed: {error.read_text()}" if failed else "no Blender output: run tools/verify/blender_read.py")))
             continue
         try:
-            scene = FBX.read(path)
+            scene = open_scene(path)
             try:
                 numbers = scene.frames()
             finally:
@@ -1226,11 +1367,12 @@ def c6_second_reader(case: Case, cfg: dict) -> list[Check]:
     vendor = None if case.run is None or "file" in case.files else case.run / "blender" / "1_source.npz"
     if out and vendor is not None and vendor.is_file():
         try:
-            got = _c6_gap(case.clip_fbx, case.source_frames, vendor)
+            got = _c6_gap(case.clip_take, case.source_frames, vendor)
             seen = got if isinstance(got, str) else f"{got[0]:.3g}"
         except Exception as error:  # noqa: BLE001 - the vendor file's reading is information only
             seen = f"unreadable ({error})"
         out[0].note += f"; vendor file 1_source, information only: {seen}. Blender's importer disagrees with the SDK on vendor files; see findings"
-    for check in out:  # the owner's ruling: Blender's FBX reading is a second opinion, the source decides
+    # the owner's ruling: Blender's reading is a second opinion, the source decides
+    for check in out:
         check.side = True
     return out

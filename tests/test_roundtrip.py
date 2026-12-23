@@ -17,6 +17,7 @@ OFFSET block) is asserted for `bvh_files` alone.
 `test_round_trip_mesh` closes the same loop in the rig's mesh format, FBX or GLB:
 what animators use. FBX needs the Autodesk FBX SDK (`uv sync --group fbx`) and
 is skipped without it; GLB needs nothing.
+`test_prepared_clip_restores` closes the loop in memory: `RigRecord.prepare`, then `RigRecord.restore`.
 One test per clip, so `-k Camel` or `-k Camel/bite` narrows the probe:
 
     uv run pytest -q tests/test_roundtrip.py --dataset truebones
@@ -28,10 +29,11 @@ which `EnforceRigid` drops and records per clip, included). What it loses by
 design is not asserted: the locator chain above a
 promoted root and its dead subtree (constant pose), and the root's own
 rotation where the reduction folded a joint into it (a joint it drops comes
-back at its constant rotation). Joints `prune_unskinned` removed come back from
-the clip's record where they have no kept joint below them, else at their bind:
-their world rotation is not asserted and their position only to the bound
-`_pruned_tolerance` states. The features leg
+back at its constant rotation). A joint `prune_unskinned` removed below a kept one
+comes back where the source has it, from the clip's record: its position is
+asserted, its world rotation is not (`test_round_trip_mesh` judges that on a GLB).
+A record of an older corpus holds no translations: there the position is asserted
+only to the bound `_pruned_tolerance` states. The features leg
 checks both rotation layouts; only `rot6d_joint` brings every joint's own
 rotation back (`rot6d_bone` has no slot for a leaf's).
 """
@@ -84,7 +86,7 @@ EXACT_TOL = 1e-9  # same, for legs that never touch a file
 # 27-joint spine reaches 1.35e-5 in its tip's frame. Any real error is far larger.
 FBX_TOL = 1e-4
 ROT_TOL_DEG = 1e-3
-#: Removed joints whose position is not checked, with the measured cause.
+#: Removed joints whose position is not checked where the clip's record holds no translations, with the measured cause.
 PRUNED_SKIP: dict[tuple[str, str], str] = {
     ("Scorpion2", "jt_Tail10_C"): (
         "its removed parent jt_Tail09x_C holds 2.61 deg off its bind rotation in every clip "
@@ -190,13 +192,15 @@ def _raw_source(dataset: str, manifest: SkeletonManifest, action: str, window=No
 def _pruned_tolerance(source, pruned: set[int]) -> dict[int, tuple[int, float]]:
     """For each joint `prune_unskinned` removed that has a kept ancestor: the nearest
     kept one k, and how far the vector from k to the joint may sit from the
-    (rigid) source's, in world units.
+    (rigid) source's, in world units. The bound is for a clip's record without
+    ``translations`` (a corpus prepared by an older version); with them the joint
+    comes back exactly and only k is used (`_pruned_off`).
 
     Measured from k, not the world origin: a kept joint's position is only as exact
     as its chain's translations, which `EnforceRigid` drops by design, so the
     source is made rigid the same way before comparing (translation replaced by
-    offset). A removed joint comes back at its bind pose, motionless; the
-    only freedom left is the turn of the removed joints between k and it. Each
+    offset). Without ``translations`` a removed joint above a kept one comes back
+    at its bind pose, motionless; the only freedom left is the turn of the removed joints between k and it. Each
     such joint a is removed only if it turns less than 2 degrees from its first
     frame, and turning a point at distance d by 2 degrees moves it 2 d sin(1 deg),
     with d the distance from a to j in the source's frame 0. The bound is that
@@ -216,6 +220,25 @@ def _pruned_tolerance(source, pruned: set[int]) -> dict[int, tuple[int, float]]:
         if a >= 0:
             out[j] = (a, total)
     return out
+
+
+def _pruned_off(record: RigRecord, action: str, source, positions: np.ndarray, pruned: set[int], extent: float) -> list[str]:
+    """One message per joint of ``pruned`` that ``positions`` puts off the source, seen from its nearest kept ancestor.
+
+    A clip's record with ``translations`` replays the joint exactly: it is held to the source's own positions, bound 0.
+    Without them, to the rigid source's within `_pruned_tolerance`, and `PRUNED_SKIP` applies."""
+    exact = "translations" in record.clip_params[action].get("prune_unskinned", {})
+    want = (source if exact else source.as_rigid_body(joint_translation="drop")).global_positions()
+    names, off = source.names, []
+    for j, (k, bound) in _pruned_tolerance(source, pruned).items():
+        if exact:
+            bound = 0.0
+        elif (record.rig, names[j]) in PRUNED_SKIP:
+            continue
+        miss = np.linalg.norm((positions[:, j] - positions[:, k]) - (want[:, j] - want[:, k]), axis=-1).max()
+        if miss > bound + POS_TOL * extent:
+            off.append(f"`{names[j]}` {miss:.2e} from `{names[k]}`'s frame (bound {bound:.2e})")
+    return off
 
 
 def _extent(positions: np.ndarray) -> float:
@@ -395,7 +418,7 @@ def test_round_trip(clip: Path, tmp_path, request):
     ops = record.reduction.ops
     removed = {names.index(op.name) for op in ops if op.kind == DROP}
     removed |= {names.index(op.parent) for op in ops if op.kind == COLLAPSE}
-    # Joints `prune_unskinned` removed: motionless at their bind pose.
+    # Joints `prune_unskinned` removed: below a kept joint they come back from the clip's record (`_pruned_off`).
     prune = record.params.get("prune_unskinned", {})
     pruned = {names.index(str(n)) for n in prune.get("removed", ())}
     removed |= pruned
@@ -424,14 +447,8 @@ def test_round_trip(clip: Path, tmp_path, request):
         f"{angles[worst]:.4f} deg"
     )
 
-    # A removed joint is where its kept ancestors put it, within the bound its
-    # removed ancestors' turns allow (`_pruned_tolerance`).
-    rigid_pos = source.as_rigid_body(joint_translation="drop").global_positions()
-    off = []
-    for j, (k, bound) in _pruned_tolerance(source, pruned).items():
-        miss = np.linalg.norm((back_pos[:, j] - back_pos[:, k]) - (rigid_pos[:, j] - rigid_pos[:, k]), axis=-1).max()
-        if (rig, names[j]) not in PRUNED_SKIP and miss > bound + POS_TOL * extent:
-            off.append(f"`{names[j]}` {miss:.2e} from `{names[k]}`'s frame (bound {bound:.2e})")
+    # A removed joint is where the source has it, seen from its nearest kept ancestor.
+    off = _pruned_off(record, action, source, back_pos, pruned, extent)
     assert not off, f"export leg: removed joints off the source: {'; '.join(off)}"
 
     # The clip's own joint translation comes back (`EnforceRigid`'s record), so every kept joint is where the source has it.
@@ -439,6 +456,61 @@ def test_round_trip(clip: Path, tmp_path, request):
     miss = np.linalg.norm(back_pos[:, kept] - src_pos[:, kept], axis=-1).max(axis=0) / extent
     worst = int(miss.argmax())
     assert miss[worst] <= POS_TOL, f"export leg: `{names[kept[worst]]}` off the source by {miss[worst]:.2e} of extent"
+
+
+def test_prepared_clip_restores(clip: Path, request):
+    """What `RigRecord.prepare` returns goes straight back through `RigRecord.restore`, its joints in any order."""
+    dataset = request.config.getoption("--dataset")
+    corpus = Path("data") / dataset
+    rig, action = clip.parent.name, clip.stem
+    record = _record(corpus, rig)
+    manifest = SkeletonManifest.load(corpus / "rigs" / rig / "manifest.yaml")
+    window = record.clip_params[action].get("frames", {}).get("window")
+    raw = _raw_source(dataset, manifest, action, window).anim
+    prepared = record.prepare(raw)
+
+    def assert_source_rig(got):
+        assert got.names == raw.names, "joint names differ from the source"
+        np.testing.assert_array_equal(got.parents, raw.parents, "hierarchy differs from the source")
+        assert got.n_frames == raw.n_frames, "frame count differs from the source"
+
+    # Without `facing_from` the clip takes the rig-level facing by design, so positions are not compared.
+    assert_source_rig(record.restore(prepared))
+    back = record.restore(prepared, facing_from=action)
+    assert_source_rig(back)
+
+    names = raw.names
+    pruned = {names.index(str(n)) for n in record.params.get("prune_unskinned", {}).get("removed", ())}
+    kept = [j for j, name in enumerate(names) if j not in pruned and name not in record.fixed]
+    raw_pos, back_pos = raw.global_positions(), back.global_positions()
+    extent = _extent(raw_pos)
+    diff = back_pos - raw_pos
+    whole = _raw_source(dataset, manifest, action).anim
+    if window is not None and tuple(int(x) for x in window) != (0, whole.n_frames, 1):
+        # `prepare` refits the clip-scoped stages on the cut clip, and some `clips:` ops (`max_length`,
+        # `trim_static`) cut after stage 1 fitted them: the two are one translation apart.
+        diff = diff - diff[0, kept[0]]
+    miss = np.linalg.norm(diff[:, kept], axis=-1).max(axis=0) / extent
+    worst = int(miss.argmax())
+    assert miss[worst] <= POS_TOL, f"`{names[kept[worst]]}` off the source by {miss[worst]:.2e} of extent"
+
+    # A removed joint is where the source has it, seen from its nearest kept ancestor.
+    off = _pruned_off(record, action, raw, back_pos, pruned, extent)
+    assert not off, f"removed joints off the source: {'; '.join(off)}"
+
+    # Deepest last, siblings reversed: another order of the same joints.
+    order = sorted(range(prepared.n_joints), key=lambda j: (len(_chain(prepared.parents, j)), -j))
+    parents = [order.index(int(prepared.parents[j])) if prepared.parents[j] >= 0 else -1 for j in order]
+    shuffled = replace(
+        prepared, rotations=prepared.rotations[:, order], translations=prepared.translations[:, order],
+        offsets=prepared.offsets[order], parents=np.array(parents, dtype=np.int32),
+        names=tuple(prepared.names[j] for j in order))
+    again = record.restore(shuffled, facing_from=action)
+    assert again.names == names, "joint names differ from the source"
+    _assert_same_world(again, back, EXACT_TOL, "restore of the joints in another order")
+
+    with pytest.raises(ValueError, match="neither the model view nor the prepared rig"):
+        record.restore(replace(prepared, names=("renamed", *prepared.names[1:])))
 
 
 def test_stage1_survives_a_broken_rig(request, tmp_path):
@@ -707,9 +779,13 @@ def test_round_trip_mesh(clip: Path, tmp_path, request):
                                 held=outside)
         stages = [s for s in loss.stages if s not in loss.reduction]   # a reduction rule's recorded turn is no rest
         held = laws.expected_pose(still, stages, loss.params | {"enforce_rigid": {}}).world[0]
-        moved = np.linalg.norm(held[:, :3, 3] - bind[:, :3, 3], axis=-1).max() / extent
-        turned = np.abs(held[:, :3, :3] - bind[:, :3, :3]).max() / frame_norm
-        assert max(moved, turned) <= EXACT_TOL, f"loss laws {stages}: a clip at rest moves {moved:.2e} of extent, turns {turned:.2e}"
+        moved = np.linalg.norm(held[:, :3, 3] - bind[:, :3, 3], axis=-1) / extent
+        turned = np.abs(held[:, :3, :3] - bind[:, :3, :3]).max(axis=(1, 2)) / frame_norm
+        # `np.maximum` keeps a NaN, which Python's `max` drops
+        off = np.maximum(moved, turned)
+        worst = int(off.argmax())
+        assert off[worst] <= EXACT_TOL, \
+            f"loss laws {stages}: at rest, `{still.names[worst]}` moves {moved[worst]:.2e} of extent, turns {turned[worst]:.2e}"
         # ...and put the moving clip where the file has it, removed joints and node scale included
         clip_pose = replace(still, world=source_world[:, [source_names.index(n) for n in still.names]],
                             asset=asset.world()[0][order])
@@ -717,8 +793,9 @@ def test_round_trip_mesh(clip: Path, tmp_path, request):
         got = back.world()[:, order]
         moved = np.linalg.norm(got[..., :3, 3] - want[..., :3, 3], axis=-1).max(axis=0) / extent
         turned = np.abs(got[..., :3, :3] - want[..., :3, :3]).max(axis=(0, 2, 3)) / frame_norm
-        worst = int(np.maximum(moved, turned).argmax())
-        assert max(moved[worst], turned[worst]) <= FBX_TOL, \
+        off = np.maximum(moved, turned)
+        worst = int(off.argmax())
+        assert off[worst] <= FBX_TOL, \
             f"loss laws: `{still.names[worst]}` off the file by {moved[worst]:.2e} of extent, its frame by {turned[worst]:.2e}"
 
     # 2. Prepared and model files: the same asset, mesh and all, placed in

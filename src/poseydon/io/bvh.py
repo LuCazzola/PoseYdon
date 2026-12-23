@@ -122,7 +122,8 @@ def _parse_hierarchy(text: str):
     if not names:
         raise BvhParseError("no joints found in HIERARCHY")
 
-    if synthetic:   # leaves, so no kept joint has one as its parent
+    # leaves, so no kept joint has one as its parent
+    if synthetic:
         keep = [j for j in range(len(names)) if j not in set(synthetic)]
         new = {old: i for i, old in enumerate(keep)}
         names = [names[j] for j in keep]

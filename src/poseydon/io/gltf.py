@@ -1,14 +1,16 @@
-"""Read and write a binary glTF (``.glb``) scene: nodes, one animation, skin binds and weights.
+"""Read and write a binary glTF (``.glb``) scene: nodes, one animation, meshes, skin binds and weights.
 
 `GLB` gives a clip cache (`scripts/build_fbx_cache.py`) what `poseydon.io.fbx.FBX`
 gives it, read with numpy alone: node names and parents, the world matrix of every
 node at any frame, the world bind of every skin joint and a per-node skin-weight
 summary. Everything after the cache is format-blind. `GLB.from_animation` writes a
-clip back onto a rig's own file, as `FBX.from_animation` does.
+clip back onto a rig's own file, as `FBX.from_animation` does. `GLB.skin_data` and
+`GLB.inventory` give the motion verifier (`tools/verify`) what the FBX reader's do.
 
 Supported: embedded binary buffers, ``matrix`` or ``TRS`` nodes, ``LINEAR`` and
 ``STEP`` samplers, any number of skins. Refused by raising: ``CUBICSPLINE`` samplers,
-external buffers, sparse accessors (read), a second buffer (write). glTF is +Y up, metres, time in seconds; ``fps``
+external buffers, sparse accessors (read), a second buffer (write). A Draco or meshopt
+compressed mesh is named by `GLB.inventory` and read without its vertices. glTF is +Y up, metres, time in seconds; ``fps``
 is the rate a clip is sampled at (the format has none).
 """
 
@@ -26,20 +28,10 @@ from scipy.spatial.transform import Rotation
 
 from poseydon.core.animation import Animation
 from poseydon.core.rotations import rotation_part
+from poseydon.io.scene import Inventory, Skin, SkinData
 
 _DTYPE = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 _WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 9, "MAT4": 16}
-
-
-@dataclass(frozen=True)
-class Skin:
-    """One skinned mesh's weights per node of the file; the fields of `poseydon.io.fbx.Skin`, which
-    cannot be imported without the FBX SDK."""
-
-    mesh: str
-    n_vertices: int
-    max_weight: np.ndarray
-    weight_sum: np.ndarray
 
 
 def take_name(raw: str) -> str:
@@ -197,6 +189,10 @@ class GLB:
         joints = {j for s in self.doc.get("skins", []) for j in s["joints"]}
         return tuple("eSkeleton" if j in joints else "eMesh" if "mesh" in n else "" for j, n in enumerate(self.nodes))
 
+    def is_skeleton(self, index: int) -> bool:
+        """The node is a joint of some skin."""
+        return any(index in skin["joints"] for skin in self.doc.get("skins", []))
+
     def up_axis(self) -> str:
         return "+Y"
 
@@ -252,7 +248,8 @@ class GLB:
             span = keys[hi] - keys[lo]
             u = np.where(span > 0, (time - keys[lo]) / np.where(span > 0, span, 1.0), 0.0).clip(0.0, 1.0)[:, None]
             if mode == "STEP":
-                u = np.floor(u)   # the earlier key until the next one is reached
+                # the earlier key until the next one is reached
+                u = np.floor(u)
             if path == "rotation":
                 a = values / np.linalg.norm(values, axis=-1, keepdims=True)
                 value[path][:, node] = _slerp(a[lo], a[hi], u)
@@ -326,6 +323,14 @@ class GLB:
             solve(joint)
         return out
 
+    def bind_or_first(self) -> np.ndarray:
+        """``(N, 4, 4)`` `bind_matrices`, the first frame's world where a node has no bind."""
+        bind = self.bind_matrices()
+        missing = np.isnan(bind).any(axis=(-2, -1))
+        if missing.any():
+            bind[missing] = self.world(self.frames()[:1])[0][missing]
+        return bind
+
     def skins(self) -> list[Skin]:
         """Every skinned mesh node's per-node weight summary (see `Skin`)."""
         out, n = [], len(self.nodes)
@@ -348,6 +353,106 @@ class GLB:
                     k += 1
             out.append(Skin(self.names[j], vertices, top, total))
         return out
+
+    def _primitives(self, node: dict) -> list[dict]:
+        return self.doc["meshes"][node["mesh"]]["primitives"]
+
+    def _compression(self, primitive: dict) -> str | None:
+        """The compression that hides ``primitive``'s vertices from this reader."""
+        if "KHR_draco_mesh_compression" in primitive.get("extensions", {}):
+            return "Draco compression"
+        read = [self.doc["accessors"][i] for i in (*primitive["attributes"].values(), primitive.get("indices")) if i is not None]
+        views = [self.doc["bufferViews"][a["bufferView"]] for a in read if "bufferView" in a]
+        return "meshopt compression" if any("EXT_meshopt_compression" in v.get("extensions", {}) for v in views) else None
+
+    def _count(self, primitive: dict) -> tuple[int, int]:
+        """``primitive``'s vertices and triangles, from the accessors' counts alone."""
+        position = primitive["attributes"].get("POSITION")
+        vertices = 0 if position is None else self.doc["accessors"][position]["count"]
+        corners = self.doc["accessors"][primitive["indices"]]["count"] if "indices" in primitive else vertices
+        return vertices, corners // 3 if vertices and primitive.get("mode", 4) == 4 else 0
+
+    def skin_data(self) -> list[SkinData]:
+        """Every skinned mesh node read whole (see `SkinData`), in skin space: glTF ignores the mesh node's own
+        transform. A mesh with a compressed primitive keeps its name alone: no points, faces or links."""
+        out = []
+        for j, node in enumerate(self.nodes):
+            if "mesh" not in node or "skin" not in node:
+                continue
+            skin, primitives = self.doc["skins"][node["skin"]], self._primitives(node)
+            if any(self._compression(p) for p in primitives):
+                none = np.zeros((0, 4, 4))
+                out.append(SkinData(self.names[j], np.zeros((0, 3)), np.zeros((0, 3), dtype=int), (), none, none, (), ()))
+                continue
+            points, faces, rows, base = [np.zeros((0, 3))], [np.zeros((0, 3), dtype=int)], [np.zeros((0, 3))], 0
+            for primitive in primitives:
+                attributes, (count, triangles) = primitive["attributes"], self._count(primitive)
+                if not count:
+                    continue
+                points.append(self.accessor(attributes["POSITION"]).astype(float))
+                if triangles:
+                    corners = self.accessor(primitive["indices"])[:, 0].astype(int) if "indices" in primitive else np.arange(count)
+                    faces.append(corners[: 3 * triangles].reshape(-1, 3) + base)
+                k = 0
+                while f"JOINTS_{k}" in attributes and f"WEIGHTS_{k}" in attributes:
+                    joint = self.accessor(attributes[f"JOINTS_{k}"]).astype(int)
+                    weight = self.accessor(attributes[f"WEIGHTS_{k}"]).astype(float)
+                    at = np.broadcast_to(np.arange(count)[:, None] + base, joint.shape)
+                    rows.append(np.stack([joint.ravel(), at.ravel(), weight.ravel()], axis=1)[weight.ravel() != 0])
+                    k += 1
+                base += count
+            row = np.concatenate(rows)
+            row = row[np.argsort(row[:, 0], kind="stable")]
+            cut = np.searchsorted(row[:, 0], np.arange(len(skin["joints"]) + 1))
+            parts = [row[a:b] for a, b in zip(cut[:-1], cut[1:])]
+            out.append(SkinData(self.names[j], np.concatenate(points), np.concatenate(faces),
+                                tuple(self.names[i] for i in skin["joints"]), self._link_bind(skin),
+                                np.tile(np.eye(4), (len(skin["joints"]), 1, 1)),
+                                tuple(p[:, 1].astype(int) for p in parts), tuple(p[:, 2] for p in parts)))
+        return out
+
+    def _link_bind(self, skin: dict) -> np.ndarray:
+        """``(C, 4, 4)``: each joint's bind in ``skin``'s own space, NaN where its inverse bind is singular."""
+        out = np.tile(np.eye(4), (len(skin["joints"]), 1, 1))
+        if "inverseBindMatrices" in skin:
+            inverse = self.accessor(skin["inverseBindMatrices"]).astype(float).reshape(-1, 4, 4).transpose(0, 2, 1)
+            for c, matrix in enumerate(inverse[: len(out)]):
+                try:
+                    out[c] = np.linalg.inv(matrix)
+                except np.linalg.LinAlgError:
+                    out[c] = np.nan
+        return out
+
+    def inventory(self) -> Inventory:
+        """What the file holds (see `Inventory`)."""
+        meshes, unweighted, clusters, unsupported = {}, {}, {}, []
+        skinned = {s.mesh: s for s in self.skin_data()}
+        for j, node in enumerate(self.nodes):
+            if "mesh" not in node:
+                continue
+            name, primitives = self.names[j], self._primitives(node)
+            counts = [self._count(p) for p in primitives]
+            meshes[name] = (sum(c[0] for c in counts), sum(c[1] for c in counts), name in skinned)
+            for primitive in primitives:
+                mode = primitive.get("mode", 4)
+                found = ("blend shapes" if primitive.get("targets") else None,
+                         f"primitive mode {mode}" if mode != 4 else None, self._compression(primitive))
+                unsupported += [f"{name}: {what}" for what in found if what]
+            if name in skinned:
+                skin = skinned[name]
+                weighed = np.unique(np.concatenate([np.zeros(0, dtype=int), *skin.indices]))
+                unweighted[name] = len(skin.points) - len(weighed)
+                clusters[name] = tuple(self.names[i] for i in self.doc["skins"][node["skin"]]["joints"])
+        images = []
+        for i, image in enumerate(self.doc.get("images", [])):
+            size = self.doc["bufferViews"][image["bufferView"]]["byteLength"] if "bufferView" in image else 0
+            images.append(f"{image.get('name') or f'image_{i}'} ({size} bytes)")
+        frames = self.frames()
+        return Inventory(
+            self.names, tuple(int(p) for p in self.parents), meshes, unweighted, clusters,
+            tuple(m.get("name", "") for m in self.doc.get("materials", [])), tuple(sorted(images)),
+            100.0, self.up_axis(), self.fps, (int(frames[0]), int(frames[-1])), tuple(dict.fromkeys(unsupported)),
+        )
 
     @classmethod
     def from_animation(cls, anim: Animation, asset: str | Path, space: np.ndarray | None = None,
@@ -384,20 +489,24 @@ class GLB:
                 k = driven[j]
                 aim = space[:3, :3] @ Rotation.from_quat(rotations[:, k]).as_matrix()
                 where = (space @ np.append(positions[:, k], np.ones((anim.n_frames, 1)), axis=1)[..., None])[..., 0]
-                sc = _decompose(local[None])[2]   # the asset's local scale; the world turn is solved under it
+                # the asset's local scale; the world turn is solved under it
+                sc = _decompose(local[None])[2]
                 mirror = mirror_signs(first[j, :3, :3])
                 q = Rotation.from_matrix(_solve_rotation(above[:, :3, :3], rotation_part(aim), sc[0] * mirror)).as_quat()
                 t = (np.linalg.inv(above) @ where[..., None])[:, :3, 0]
                 world[:, j] = above @ _trs(t, q, np.broadcast_to(sc[0], t.shape))
-                q[1:] *= np.cumprod(np.where((q[1:] * q[:-1]).sum(-1) < 0, -1.0, 1.0))[:, None]   # no long-way slerp
+                # no long-way slerp
+                q[1:] *= np.cumprod(np.where((q[1:] * q[:-1]).sum(-1) < 0, -1.0, 1.0))[:, None]
                 channels += [(int(j), "translation", t), (int(j), "rotation", q)]
             else:
                 world[:, j] = above @ local
                 if j not in animated and (p >= 0 or not moved):
-                    continue   # its own transform already
+                    # its own transform already
+                    continue
                 t, q, sc = _decompose(local[None])
             node = doc["nodes"][j]
-            node.pop("matrix", None)   # an animated node must be TRS
+            # an animated node must be TRS
+            node.pop("matrix", None)
             node.update(translation=t[0].tolist(), rotation=q[0].tolist(), scale=sc[0].tolist())
         arrays += [v.astype(np.float32) for _, _, v in channels]
 
@@ -408,7 +517,8 @@ class GLB:
             doc.setdefault("bufferViews", []).append({"buffer": 0, "byteOffset": len(blob), "byteLength": a.nbytes})
             accessor = {"bufferView": len(doc["bufferViews"]) - 1, "componentType": 5126, "count": len(a),
                         "type": "SCALAR" if a.ndim == 1 else {3: "VEC3", 4: "VEC4"}[a.shape[1]]}
-            if a.ndim == 1:   # the spec requires an input's bounds
+            # the spec requires an input's bounds
+            if a.ndim == 1:
                 accessor.update(min=[float(a.min())], max=[float(a.max())])
             doc["accessors"].append(accessor)
             blob += a.tobytes()
@@ -434,7 +544,8 @@ class GLB:
         for old in sorted(set(_refs(doc))):
             view = doc["bufferViews"][old]
             at = view.get("byteOffset", 0)
-            blob += b"\0" * ((at - len(blob)) % 4)   # an accessor's alignment holds against its view's offset mod 4
+            # an accessor's alignment holds against its view's offset mod 4
+            blob += b"\0" * ((at - len(blob)) % 4)
             index[old] = len(views)
             views.append({**view, "byteOffset": len(blob)})
             blob += self.blob[at: at + view["byteLength"]]

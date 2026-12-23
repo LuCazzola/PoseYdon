@@ -45,7 +45,8 @@ class Joint:
 class Take:
     """The walk with one variation. ``expect`` is the frames the index must hold (give or take ``slack``),
     or the filter that must drop it. ``unskinned`` (degrees) moves the joints no vertex follows: the root
-    turns that far and travels, a pass-through holds that far off its bind."""
+    turns that far and travels, a pass-through holds that far off its bind and slides along its bone.
+    ``squash`` moves the mover's scale: its y axis stretches and shrinks by up to that share."""
 
     action: str
     frames: int
@@ -61,6 +62,7 @@ class Take:
     unskinned: float = 0.0
     reach: float = 0.0
     slack: int = 0
+    squash: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -91,11 +93,13 @@ TAKES = (
     Take("Faint", 60, "a clip that barely moves", "low_activity", amount=0.004),
     Take("Leap", 60, "two actions joined: the root jumps between two frames", "jump", leap=40.0),
     Take("Carried", 60, "joints no vertex follows that move: a control root carries the trajectory, "
-         "a pass-through holds a turn off its bind", 60, heading=-20.0, unskinned=30.0),
+         "a pass-through holds a turn off its bind and slides along its bone", 60, heading=-20.0, unskinned=30.0),
     Take("Reach", 60, "leaves that translate: each hand and foot slides along its bone", 60, heading=-30.0, reach=0.5),
+    Take("Squash", 60, "a joint whose uneven scale moves, above an unevenly scaled one: the pelvis stretches",
+         60, heading=10.0, squash=0.5),
 )
 #: The joints no vertex follows, and how `prune_unskinned` must remove each.
-REMOVED = {"Nub": "leaf", "Ctrl": "root", "Neck": "passthrough"}
+REMOVED = {"Nub": "leaf", "Ctrl": "root", "Neck": "passthrough", "Nape": "passthrough"}
 #: What the reduction (Truebones' `reduce:` list) must remove from each kept rig, and how: nothing. Critter's
 #: `HeadTwist` is a zero-length leaf, as an End Site is, but it turns its skin, so `drop_end_sites` keeps it.
 REDUCED: dict[str, str] = {}
@@ -118,7 +122,8 @@ def _critter(name: str, seen: str, size: float, facing: dict | None, *, armature
         Joint("Pelvis", "Ctrl", (0, 0, 60 * size), bind=(90, 0, 0)),
         Joint("Spine", "Pelvis", (0, 25 * size, 0), scale=(1.0, 1.4, 0.8) if armature else (1.0, 1.0, 1.0)),
         Joint("Neck", "Spine", (0, 20 * size, 0), bind=(0, 0, 25), skinned=False),
-        Joint("Head", "Neck", (0, 8 * size, 0)),
+        Joint("Nape", "Neck", (0, 4 * size, 0), bind=(0, 15, 0), skinned=False),
+        Joint("Head", "Nape", (0, 4 * size, 0)),
         Joint("Nub", "Head", (0, 0, 0), bind=(10, 20, 30), skinned=False),
         *(limb("L", -1.0) + limb("R", 1.0) if limbs else ()),
         *([Joint("HeadTwist", "Head", (0, 0, 0))] if twist else []),
@@ -216,6 +221,8 @@ def _tracks(rig: Rig, take: Take, seed: int) -> dict[tuple[str, str], np.ndarray
             elif any(j.parent == joint.name for j in rig.joints):
                 held = bind * Rotation.from_euler("z", take.unskinned, degrees=True)
                 tracks[joint.name, "rotation"] = np.tile(held.as_quat(), (take.frames, 1)).astype(np.float32)
+                slide = 1.0 + 0.5 * np.sin(phase)[:, None]
+                tracks[joint.name, "translation"] = (np.asarray(joint.offset) * slide).astype(np.float32)
             continue
         swing = take.amount * rng.uniform(8, 30, size=3) * np.sin(phase[:, None] * rng.integers(1, 3, size=3) + rng.uniform(0, 6, size=3))
         if joint.name == rig.mover:
@@ -228,6 +235,9 @@ def _tracks(rig: Rig, take: Take, seed: int) -> dict[tuple[str, str], np.ndarray
             tracks[joint.name, "translation"] = above.apply(place).astype(np.float32)
             swing = np.stack([0.2 * swing[:, 0], yaw, 0.2 * swing[:, 2]], axis=1)
             tracks[joint.name, "rotation"] = (above * Rotation.from_euler("xyz", swing, degrees=True)).as_quat().astype(np.float32)
+            if take.squash:
+                stretch = 1.0 + take.squash * np.sin(phase)[:, None] * np.array([0.0, 1.0, 0.0])
+                tracks[joint.name, "scale"] = (np.asarray(joint.scale) * stretch).astype(np.float32)
             continue
         tracks[joint.name, "rotation"] = _quat(swing)
         if take.reach and not any(j.parent == joint.name for j in rig.joints):
@@ -253,6 +263,9 @@ def _document(rig: Rig) -> tuple[dict, list[np.ndarray], dict[str, str]]:
         nodes.append({**entry, "children": children} if children else entry)
     body, eye = len(nodes), len(nodes) + 1
     nodes += [{"name": "body", "mesh": 0, "skin": 0}, {"name": "eye", "mesh": 1, "skin": 0}]
+    # a node of no skin under a joint, as a prop is: nothing drives it
+    nodes.append({"name": "Prop", "translation": [5, 0, 0], "rotation": _quat((40, 0, 20)).tolist()})
+    nodes[node["Spine"]]["children"] = [*nodes[node["Spine"]]["children"], len(nodes) - 1]
     inverse = np.stack([np.linalg.inv(world[joint.name]) for joint in rig.joints])
     arrays = [inverse.transpose(0, 2, 1).reshape(-1, 16).astype(np.float32), *_mesh(rig, world, None), *_mesh(rig, world, rig.eye)]
     meshes = [{"primitives": [{"attributes": {"POSITION": first, "JOINTS_0": first + 1, "WEIGHTS_0": first + 2}, "indices": first + 3}]}
