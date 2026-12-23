@@ -1,26 +1,11 @@
 """Writes ``data/unimate/rigs/<Species>/manifest.yaml`` for ``--data unimate``.
 
-The manifests come from UniMate's own annotation files, nothing is authored:
-the facing pair of each species is its ``face_joint_names.json`` entry (raw
-joint names), ``up_axis`` is read from the species' cached FBX clips. There is
-no ``rest_pose:`` (``fbx_cache`` takes the rest from the clips' bind poses).
-
-``body_axis: true`` (Anaconda alone) means UniMate's pair is the head and tail
-joints, the body's forward axis, not a left/right pair. UniMate's
-``get_root_facing_quat`` (``data_process/utils/skeleton.py``) turns that vector
-by -90 deg about Y after taking ``forward = Y x across``, then rotates the result
-onto +Z with ``between``. Call the unturned forward ``f``: the rotation it applies
-is R = Ry(theta) with ``R Ry(-90) f = +Z``, so on the real joints ``R f =
-Ry(+90) +Z = +X``. PoseYdon's ``facing_quats`` returns ``yaw * between(f, +Z)``
-with ``yaw = Ry(extra_yaw_deg)``, i.e. ``f -> Ry(extra_yaw_deg) +Z``. The two
-agree for ``extra_yaw_deg = +90``. Measured through stage 1 (``--data unimate``): in
-all 18 Anaconda clips, frame 0's head-minus-tail direction projected on XZ has
-dot 1.0000 with +Z, as UniMate's snake faces +Z along its body.
-
-A species with no cached clip yet is reported and skipped; rerun once
-``scripts/build_fbx_cache.py`` has cached it.
-
     uv run tools/write_unimate_manifests.py
+
+Nothing is authored: the facing pair is the species' entry in UniMate's ``face_joint_names.json``, and ``up_axis``
+is read from its cached FBX clips. ``body_axis: true`` (Anaconda alone) marks a head and tail pair, the body's
+forward axis; it gives ``extra_yaw_deg`` 90. ``rest_pose:`` is null: ``fbx_cache`` takes the rest from the clips'
+bind poses. A species with no cached clip is reported and skipped; rerun once it is cached.
 """
 
 from __future__ import annotations
@@ -34,7 +19,7 @@ import yaml
 
 from poseydon.build.sources import FbxCache
 
-# derivation in the module docstring
+# derivation in docs/parallax/pages/agent-guide/recipes.md, "What the dataset tools decide"
 BODY_AXIS_YAW_DEG = 90.0
 
 

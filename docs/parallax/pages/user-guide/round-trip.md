@@ -376,9 +376,9 @@ steps:
     state: source
 ```
 
-FBX files go through the Autodesk SDK, not through Blender. Blender can write a wrong rotation when
-two rotation axes line up (gimbal lock). On the Flamingo character, the top joint came out 4.76°
-wrong. Move the bar to compare.
+FBX files go through the Autodesk SDK, not through Blender. Blender writes each rotation as three
+angles, with less precision. It can write a wrong rotation when two rotation axes line up (gimbal
+lock). On the Flamingo character, the top joint came out 4.76° wrong. Move the bar to compare.
 
 ```parallax
 kind: compare

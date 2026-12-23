@@ -116,25 +116,28 @@ before the check does. The space is not checked there, so a raw-space need witho
 
 ## Conditioning is declared
 
-A conditioner owns its data path: `extract` reads a clip's payload and `collate` batches
-them, with an optional default `encoder`. Moving to device is not the conditioner's: `Cond.to`
-(`src/poseydon/core/batch.py`) moves every payload, nested ones included. The module docstring
-still says a conditioner moves to device. Only
-the conditioners listed under `conditioners:` are loaded. How a condition is injected is
-left to the model, because injection is genuinely model-specific: AnyTop adds the T-pose
-as an extra frame (`src/poseydon/conditioners/base.py`). The batch contract
+A conditioner owns its data path: `extract` reads a clip's payload and `collate` batches them, with
+an optional default `encoder`. Moving to device is not the conditioner's: `Cond.to`
+(`src/poseydon/core/batch.py`) moves every payload, nested ones included. Only the conditioners
+listed under `conditioners:` are loaded. How a condition is injected is left to the model, because
+injection is genuinely model-specific: AnyTop adds the T-pose as an extra frame and the joint-name
+embeddings to each joint's token (`src/poseydon/models/anytop.py`). The batch contract
 (`src/poseydon/core/batch.py`) mandates only motion, layout, masks and window origin.
+
+Two maskers hide conditioning from MoDiffAE in training (`src/poseydon/models/modules/masking.py`). `MotionMasker`
+hides parts of the clean clip, so the latent cannot carry a copy of its input. `ConditionMasker` hides the latent
+itself, for classifier-free guidance. They are siblings, not a base and a subclass. One replaces input tokens and
+needs the skeleton; the other replaces a pooled vector and knows nothing about skeletons. So guidance stays out of the
+module that embeds the input.
 
 ## What is watched in training is what ships
 
-`poseydon retarget` and the training-time `RetargetValidation` callback both end in
-`write_retarget` (`src/poseydon/ops/retarget_run.py`). The module docstring gives the reason:
-what a multi-day run reports on has to be the code path that ships, or nobody can
-reproduce the report afterwards. Every sample of the library is drawn in `run_operation`
-(`src/poseydon/pipeline.py`), those of the pipeline's methods included. Both pass the
-recipe's `reconstruct` (the CLI's own `--reconstruct` wins when given); they differ in
-guidance: the CLI passes one `--guidance-scale`, the callback loops over
-`validation.guidance_scales`.
+`poseydon retarget` and the training-time `RetargetValidation` callback both end in `write_retarget`
+(`src/poseydon/ops/retarget_run.py`). What a multi-day run reports on has to be the code path that
+ships, or nobody can reproduce the report afterwards. Every sample of the library is drawn in
+`run_operation` (`src/poseydon/pipeline.py`), those of the pipeline's methods included. Both pass
+the recipe's `reconstruct` (the CLI's own `--reconstruct` wins when given); they differ in guidance:
+the CLI passes one `--guidance-scale`, the callback loops over `validation.guidance_scales`.
 
 A checkpoint carries the recipe it was trained with (`src/poseydon/training/recipe.py`).
 Sampling loads its config from `configs/sample.yaml`, and the recipe turns a
@@ -147,3 +150,22 @@ The recipe also holds the `prepare` chain and the contact thresholds, which `che
 does not compare. `MotionPipeline.from_checkpoint` (`src/poseydon/pipeline.py`) builds from the recipe alone.
 `MotionPipeline.from_config` builds from the config, and refuses a checkpoint whose recipe disagrees.
 `poseydon sample` and `poseydon retarget` still do not compare the `prepare` chain.
+
+The training callback samples with DDPM. A retarget has no transition zone to anchor, so the inversion of DDIM gains
+nothing. The sampler is still an argument, because the choice is the caller's.
+
+The callback logs seven scalars for each pair and guidance scale (`src/poseydon/training/metrics.py`). Six are in units
+of the rig's mean bone length, so a scorpion and a flamingo share one axis. The seventh, `root_trajectory_error`, is in
+the units the two rigs were authored in.
+
+| Scalar | What it measures |
+|---|---|
+| `foot_skate` | the horizontal move of a foot while its contact flag is set, on the solved positions |
+| `bone_length_drift` | the distance of a joint to its parent against its bone length, on the raw predicted positions |
+| `ik_residual_mean`, `ik_residual_max` | the distance between the predicted and the solved positions |
+| `root_trajectory_error` | the root's XZ velocity against the content clip's, each divided by its rig's `scale_factor` |
+| `rec_error` | the content decoded onto its own rig, against the content |
+| `rec_cycle_error` | the retarget decoded back onto the content's rig, against the content |
+
+Drift and residual separate two faults. A large drift says that the model predicts bad bone lengths. A large residual
+says that the solver had to move joints a long way.

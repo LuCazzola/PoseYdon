@@ -2,35 +2,11 @@
 
     uv run tools/build_rest_fbx.py [--data truebones|unimate|objaverse] [Rig ...]
 
-Writes, under `rig_cache` (`<paths.root>/cache/rigs/<Rig>/`):
+Writes, under ``<paths.root>/cache/rigs/<Rig>/``:
 
-- `rest.fbx`: the asset `poseydon export --format fbx` writes onto, by node name
-  (`RigRecord.asset`), textures embedded. A rig whose source is a GLB (objaverse)
-  gets `rest.glb` instead, for `--format glb`. Mesh, skin and bind pose are the
-  vendor's, so a posed mesh is exactly the vendor's; its one frame holds the rest
-  pose (`FBX.pose`).
-- `rest.npz`: its read (`scripts/build_fbx_cache.py`'s fields), `source_fbx` (the vendor
-  file the asset came from) plus `rest`, every
-  node's world matrix in the rest pose, in float64, from which
-  `FbxCache(rest_asset=True)` takes the rest pose without the SDK.
-- `rest_mesh.npz` (truebones): the mesh at that pose for `ground: mesh`
-  (`poseydon.build.prepare.PutOnGround`): `rest_pose` (the manifest value it was
-  made for), `names`, `joints` (every node's position) and `vertices`.
-
-truebones: the rest pose is the manifest's `rest_pose:`, a BVH, the format
-`tools/tpose_author.py` authors in (15 rigs) or a vendor T-pose. It is carried onto
-the FBX nodes through the vendor's BVH/FBX pair of one clip from
-`data/truebones/fbx_clips.csv`: the two are one motion under a global similarity
-(units, axes, placement) and a constant per-joint frame change, both solved on
-that pair, which is checked on every frame (`CALIBRATION_TOL`). The pair with the
-smallest residual among those whose FBX has a skin and at least
-`MIN_PAIR_FRAMES` frames is used (a shorter one only if none has), and its FBX is the
-asset. This is the one place the BVH-era files are still read; rerun a rig when
-its `rest_pose:` changes (the build refuses a rest mesh made for another one).
-
-unimate: the source FBX of the rig's rest clip (`FbxCache`), unchanged. objaverse:
-the source GLB of the rig's rest clip with every other animation and its bytes
-dropped (`GLB.selected`); mesh, skin and textures are the file's.
+- `rest.fbx` or `rest.glb`: the asset `poseydon export` writes onto (`RigRecord.asset`), with the vendor's mesh and skin;
+- `rest.npz`: its read, `source_fbx`, and `rest`, every node's world matrix in the rest pose;
+- `rest_mesh.npz` (truebones): the mesh at that pose, for `ground: mesh` (`poseydon.build.prepare.PutOnGround`).
 """
 
 from __future__ import annotations

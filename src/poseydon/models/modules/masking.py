@@ -1,19 +1,11 @@
-"""Masked conditioning: what the model is NOT told, and what stands in for it.
+"""Masked conditioning: what the model is NOT told, and the learned null embedding that stands in for it.
 
-Two siblings, each owning one learned null embedding and one job.
-:class:`MotionMasker` hides parts of the clean clip the semantic encoder reads
--- frames, joints, whole kinematic chains -- so the latent cannot carry a copy
-of its input and has to describe the motion instead. :class:`ConditionMasker`
-hides the latent itself, which is what classifier-free guidance needs.
+:class:`MotionMasker` hides frames, joints or whole kinematic chains of the clip the semantic encoder reads:
+`(T, B, J, C)` tokens, with the skeleton. :class:`ConditionMasker` hides the pooled `(T, B, 1, C)` latent, which
+classifier-free guidance needs.
 
-They are siblings rather than a base and a subclass because they act on
-different objects: one replaces `(T, B, J, C)` input tokens and needs the
-skeleton to do it, the other replaces a pooled `(T, B, 1, C)` vector and knows
-nothing about skeletons. Splitting them also keeps guidance out of
-``InputProcess``, which only ever needs the token half.
-
-Both are no-ops until configured, and both are silent outside training unless
-a caller asks explicitly -- sampling and retargeting see whole conditioning.
+Both are no-ops until configured, and silent outside training unless a caller asks explicitly: sampling and
+retargeting see whole conditioning.
 """
 
 from __future__ import annotations

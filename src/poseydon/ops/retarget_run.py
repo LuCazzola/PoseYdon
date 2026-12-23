@@ -1,25 +1,11 @@
 """Running a retarget end to end, once, for everyone who needs one.
 
-`poseydon retarget` and the training-time `RetargetValidation` callback do the
-same thing and must keep doing the same thing: what is watched across a
-three-day run has to be the code path that ships, or the run reports on
-something nobody can reproduce afterwards. So the whole operation lives here as
-one function, `write_retarget`, and both callers are thin: the command passes it
-`MotionPipeline.run`, training validation passes its loose parts through
-`run_retarget`, and both end in `poseydon.pipeline.run_operation`.
+`poseydon retarget` and the training-time `RetargetValidation` callback both end in `write_retarget`, so what a
+training run reports is the code path that ships. `run_retarget` is the same from loose parts.
 
-What it fixes, and why:
-
-* **DDPM**, not DDIM -- retargeting has no transition zone to anchor, so DDIM
-  inversion buys nothing. The sampler is an argument all the same, because the
-  choice belongs to the caller's config, not to this module.
-* **The content clip's own length.** Not a configured `n_frames`, and not the
-  training window: the latent is per-frame, so the decode is exactly as long as
-  what was encoded.
-* **The recipe's reconstruction**: callers resolve it with
-  `training.recipe.reconstruct_of` (their own `reconstruct:` first, then the
-  recipe's), so `sample`, `retarget` and the callback cannot end up disagreeing
-  about what a generated tensor means. None falls back to the same default.
+The decode is as long as what was encoded, not a configured `n_frames`: the latent is per-frame. The caller
+gives the sampler and the reconstruction. `training.recipe.reconstruct_of` resolves the second, so no two
+callers disagree on what a generated tensor means.
 """
 
 from __future__ import annotations

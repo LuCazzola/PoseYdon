@@ -15,10 +15,10 @@ Terms, units and conventions the code uses without explaining.
 | rig scope / clip scope | Whether a prepare stage fits once per rig (on the rest pose) or once per clip. |
 | rest pose | The pose a rig's clips are made relative to: the manifest's `rest_pose:` (a T-pose, an authored one, or a clip's frame). |
 | rest asset | The file export writes onto by node name, written by `tools/build_rest_fbx.py`: the vendor FBX held in the rest pose (`rest.fbx`), or a GLB rig's own file keeping only its rest clip (`rest.glb`). |
-| End Site | A BVH leaf with no channels. `drop_end_sites` removes only zero-length leaves; one with a real offset is a limb tip and stays. Under `rot6d_joint` it removes only a still one, since a mesh source's leaf node can turn skin (Bear's `NPC_*Arm2_ForearmTwist2`). |
-| still joint | A joint, with its subtree, that never rotates more than the configured `degrees` (`drop_still`) over any clip of its rig; a leaf counts only at zero length. |
+| End Site | A BVH leaf with no channels. `drop_end_sites` removes only zero-length leaves; one with a real offset is a limb tip and stays. Under `rot6d_joint` it removes only a still one, since a mesh source's leaf node can turn skin (Bear's `NPC_*Arm2_ForearmTwist2`). So can a joint that became a leaf when its End Site left (Scorpion's `Bip01_Neck1`). |
+| still joint | A joint, with its subtree, that never rotates more than the configured `degrees` (`drop_still`) over any clip of its rig; a leaf counts only at zero length. Examples: lips, eyes and muscles that no clip moves, a 3ds Max `*Nub` tip in a still subtree, the ground marker `Trajectory` of Rat. |
 | promoted root | A rig whose file root is a ground locator; `promote_root:` moves the root onto the body joint. |
-| fold into root | Merging a zero-length sole child of the root into the root (Biped `Hips` over `Bip01_Pelvis`). |
+| fold into root | Merging a zero-length sole child of the root into the root (Biped `Hips` over `Bip01_Pelvis`). The root of these rigs drives no skin, so the mesh does not change, and every skeleton gets the same one-joint root. |
 | reference | The published implementation this was ported from and measured against while porting. Not the same as the verifier's *reference skin*. |
 
 ## Conventions

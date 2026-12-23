@@ -1,20 +1,11 @@
 """Where a dataset's raw clips come from: the stage-1 ``source:`` of a data config.
 
-A `Source` hands stage 1 (`poseydon.build.run.prepare_rig`) one rig's rest
-pose and its clips as `poseydon.core.animation.Animation`, in the file's native
-axes and units; the dataset's ``prepare:`` chain (``up_axis`` first) does the
-rest. Two are registered:
+A `Source` hands stage 1 (`poseydon.build.run.prepare_rig`) one rig's rest pose and its clips as `Animation`,
+in the file's native axes and units. The dataset's ``prepare:`` chain does the rest, ``up_axis`` first.
 
-- ``bvh_files``: every ``*.bvh`` under ``paths.raw/source/<Rig>/`` (Truebones).
-- ``fbx_cache``: FBX clips as `scripts/build_fbx_cache.py` cached them, listed by
-  a clip index (`fbx_index`): Truebones' (`--data truebones`, the vendor FBX of
-  each BVH-era action) or UniMate's (`--data unimate`), with the skeleton rebuilt
-  the way Blender's FBX importer would have, since UniMate exported through
-  Blender.
-
-Imports `poseydon.build.corpus` and `poseydon.build.index` (rest-clip choice,
-action slugs), `poseydon.core` (`Animation`, `Registry`, rotations) and
-`poseydon.io.bvh`.
+- ``bvh_files``: every ``*.bvh`` under ``paths.raw/source/<Rig>/``.
+- ``fbx_cache``: the clips of a clip index (`fbx_index`), as `scripts/build_fbx_cache.py` cached them, with the
+  skeleton Blender's FBX importer would build, since UniMate exported through Blender.
 """
 
 from __future__ import annotations

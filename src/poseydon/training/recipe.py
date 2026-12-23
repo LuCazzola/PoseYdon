@@ -1,14 +1,10 @@
 """What a checkpoint was trained with, recorded beside it.
 
-`poseydon sample` reads its config from `configs/sample.yaml`, so a
-checkpoint sampled under a different `features:` than it was trained with
-produces silent garbage -- the right shapes, the wrong meaning. The recipe
-makes that mismatch loud. `poseydon retarget` reads it too, which is why it
-lives here and not in the CLI.
+A checkpoint sampled under other `features:` than it was trained with gives the right shapes and the wrong
+meaning. The recipe turns that mismatch into an error, for `poseydon sample` and `poseydon retarget` alike.
 
-A recipe records the DECLARED policy, not provenance read back out of
-`rigs/<Rig>/stats.npz`: it catches a policy that changed since the checkpoint
-was trained, not a config edited without a rebuild.
+It records the DECLARED policy, not the provenance in a rig's `stats.npz`: it catches a policy that changed
+since training, not a config edited without a rebuild.
 """
 
 from __future__ import annotations

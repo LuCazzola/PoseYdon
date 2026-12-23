@@ -1,21 +1,10 @@
 """Cache T5 embeddings of every joint name in the PoseYdon corpus.
 
-The reference trains with `skip_t5: False` and `cond_mask_prob: 0.0`, so joint
-name embeddings are on EVERY forward pass, never masked. `MoDiffAE` treats them
-as optional conditioning and skips the term silently when absent, which is why
-their absence never raised anything -- it just trained a different model.
-
-Run once per corpus rebuild, for each corpus trained with `joint_names` (the
-cache lands in that corpus's `cache_dir`). It needs `transformers` (the `text`
-group), which training must never need:
-
     uv run --group text tools/build_joint_name_cache.py [--corpus data/truebones]
 
-Names are taken POST-REDUCTION -- `skeleton.npz`'s `names` indexed by
-`reduction_source_of` -- because that is the joint set the read path yields and
-therefore the set the model is conditioned on. The encoding is
-`poseydon.conditioners.text`, the reference's own rules ported; the rules that
-name rigs come from `--rules` (`configs/text/t5_joint_names.yaml`).
+Run it once per corpus rebuild, for each corpus trained with `joint_names`; the cache lands in that corpus's
+`cache_dir`. Names are taken POST-REDUCTION, because the model is conditioned on that joint set. The encoding
+is `poseydon.conditioners.text`, with the rules of `--rules` (`configs/text/t5_joint_names.yaml`).
 """
 
 from __future__ import annotations

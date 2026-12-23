@@ -1,15 +1,12 @@
 """Everything recorded about one rig, and moving its clips between spaces.
 
-A clip lives in one of three spaces: the model view (reduced, canonical),
-prepared (every joint, canonical) and source (the user's rig, as supplied).
-`RigRecord.expand` and `RigRecord.restore` move a clip between them; writing
-it is then the file format's job, `BVH.from_animation`, `FBX.from_animation`
-or `GLB.from_animation`. The two things a file needs that a clip does not carry
-come from the record too: a source BVH's CHANNELS layout
-(`RigRecord.source_channels`) and the FBX or GLB asset a clip is written onto,
-the rig's rest asset (`RigRecord.asset`). A restored clip is in that asset's own
-space, so it drives the asset's nodes by name; a prepared one is placed in
-canonical space by `RigRecord.placement`.
+A clip lives in one of three spaces: the model view (reduced, canonical), prepared (every joint, canonical)
+and source (the user's rig, as supplied). `RigRecord.expand` and `RigRecord.restore` move it between them, and
+a format's ``from_animation`` (`BVH`, `FBX`, `GLB`) writes it.
+
+The record also holds what a file needs and a clip does not carry: a source BVH's CHANNELS layout
+(`RigRecord.source_channels`) and the rest asset a clip is written onto (`RigRecord.asset`). A restored clip is
+in that asset's space and drives its nodes by name; `RigRecord.placement` puts a prepared one in canonical space.
 """
 
 from __future__ import annotations

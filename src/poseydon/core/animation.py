@@ -1,26 +1,13 @@
-"""The canonical animation containers.
-
-One ``Animation`` is one animation, full length. Ingest never chunks; windowing
-is a load-time sampling concern.
-
-Two types live here, and the distinction is the rigid-bone assumption:
+"""The canonical animation containers. One ``Animation`` is one clip, full length: ingest never chunks.
 
 ``Animation``
-    What a motion file actually declares: every joint carries its own
-    per-frame translation. BVH permits position channels on any joint, and
-    exporters use them -- every one of the 3ds Max Biped rigs in Truebones
-    gives all its joints six channels.
+    What a motion file declares: every joint has its own per-frame translation.
 
 ``RigidBodyAnimation``
-    ``Animation`` plus the promise that only the root translates, so bone
-    lengths are constant. Everything downstream of ingest -- features, the
-    IK solver, the topology augmentations, the trained representation --
-    is built on that promise, so this is the type they ask for.
+    ``Animation`` plus the promise that only the root translates, so bone lengths are constant. Features,
+    the IK solver, the augmentations and the models ask for this type.
 
-Keeping the general type underneath means parsing stays lossless and the
-rigid assumption becomes an explicit, checked conversion
-(:meth:`Animation.as_rigid_body`) rather than something a parser silently
-enforces.
+:meth:`Animation.as_rigid_body` is the explicit, checked conversion, so parsing stays lossless.
 """
 
 from __future__ import annotations

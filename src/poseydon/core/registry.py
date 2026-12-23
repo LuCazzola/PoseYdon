@@ -1,21 +1,12 @@
 """Name -> class registries, and the typed config of every registered class.
 
-Every config slot that makes an object names a registered class by ``type:``
-and passes the rest of the entry as its arguments::
+Every config slot that makes an object names a class by ``type:``; the other keys are its arguments. An entry
+that sets none may be the bare name (``conditioners: [topology, tpose]``). Each slot has its own registry, so
+a short name is unique within one slot only.
 
-    prepare:
-      - {type: put_on_ground, mode: mesh}
-
-An entry that sets no argument may be the bare name (``conditioners: [topology, tpose]``).
-
-Each slot has its own registry (`PREPARE`, `REDUCE`, `WINDOWS`, `MODELS`, ...),
-so short names only have to be unique within one. The schema of an entry is the
-class's own constructor: `Registry.Config` is the draccus choice type a config
-field is annotated with, and each name decodes to a frozen dataclass generated
-from that class's signature, so an unknown key or a wrongly typed value fails
-when the config is read rather than when the object is built. A user's own
-class joins by registering itself and being imported first, which a config asks
-for with ``custom_imports: [my_package.my_module]`` (`import_custom`).
+The schema of an entry is the class's constructor: `Registry.Config` is the draccus choice type of a config
+field, and each name decodes to a frozen dataclass made from that signature. A wrong key fails when the config
+is read. A user's class registers itself, and the config imports it with ``custom_imports`` (`import_custom`).
 """
 
 from __future__ import annotations

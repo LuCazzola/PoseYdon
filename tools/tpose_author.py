@@ -1,129 +1,12 @@
 """Authoring T-poses for Truebones rigs whose rest pose comes from a motion clip: the whole toolkit in one file.
 
-WHY
-    15 rigs have no usable vendor T-pose, so their
-    rest pose is a clip's first frame (seated, mid-trot, coiled ...). This tool authors a clean one-frame rest pose
-    per rig, `data/_raw/truebones/source/<Rig>/__TPOSE_authored.bvh`, with the clips' joint set and channels.
-    It changes nothing under src/ and never overwrites a vendor `__TPOSE.bvh`.
+    uv run tools/tpose_author.py build|ref|pose|paw|flips|belly|tree|save ...     (`build` needs `uv sync --group fbx`)
 
-WHAT A GOOD POSE IS (the owner judges on the skinned mesh and the skeleton, so check the same renders yourself
-and iterate BEFORE showing anything; do not make the owner be the feedback loop)
-    - canonical frame: +Y up, facing +Z, the rig's right side at -X; tail, torso (spine) and neck straight and
-      parallel to the ground; the head facing forward
-    - feet planted flat: every toe / finger pad and the sole on the floor, no tiptoe, no upturned toes or claws,
-      no claw tip hanging below the pads, paws not crumpled or twisted
-    - joints kinematically plausible, stance not overly flexed (the walk / idle clips show the animal's own stance)
-    - skeleton symmetric at pixel level in the front and top views (`skelsym`); the right side is the exact mirror of
-      the left (pose one side, mirror it). Only where the vendor mesh itself is asymmetric (Sabre's front paws)
-      may a part be posed per side, and that is written down in the todo row.
+Writes a one-frame rest pose per rig, `data/_raw/truebones/source/<Rig>/__TPOSE_authored.bvh`, with the clips'
+joint set and channels. It never overwrites a vendor `__TPOSE.bvh`. A rig's config is `configs/tpose/<Rig>.yaml`,
+else its entry in `RIGS`; its ops run in a fixed order, whatever their order in the file.
 
-WORKFLOW (through `uv run`; the first step needs `uv sync --group fbx`)
-    1. build the problem (once per rig; FBX SDK: minutes):
-         uv run tools/tpose_author.py build Rig
-       -> tmp/tposes4/<Rig>_problem.npz (bone vectors, canonical frame T, rule-based start pose W, bind Wbind,
-          twin pairs, midline joints, legs, and the vendor skin as inf_j / inf_u / inf_w) and <Rig>_faces.npz
-    2. look at the animal in its own clips (what a natural stance, paw and finger placement look like):
-         uv run tools/tpose_author.py ref OUT Rig __Walk.bvh 0         (sheet + paws of a clip frame)
-    3. write the rig's config (YAML, ops below) to configs/tpose/<Rig>.yaml (or start from RIGS here)
-       and pose it; iterate on the renders:
-         uv run tools/tpose_author.py pose OUT Rig --paws LeftFrontPaw LeftHindPaw
-       -> OUT/<Rig>_tpose.bvh, OUT/sheet_<Rig>.png (front / side / top / 3/4 of the shaded skinned mesh with the
-          skeleton), OUT/feet.png (each paw close up, left beside right, front + side), OUT/skelsym_<Rig>.png
-          (skeleton vs its mirror, pixel diff), and a JSON line (joint mirror error, midline error, facing).
-         uv run tools/tpose_author.py paw OUT Rig LeftHand    (a paw from 4 angles; front views are telling)
-         uv run tools/tpose_author.py flips Rig               (the left -> right axis flip per twin pair)
-         uv run tools/tpose_author.py belly OUT Rig [clip:frame]   (twist check: back red / belly blue; snakes, spines)
-    4. when the owner approves: `uv run tools/tpose_author.py save OUT Rig` (copies the BVH next to the clips,
-       checks joint names and channels against a clip) and update the todo row (which rigs have one; any vendor
-       asymmetry that could not be posed away).
-
-CONFIG OPS (applied in this order; joints named on the LEFT side are mirrored onto their twin unless noted)
-    base: rule | bind | clip:<file>:<frame>   start pose: the rule base, the vendor bind, or a clip frame
-    root_from_rule: true          with a clip base: the root's own turn from the rule base (else the body can hang
-                                  off the midline, as Trex's did by 45 units)
-    local_from_rule: [joint]      a joint's turn on its parent from the rule base, what hangs below keeping its world
-                                  turn (check the joint's skin still hangs the right way: the rule base can flip it)
-    clip_local: {clip, frame, joints}   subtrees given their clip-frame turn relative to the parent (neck + head)
-    sym_skin: [joint]             a midline subtree yawed / rolled until its twin children (clavicles) or its midline
-                                  skin mirror (fixes a body or neck twisted off the midline)
-    sym_skin_late: [joint]        the same, after the level / rotate / mirror edits (a head left tilted)
-    sym_hips: [[joint, wmid]]     (late) the joint's own turn solved so its twin children (hips) mirror, against wmid x its
-                                  midline children leaving the midline (Lion: the vendor hips sit 3.5 off-mirror on a straight spine)
-    sym_roll: [joint]             (late) a midline joint rolled about its own bone onto its skin's mirror, nothing else
-                                  moving (a torso joint whose belly leans to one side)
-    sym_chain: [joint, ...]       (late) a midline chain root to tip (a tail): each joint yawed and rolled until every segment's own
-                                  skin mirrors itself; joints stay on the midline (only the tip yaws freely)
-    clip_twist: {clip, frame, joints}   midline joints given the clip's twist, bone direction kept (lopsided belly)
-    roll_to_bind: true | clip:frame   each midline joint rolled about its own bone until its bind (or a flat-lying clip
-                                  frame's) up axis points up: a straight chain's rolls are arbitrary in the rule base
-                                  (Anaconda's twisted up to 180; its bind rears the neck, so a flat frame is the reference)
-    rotate: [[joint, x|y|z, deg]] world-axis turn of a subtree
-    legs_down: [[root, end, (gap)]]   (after level) the leg chain root -> end straight down, splayed outward only until
-                                  the feet (end and below) clear each other by gap (default 2% of the extent)
-    palms_down: [hand | [hand, shoulder, (skin)]]   (after aim) the hand (or the whole arm from shoulder) rolled about
-                                  the arm's axis until its fingers lie flat (skin: until the hand's skin, feathers, is flat)
-    aim: [[joint, child, [x,y,z], (one)]]   point a bone along a world direction (subtree follows)
-    level: [chain, ^chain, A>B]   straighten a chain parallel to the ground ("^" also levels the bone into it by
-                                  pitching the parent; "A>B" stops at B, which keeps its world turn). Use it for
-                                  tail, neck (Neck>Head) and back (Spine1>Neck1)
-    mirror_skin: [limb]           right end joints turned until their skin mirrors the left's
-    stance_leg: {clip, body: [tail end, head end], legs: [root | [root, joint the paw goes under]]}
-                                  each leg as at its own mid-stance frame of a clip (paw planted, under the root),
-                                  relative to that frame's body heading
-    torso_pca: true               body pitched until its long axis is level
-    level_pca: [limb]             a limb tilted until its first PCA axis is level (pincers, claws)
-    aim_pca: [[part, [x,y,z]]]    a part turned whole until its skin's long axis points along a direction (a wing
-                                  finger skinned to the wrist: [jt_Wrist_L, [1, 0, 0]])
-    stance: {clip, feet}          a foot oriented as in its own stance frame of a clip
-    plant: [[foot, x|xz, (lim), (one)]]   a foot rocked until most sole vertices touch the floor
-    aim_late: like aim, after the stance edits (set a humerus / forearm / cannon bone by hand)
-    clip_paw_body: [tail end, head end];  clip_paw: [[clip, frame, paw]];  clip_paw_forward: true
-                                  a paw (this joint and below) as in a clip frame where it is planted, heading-
-                                  corrected; forward: yawed so its digits point straight ahead
-    mirror_legs: [limb or A>B]    right bones aimed at the mirrored left joints, twist fitted to the skin
-    mirror_feet: [foot]           the right foot turned to its skin mirror
-    mirror_rig: true              every right joint = the exact mirror of its left twin, W_r = M W_l S (S: the
-                                  vendor's per-pair axis flip, see FLIPS below); limb roots whose vendor offsets
-                                  are not mirrored (clavicles) are re-aimed so their child joint mirrors too
-    fit_paw: [{paw, palm, all_phalanges, mirror, reg, digit_deg, pad_q}]   (pad_q 0.25: a toe lies along the floor, not on its tip)   the paw's turn (3) and each digit's pitch solved on the
-                                  mesh (differential evolution) so every digit pad (and the palm / heel with palm,
-                                  every phalanx with all_phalanges) rests on the paw's lowest point; mirror copies
-                                  the result to the twin (symmetric meshes); without mirror, list both paws
-    flat_toes: [paw | [paw, deg]] (before fit_paw) each digit's base bone pitched level (or deg below level), heading
-                                  kept, the claw beyond keeping its curl: toes on their pads, claw tips down
-    fit: [[upper, lower, axis, (sign), (foot), (back)]]   bend so this leg's paw meets the floor the other legs
-                                  set (parallel bend, or with foot a z-bend that keeps the paw's turn)
-    plant_final: like plant, after the mirror (each side on its own, small limit)
-    fit_one: like fit, this side only
-    ground: [limb]                legs tilted about their root until they touch the floor (twin mirrored)
-
-LESSONS (each cost an iteration with the owner)
-    - FLIPS: the Max biped flips one local axis on every right joint (a left thigh offset [0,0,17.85] is [0,0,
-      -17.85] on the right), so copying a left rotation is NOT a mirror. mirror_rig picks the flip from the child
-      offsets; when they tie (within 1% of their length: end bones, offsets on an axis), the bind pose decides.
-      A wrong flip leaves the skeleton mirrored but twists the mesh 180 deg (crumpled claws, splayed toes):
-      run `flips` when a mirrored paw looks different from its twin.
-    - Look at the paws close up (feet, paw): the sheet hides floating toes and claw spikes. The paw must rest
-      on its true lowest point; ignoring a "lone spike" let Sabre's paws stand on one claw tip 1.45 above the pads.
-    - Paw and finger placement come from the animal's own clips: the vendor bind pose holds fingers 30-40 deg
-      off every clip. The medoid of the planted frames (or a clip where all four paws are flat, e.g. Monkey's
-      __Idle1 frame 0) is a good start; fit_paw then grounds every digit.
-    - A natural standing clip frame (Trex __STILL frame 0) can be the base itself; then centre it
-      (root_from_rule, sym_skin), level tail / back / neck, mirror_rig, fit_paw.
-    - Splay limbs a little outward if hands or feet meet at the midline; straighten arms / unbend legs if the
-      stance is too low; keep a slight knee bend if a straight leg looks like a post.
-    - A straight chain's rolls are arbitrary in the rule base: a snake looked straight but its mesh was twisted up to
-      180 deg. Check with `belly` (needs a flat reference: the bind, or a clip frame lying flat) and fix with roll_to_bind.
-    - Some vendor bones cross the midline (Goat's clavicles, Trex's hip pivots: jt_Hip_L sits on the right with a bone
-      across to jt_Thigh_L); leave those bones alone and start leg edits below them. `tree` shows where joints sit.
-    - The dewclaw (a digit up the leg) is not a support: fit_paw skips digits higher than 30% of the paw.
-    - Vendor asymmetries that cannot be posed away: Goat's upper-arm helper bones, Lion's hips (3.5 off),
-      Sabre's clavicles (2.5) and front paw meshes. Record them in the todo row.
-
-STATUS (2026-10-19): saved for all 15: Anaconda, Ant, Bird, Camel, Crab, Cricket, Goat, Jaguar, Lion, Monkey, Pteranodon, Rat,
-    SabreToothTiger, Scorpion, Trex. The configs in RIGS are the
-    last ones used; rigs saved early were posed with earlier versions of these ops, so a rerun may differ slightly
-    from the saved BVH, which is the reference.
+The workflow, every op and the lessons: "An authored T-pose" in docs/parallax/pages/agent-guide/recipes.md.
 """
 import argparse, json, re, shutil
 from pathlib import Path
@@ -140,7 +23,7 @@ CONFIGS = Path("configs/tpose")
 RAW = Path("data/_raw/truebones/source")
 M = np.diag([-1.0, 1, 1])
 
-# the configs used for the authored poses (see STATUS)
+# the last configs used for the authored poses; the saved BVHs are the reference
 RIGS = {
     "Ant": """
 base: rule

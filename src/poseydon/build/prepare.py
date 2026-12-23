@@ -1,16 +1,10 @@
 """Invertible preparation stages.
 
-A prepared corpus is only useful to an application if the transform that
-produced it can be undone: a user hands over a rig, the model generates on the
-canonical one, and the result has to come back on theirs. So every stage here
-declares an ``invert`` beside its ``apply``, and the parameters it fitted are
-persisted rather than recomputed -- the facing rotation in particular is derived
-from a clip's own frame 0 and is unrecoverable once the file already faces +Z.
+Every stage declares an ``invert`` beside its ``apply``, so a generated clip can return to the user's rig.
+The parameters a stage fits are persisted, never recomputed: the prepared file no longer shows them.
 
-Stages are fitted at one of two scopes. A ``"rig"`` stage fits once, against the
-rest pose, and every clip of that character reuses the result; fitting per clip
-would ground a flying creature onto the floor and destroy the height difference
-between a crouch and a stand. A ``"clip"`` stage fits per animation.
+A ``"rig"`` stage fits once, on the rest pose, and every clip of the rig reuses the result. A ``"clip"``
+stage fits each animation.
 """
 
 from __future__ import annotations
