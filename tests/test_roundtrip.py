@@ -779,9 +779,13 @@ def test_round_trip_mesh(clip: Path, tmp_path, request):
                                 held=outside)
         stages = [s for s in loss.stages if s not in loss.reduction]   # a reduction rule's recorded turn is no rest
         held = laws.expected_pose(still, stages, loss.params | {"enforce_rigid": {}}).world[0]
-        moved = np.linalg.norm(held[:, :3, 3] - bind[:, :3, 3], axis=-1).max() / extent
-        turned = np.abs(held[:, :3, :3] - bind[:, :3, :3]).max() / frame_norm
-        assert max(moved, turned) <= EXACT_TOL, f"loss laws {stages}: a clip at rest moves {moved:.2e} of extent, turns {turned:.2e}"
+        moved = np.linalg.norm(held[:, :3, 3] - bind[:, :3, 3], axis=-1) / extent
+        turned = np.abs(held[:, :3, :3] - bind[:, :3, :3]).max(axis=(1, 2)) / frame_norm
+        # `np.maximum` keeps a NaN, which Python's `max` drops
+        off = np.maximum(moved, turned)
+        worst = int(off.argmax())
+        assert off[worst] <= EXACT_TOL, \
+            f"loss laws {stages}: at rest, `{still.names[worst]}` moves {moved[worst]:.2e} of extent, turns {turned[worst]:.2e}"
         # ...and put the moving clip where the file has it, removed joints and node scale included
         clip_pose = replace(still, world=source_world[:, [source_names.index(n) for n in still.names]],
                             asset=asset.world()[0][order])
@@ -789,8 +793,9 @@ def test_round_trip_mesh(clip: Path, tmp_path, request):
         got = back.world()[:, order]
         moved = np.linalg.norm(got[..., :3, 3] - want[..., :3, 3], axis=-1).max(axis=0) / extent
         turned = np.abs(got[..., :3, :3] - want[..., :3, :3]).max(axis=(0, 2, 3)) / frame_norm
-        worst = int(np.maximum(moved, turned).argmax())
-        assert max(moved[worst], turned[worst]) <= FBX_TOL, \
+        off = np.maximum(moved, turned)
+        worst = int(off.argmax())
+        assert off[worst] <= FBX_TOL, \
             f"loss laws: `{still.names[worst]}` off the file by {moved[worst]:.2e} of extent, its frame by {turned[worst]:.2e}"
 
     # 2. Prepared and model files: the same asset, mesh and all, placed in
