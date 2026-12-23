@@ -18,21 +18,13 @@ from poseydon.models.base import COND_DROP
 
 
 def chain_ids(parents: torch.Tensor, joint_valid: torch.Tensor) -> torch.Tensor:
-    """``(B, J)`` chain index per joint: maximal runs of single-child joints.
+    """``(B, J)`` chain index per joint: maximal runs of single-child joints, cut at the next branch point and at the root.
 
-    A chain is a tail, a neck, one toe -- cut at the next branch point, and at
-    the root. Joints are in topological order (`core.kinematics`
-    `check_topological_order`), so this is a forward scan rather than a
-    traversal: a joint continues its parent's chain exactly when that parent
-    has no other child.
+    Joints are in topological order (`core.kinematics.check_topological_order`). ``parents`` is ``-1`` for the root AND for
+    padding, which is why ``joint_valid`` is needed to count children correctly.
 
-    Measured against the alternatives over the 73 Truebones rigs, this is the
-    bounded one -- max 48.3% of a rig, p99 16.2%. Masking the subtree below a
-    joint instead removes more than half the skeleton on 4.9% of draws (p99
-    97.9%), because any joint just below the root takes everything with it.
-
-    ``parents`` is ``-1`` for the root AND for padding, which is why
-    ``joint_valid`` is needed to count children correctly.
+    Over the 73 Truebones rigs, masking a chain hides at most 48.3% of a rig (p99 16.2%). Masking the subtree below a joint
+    hides more than half the skeleton on 4.9% of draws (p99 97.9%).
     """
     batch, n_joints = parents.shape
     index = parents.clamp(min=0)
@@ -75,17 +67,12 @@ def one_chain_per_sample(parents: torch.Tensor, joint_valid: torch.Tensor) -> to
 
 
 class MotionMasker(nn.Module):
-    """Hides parts of the clip the semantic encoder reads.
+    """Hides parts of the clip the semantic encoder reads: ``frames``, ``joints`` or whole ``chains``, composed by OR.
 
-    Three schemes, each with its own rate and composed by OR -- the same
-    independence ``AugmentPipeline`` gives its entries. Rates are drawn per
-    sample from ``U(0, rate)`` rather than applied flat, which is the idiom
-    ``DropEndEffector`` already uses and which leaves some samples in every
-    batch seen clean, so an always-on mask does not open a gap against a
-    sampling path that never masks.
+    For frames and joints, each sample draws its own rate from ``U(0, rate)``, so some samples in a batch are seen almost
+    clean; sampling masks nothing. ``chains`` is the chance that a sample loses one chain, for the whole window.
 
-    One null token for all three. A token per scheme would tell the encoder
-    WHY a slot is absent, which is exactly what a bottleneck withholds.
+    One null token for all three: a token per scheme would tell the encoder WHY a slot is absent.
     """
 
     def __init__(
@@ -115,18 +102,12 @@ class MotionMasker(nn.Module):
     def mask(
         self, joint_valid: torch.Tensor, parents: torch.Tensor | None, n_frames: int
     ) -> torch.Tensor | None:
-        """``(T, B, J)`` bool: which motion tokens the null token replaces.
+        """``(T, B, J)`` bool: which motion tokens the null token replaces. Never a padded joint.
 
-        ``None`` rather than an all-false mask when nothing is configured or
-        the module is not training, so an unconfigured masker costs nothing and
-        sampling is untouched.
+        ``None`` when nothing is configured or the module is not training, so sampling is untouched.
 
-        ``parents`` is optional because frame and joint masking need nothing
-        but shapes; only chain masking needs the skeleton to find a chain to
-        hide. A caller that configures ``chains`` but hands in a topology
-        payload with no ``parents`` gets a loud error here, not a quietly
-        unmasked run -- the alternative is a training run nobody notices
-        never actually masked a chain.
+        Only chain masking needs ``parents``. With ``chains`` set and no ``parents`` it raises `ValueError`: a run that never
+        masked a chain would go unnoticed.
         """
         if not self.enabled or not self.training:
             return None

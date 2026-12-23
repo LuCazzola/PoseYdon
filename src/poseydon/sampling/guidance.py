@@ -9,23 +9,13 @@ from poseydon.models.base import COND_DROP, Denoiser, Prediction
 
 
 class GuidedDenoiser(Denoiser):
-    """Evaluates the inner model twice a step and extrapolates between them.
+    """Evaluates the inner model twice a step and extrapolates between them; at ``scale`` 1, once.
 
-    A wrapper rather than a :class:`~poseydon.sampling.base.Control`, because a
-    control is never given the model: ``before_step(z_t, t, cond)`` can add a
-    scale to the conditioning but cannot run a second forward pass, which is
-    why the control this replaces set a key nothing read and guided by nothing.
+    A wrapper, because a :class:`~poseydon.sampling.base.Control` is never given the model and cannot run a second forward
+    pass. The model's only part in guidance is honouring ``COND_DROP``.
 
-    A wrapper rather than logic inside ``forward``, because that is the shape of
-    the mistake this codebase was written to avoid -- the reference's blending
-    lived in ``MoDiffAE.forward``, which is why in-betweening was unreachable
-    there. Here the model's only part in guidance is honouring ``COND_DROP``;
-    the combination lives out here, once, for every model.
-
-    Everything else delegates, so a wrapped model still has its inner model's
-    ``prepare``, ``restore`` and -- where it has one -- ``encode``. A model
-    with no ``encode`` still raises ``AttributeError`` through the wrapper,
-    which is what `Retarget`'s check depends on.
+    Everything else delegates, so a wrapped model still has its inner model's ``prepare``, ``restore`` and -- where it has
+    one -- ``encode``. Without one, ``encode`` raises ``AttributeError``, which `Retarget`'s check depends on.
     """
 
     def __init__(self, inner: Denoiser, scale: float) -> None:

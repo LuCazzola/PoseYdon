@@ -31,25 +31,13 @@ STD_CONSTANT_THRESHOLD = 1e-4
 
 
 def _unscale_constants(std: np.ndarray) -> np.ndarray:
-    """Leave constant channels alone instead of dividing by ~zero.
+    """Give a constant channel the standard deviation 1.0, instead of dividing it by almost zero.
 
-    `STD_EPSILON` alone is an amplifier, not a guard: a channel that never
-    varies gets `std = 0 + 1e-6`. Centring hides that (the value is 0 before
-    the divide), but when `rot6d` still shipped `center: false` a joint that
-    never rotates carried a raw ~1.0 into `1.0 / 1e-6 = 1e6`, across 12 of 73
-    rigs and 144 channels at the epsilon, reaching ~16% of batches under
-    balanced sampling and putting `simple` at ~1e10. `rot6d` is centred now
-    (`configs/features/default.yaml`), but centring only removes the MEAN, so
-    the floor still guards a tiny non-zero spread, whatever a future policy
-    centres.
+    `STD_EPSILON` alone is an amplifier, not a guard: it multiplies a constant channel's float noise by a million. Centring
+    removes the mean only, so a centred channel needs this too.
 
-    1e-4 is not a guess: across all 73 rigs and every block the same 168
-    channels fall below 1e-4 and below 1e-3, while the 1st percentile of real
-    variation is 4.9e-3, so the threshold sits in an empty gap and its exact
-    value changes nothing. The reference applies the bare `+ 1e-6` with no such
-    guard; this corpus differs in carrying zero-variance `rot6d` channels, and
-    scaling their float noise by a million only drowns the channels that carry
-    information.
+    `STD_CONSTANT_THRESHOLD` sits in an empty gap: across the 73 Truebones rigs the same 168 channels fall below 1e-4 and
+    below 1e-3, while the 1st percentile of real variation is 4.9e-3.
     """
     return np.where(std < STD_CONSTANT_THRESHOLD, 1.0, std)
 

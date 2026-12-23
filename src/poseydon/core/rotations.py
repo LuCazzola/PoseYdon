@@ -35,15 +35,11 @@ def _axis_quat(angle_rad: np.ndarray, axis: str) -> np.ndarray:
 def euler_to_quat(angles_deg: np.ndarray, order: str) -> np.ndarray:
     """Intrinsic Euler angles (degrees) to quaternion.
 
-    ``order`` is uppercase, e.g. ``"ZYX"``, and ``angles_deg[..., i]`` is the
-    angle for ``order[i]``. Uppercase is SciPy's spelling for intrinsic
-    rotations, which is what BVH means by its channel ordering.
+    ``order`` names the axes, e.g. ``"ZYX"``, and ``angles_deg[..., i]`` is the angle for ``order[i]``. Intrinsic is what
+    BVH means by its channel ordering.
 
-    Three-angle orders take a direct composition path. SciPy's general Euler
-    conversion goes through rotation matrices, which dominates BVH parsing: a
-    63-joint clip is thousands of rotations, and composing per-axis quaternions
-    is several times cheaper. Both paths are checked against each other in the
-    tests.
+    A three-angle order is composed from per-axis quaternions: SciPy's general conversion goes through rotation matrices,
+    several times slower, and it dominated BVH parsing.
     """
     angles = np.asarray(angles_deg, dtype=np.float64)
     order = order.upper()

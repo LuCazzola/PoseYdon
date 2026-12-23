@@ -34,25 +34,13 @@ def forward_kinematics(
     translations: np.ndarray,
     parents: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Local rotations and translations to global joint positions and rotations.
-
-    Each joint's ``(rotation, translation)`` pair is read as its own local
-    transform, which is the general case: a joint that translates is
-    carried correctly rather than being pinned to a fixed bone length.
-    Rigid motion is the special case where ``translations`` repeats each
-    joint's rest offset on every frame -- the same sweep then computes
-    exactly the rigid result, so there is one definition of forward
-    kinematics rather than a rigid one and a raw one.
+    """Local rotations and translations to global ``(positions (F, J, 3), rotations (F, J, 4))``.
 
     Args:
         rotations:    ``(F, J, 4)`` local rotations, scalar-last quaternions.
-        translations: ``(F, J, 3)`` local translation of each joint from its
-            parent. Joint 0 has no parent, so its entry is the root's GLOBAL
-            position.
+        translations: ``(F, J, 3)`` local translation of each joint from its parent. Joint 0 has no parent, so its entry
+            is the root's GLOBAL position. Rigid motion repeats each joint's rest offset on every frame.
         parents:      ``(J,)`` parent index per joint, ``-1`` for the root.
-
-    Returns:
-        ``(positions (F, J, 3), global_rotations (F, J, 4))``.
     """
     rotations = np.asarray(rotations, dtype=np.float64)
     translations = np.asarray(translations, dtype=np.float64)

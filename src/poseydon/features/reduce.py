@@ -253,8 +253,8 @@ def build_reduction(
     still = dict(still or {})
     ops: list[RemovalOp] = []
     current = anim
-    # Removal tests the CURRENT hierarchy each iteration: a parent left a zero-offset leaf is droppable by DropEndSites when it is still
-    # though it began internal with siblings (Scorpion/Bip01_Neck1).
+    # Removal tests the CURRENT hierarchy each iteration: a parent left a zero-offset leaf (Scorpion/Bip01_Neck1) is droppable by
+    # DropEndSites though it began internal with siblings; under `rot6d_joint`, only when it is still.
     while (op := _next_removal(current, rules, layout, still)) is not None:
         ops.append(op)
         current = _remove(current, op)
@@ -355,17 +355,12 @@ def still_joints(
     protected: Iterable[str] = (),
     tolerance: float = 1e-8,
 ) -> dict[str, np.ndarray]:
-    """The joints that never rotate, each with its constant rotation.
+    """The joints that never rotate, each with its constant rotation, over ``anims`` (one rig's prepared clips).
 
-    A joint qualifies when its local rotation stays within ``degrees`` of the
-    first clip's first frame over every frame of every clip in ``anims`` (one
-    rig's prepared clips), and every joint below it does too. A lone leaf
-    counts only at zero length (closer than ``tolerance`` to its parent): one
-    with an offset is a limb's tip, which carries a position, not a joint
-    nobody animates. The root never counts, nor does a subtree holding a
-    ``protected`` joint: the manifest's feet and facing pairs, which features
-    read by name (a toe's `*Nub` tip is where foot contact is measured on
-    many Truebones rigs). ``degrees=None`` returns nothing.
+    A joint qualifies when its local rotation, and that of every joint below it, stays within ``degrees`` of the first clip's
+    first frame. A lone leaf counts only at zero length (closer than ``tolerance`` to its parent): one with an offset is a
+    limb's tip, which carries a position. The root never counts, nor does a subtree holding a ``protected`` joint: the
+    manifest's feet and facing pairs, which features read by name. ``degrees=None`` returns nothing.
     """
     protected = set(protected)
     if degrees is None or not anims:

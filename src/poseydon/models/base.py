@@ -128,18 +128,13 @@ def padding_pair_mask(frame_valid: torch.Tensor) -> torch.Tensor:
 def temporal_pair_mask(
     frame_valid: torch.Tensor, window: int, rest_attends_all: bool = False
 ) -> torch.Tensor:
-    """``(B, T)`` frame validity to a band-limited ``(B, T+1, T+1)`` pair mask.
+    """``(B, T)`` frame validity to a band-limited ``(B, T+1, T+1)`` pair mask. Index 0 is the REST frame, seen by each real one.
 
-    Index 0 of the pair mask is the REST frame, which conditions everything; the
-    band applies to the real frames after it. ``rest_attends_all`` selects the
-    rest row's policy, because the two models genuinely differ: MoDiffAE's rest
-    token attends only itself (the default), AnyTop's attends every valid frame.
-    That is a per-model choice, not something one model should inherit from the
-    other by sharing this function.
+    A real frame sees the real frames within ``window // 2`` of it: 1 leaves it itself and the rest frame, 0 (or None)
+    disables the band. The band is ANDed with the padding mask, so it never makes a padded frame visible.
 
-    The band is ANDed with the padding mask, never ORed: it NARROWS attention
-    and must never make a padded frame visible. ``window`` of 0 (or None)
-    disables it; 1 leaves every real frame attending only itself.
+    ``rest_attends_all`` is each model's own choice for the rest row: MoDiffAE's rest token attends only itself (the
+    default), AnyTop's attends every valid frame.
     """
     _, frames = frame_valid.shape
     pair = padding_pair_mask(frame_valid)

@@ -177,24 +177,15 @@ class _Armature:
 
 
 def armature_of(d) -> _Armature:
-    """The armature Blender's FBX importer would build from a cached clip ``d``.
+    """The armature Blender's FBX importer would build from a cached clip ``d`` (an approximation).
 
-    The rule (an approximation, calibrated against UniMate's published joint
-    lists in the replication report):
+    1. A node is a bone when its type is ``eSkeleton`` or a skin cluster links it (a weight sum above zero on any mesh).
+    2. A node BETWEEN two bones is a bone too. A non-bone ABOVE the topmost bone is not: the root bone's world matrix
+       already holds its transform.
+    3. Each topmost bone roots one tree. The tree with the most bones is the armature, ties broken by skin weight sum; the
+       others are named in ``dropped_trees``.
 
-    1. A node is a bone when its FBX attribute is ``eSkeleton`` or a skin cluster
-       links it (a weight sum above zero on any mesh).
-    2. Non-bone nodes BETWEEN two bones are bones too, so a bone's parent is
-       always a bone (Blender cannot parent a bone to an empty). Non-bone
-       ancestors ABOVE the topmost bone are not bones: they are the armature
-       object's own transform, which the root bone's world matrix already holds.
-    3. Each topmost bone roots one tree (one armature). The main armature has
-       the most bones (UniMate's ``choose_main_armature``), ties broken by skin
-       weight sum (its ``prune_secondary_roots``); the other trees are dropped
-       and named in ``dropped_trees``.
-
-    Not modelled: Blender's bone re-orientation, FBX unit scale on the armature
-    (units stay the file's own), and UniMate's later pruning (`prune_unskinned`).
+    Not modelled: Blender's bone re-orientation, FBX unit scale, and UniMate's later pruning (`prune_unskinned`).
     """
     types, parents, names = d["types"], d["parents"], d["names"]
     n = len(names)
@@ -269,28 +260,15 @@ def _animation(local: np.ndarray, offsets: np.ndarray | None, parents, names, fp
 
 @SOURCES.register("fbx_cache")
 class FbxCache(Source):
-    """FBX clips from the FBX cache (`scripts/build_fbx_cache.py`).
+    """Clips from the FBX cache: ``<cache>/<Rig>/<Action>.npz``, listed by the clip index ``index`` (`fbx_index`).
 
-    ``index`` is a clip index (`fbx_index`), ``cache`` the directory holding
-    ``<Rig>/<Action>.npz``. ``skip`` is a ``filtered_clips.txt``: ``Rig-Action``
-    first on a line, ``#`` starts a comment. A clip shorter than ``min_frames``
-    or at another ``fps`` than the given one is refused. ``skin_meshes`` says whose skin
-    weights count: the ``largest`` mesh (UniMate on Truebones), or ``all`` skinned meshes
-    (UniMate on general assets: a rig built from one mesh per part skins each part to its own bone).
+    ``skip`` is a file with ``Rig-Action`` first on a line (``#`` starts a comment). A clip shorter than ``min_frames``, or at
+    another rate than the manifest's or ``fps``, is refused. ``skin_meshes`` says whose skin weights count: the ``largest``
+    mesh, or ``all`` skinned meshes.
 
-    Rig variants: a species' clips are grouped by their armature's joint-name
-    set (`armature_of`); the group with the most clips (the first alphabetically
-    on a tie) defines the rig. A clip of another group is mapped by name when it
-    holds every joint of the rig (its other joints are folded away, each joint's
-    local transform taken against the rig's own parent), else it raises
-    `ValueError` naming the missing joints. With ``rest_asset`` the rest pose is
-    the one the rig's rest asset holds (`REST_CACHE` under `rig_cache`,
-    `tools/build_rest_fbx.py`), which must name every joint of the rig. Else it
-    is the bind pose of the first clip of the main group (a node without a bind
-    uses its frame-0 world). Either way local = parent inverse times the pose's
-    world. Clips: local = parent
-    world-inverse times world per frame, the root's the full world (armature
-    object included).
+    The joint-name set (`armature_of`) that most clips share defines the rig. A clip that lacks one of its joints raises
+    `ValueError`; joints beyond them are folded away. With ``rest_asset`` the rest pose is the one the rig's rest asset holds
+    (`REST_CACHE`), else the bind pose of the first clip that defines the rig.
     """
 
     def __init__(self, index: str, cache: str, skip: str | None = None,

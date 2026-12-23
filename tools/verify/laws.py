@@ -165,18 +165,15 @@ def enforce_rigid(pose: SourcePose, params: dict) -> SourcePose:
 
 
 def prune_unskinned(pose: SourcePose, params: dict) -> SourcePose:
-    """A joint removed as unskinned and not moving: one with no kept joint below it keeps the rotation it
-    has in the source relative to its parent, recorded per clip; one above a kept joint comes back at
-    its bind, its rest rotation relative to its parent. With ``replayed`` (the clip's own record holds the
-    removed joints' translations) every joint with a kept joint above it keeps its source rotation relative
-    to its parent, one above a kept joint included, and one with only removed joints above it keeps its source
-    world transform. Without it, such a joint has no driven parent to hang on: it rides the kept root, at its
-    rest offset from that root, and turns on the removed roots' rest rotation, not the asset's. A removed root
-    (``kind`` ``root``) is held at the asset's transform, unless it is replayed and ``roots_held`` (default
-    true: an FBX holds the removed roots) is false, as for a GLB, whose writer drives them: it then keeps its
-    source world transform. ``params``: ``removed``, ``kind``, ``replayed`` and ``roots_held`` (optional),
-    ``source_names`` (optional: the skeleton; a node outside it is not a parent, so the removed roots end where
-    the skeleton ends)."""
+    """A joint removed as unskinned and not moving. With no kept joint below it, it keeps the rotation the source has
+    relative to its parent, recorded per clip. Above a kept joint, it comes back at its bind: its rest rotation relative to
+    its parent. With ``replayed`` (the clip's own record holds the removed joints' translations), every joint with a kept
+    joint above it keeps its source rotation relative to its parent, and one with only removed joints above it keeps its
+    source world transform. Without it, such a joint rides the kept root, at its rest offset from that root, and turns on the
+    removed roots' rest rotation, not the asset's. A removed root (``kind`` ``root``) is held at the asset's transform, unless
+    it is replayed and ``roots_held`` (default true, as in an FBX) is false, as for a GLB: it then keeps its source world
+    transform. ``params``: ``removed``, ``kind``, ``replayed`` and ``roots_held`` (optional), ``source_names`` (optional: the
+    skeleton; a node outside it is not a parent, so the removed roots end where the skeleton ends)."""
     kind = dict(zip(params["removed"], params["kind"]))
     skeleton = {str(n) for n in params["source_names"]} if "source_names" in params else set(pose.names)
     above, back = _all_removed_above(pose, params), _replayed(pose, params)

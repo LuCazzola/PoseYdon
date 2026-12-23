@@ -100,18 +100,13 @@ class RigRecord:
 
     @property
     def source_channels(self) -> tuple[tuple[str, ...], ...] | None:
-        """The source BVH's CHANNELS layout, for writing a restored clip.
+        """The source BVH's CHANNELS layout, for writing a restored clip: the declaration is the writer's job, not `restore`'s.
 
-        The declaration is the writer's job, not `EnforceRigid.invert`'s: a joint
-        the source gave position channels gets them back, carrying the clip's own
-        translation where the clip recorded one and the rest offset otherwise, so
-        the file is structurally the rig the user supplied.
+        A joint the source gave position channels gets them back, with the clip's own translation where the clip recorded one and
+        the rest offset otherwise.
 
-        ``None`` (the writers' default layout) where the source has no layout
-        (`fbx_cache`): `EnforceRigid` then infers one, flagged `inferred`, on the
-        pruned, BFS-ordered joints, which is not the order of a restored clip
-        (every joint `prune_unskinned` removed back, source order). A recorded
-        layout for another skeleton (joint count differs) is dropped too.
+        ``None`` (the writers' default layout) where the source has no layout (`fbx_cache`): the one `EnforceRigid` then infers is
+        on the pruned joints, not on a restored clip's. ``None`` too for a recorded layout whose joint count differs.
         """
         enforce = self.params.get("enforce_rigid", {})
         recorded = enforce.get("source_channels")

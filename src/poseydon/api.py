@@ -1,15 +1,13 @@
-"""The quickstart as Python: `prepare`, `train`, `sample` and `export`, the work behind the commands of those names.
+"""The quickstart as Python: the work behind the commands `prepare`, `train`, `sample`, `export` and `judge`.
 
-Each takes the config its command loads (`poseydon.config.load`, with the same ``--key value`` overrides)::
+`prepare`, `train` and `sample` take the config their command loads (`poseydon.config.load`, same ``--key value`` overrides)::
 
-    prepare(load(CorpusConfig, "build", ["--data", "truebones"]))
     run = train(load(TrainConfig, "train", ["--data", "truebones"]))
     clips = sample(load(SampleConfig, "sample", ["--data", "truebones"]), checkpoint=run / "checkpoints" / "last.ckpt")
     export(clips[0], corpus="data/truebones", rig="Dog", out="dog.bvh", representation="source")
 
-`judge` takes the files `sample` and `export` write, and no config; `calibrate` measures its thresholds on a corpus.
-`judge_checkpoint` generates clips from a checkpoint and judges them, `newest_checkpoint` finds one under a folder, and
-`counts` sums verdicts per judge.
+`judge` takes ``.npz`` and ``.bvh`` clips; `calibrate` measures its thresholds on a corpus. `judge_checkpoint` generates
+clips from a checkpoint (`newest_checkpoint` finds one) and judges them; `counts` sums the verdicts per judge.
 """
 
 from __future__ import annotations
@@ -230,17 +228,15 @@ def judge(
     rigs_dir: str | Path | None = None,
     thresholds: str | Path | Mapping | None = None,
 ) -> list[dict]:
-    """Every registered judge's verdict on each of ``clips`` (``.npz`` or BVH), with no reference clip.
-
-    Returns one ``{"clip", "judge", "value", "threshold", "pass"}`` per clip and judge, clips in the order given and
-    judges by name (`poseydon.judge.JUDGES`). A clip that is not finite has the value None and does not pass.
+    """Every registered judge's verdict on each of ``clips`` (``.npz`` or BVH), with no reference clip: one ``{"clip",
+    "judge", "value", "threshold", "pass"}`` per clip and judge, clips in the order given and judges by name
+    (`poseydon.judge.JUDGES`). A clip that is not finite has the value None and does not pass.
 
     ``rig`` is the clips' rig in the prepared ``corpus``; without it, each file's name gives it (``<rig>__...`` from
-    `sample`, ``...__to__<rig>`` from ``retarget``), else its folder's. ``representation`` is the space the clips stand
-    in, ``"prepared"`` or ``"source"``; without it, an ``.npz`` is prepared and a BVH is found out from its joints and
-    size. ``layout`` and ``rigs_dir`` are `export`'s. ``thresholds`` is a file `calibrate` wrote, or what it returned; a
-    judge it does not name, and every judge without it, keeps its own threshold. Raises `ValueError` for a file that
-    cannot be judged, with no verdict on the others: a list with a hole would read as a pass.
+    `sample`, ``...__to__<rig>`` from ``retarget``), else its folder's. ``representation`` is the clips' space, ``"prepared"``
+    or ``"source"``; without it, an ``.npz`` is prepared and a BVH is found out from its joints and size. ``layout`` and
+    ``rigs_dir`` are `export`'s. ``thresholds`` is what `calibrate` returns, or a file of it; a judge it does not name
+    keeps its own. Raises `ValueError` for a file that cannot be judged, with no verdict on the others.
     """
     from poseydon.judge import stands_in_source
     from poseydon.rig import Rig
