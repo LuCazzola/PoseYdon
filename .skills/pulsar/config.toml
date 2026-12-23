@@ -11,7 +11,7 @@ version = "0.3.17"  # the plugin version that set up or last updated this reposi
 # How long the full checks take on this machine, in minutes. `pulsar verify` measures it.
 # A session may run one shell command 1.5 times as long, and never less than 10 minutes:
 # without it, Claude Code stops a command after 2 minutes.
-check_minutes = 4
+check_minutes = 5
 # true when the CI on GitHub runs the same full checks on every pull request. The reviewer
 # then takes the CI's result for the head commit and does not run the checks again.
 # tests.yml and docs.yml run every command of check.py --full on each pull request.
