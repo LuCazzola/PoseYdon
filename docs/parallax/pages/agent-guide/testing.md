@@ -69,9 +69,17 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   `HELD` of the clip's frames, root-relative, as a fraction of its extent. Last the model generates on each rig. Every
   exported file must have the source rig's structure and the frame count asked.
 - `test_pipeline_matches_sample`, on `synthetic` only: `MotionPipeline.generate` gives the clip `poseydon sample`
-  writes, on both rigs, and another seed gives another clip. In `test_guide_snippets`, the block that holds
-  `MotionPipeline` must give an `Animation` on the rig and one on the source rig, with the asked frames, and leave no
-  new file in the folder.
+  writes, on both rigs, and another seed gives another clip. In `test_guide_snippets`, the block that calls
+  `pipe.generate` must give an `Animation` on the rig and one on the source rig, with the asked frames. The block that
+  calls `pipe.inbetween`, `pipe.blend` and `pipe.retarget` gives each result on its rig, with the frames of its input
+  clip. Neither block may leave a new file in the folder.
+- `test_pipeline_operations_match_commands`, on `synthetic` only: with `keep_last=False`, `inbetween` and `blend` give
+  the clips of `poseydon sample`, and `retarget` that of `poseydon retarget`, within `SAME` of the clip's extent;
+  another seed gives another clip. With the default, each result has its input's frames. The frames `inbetween` holds
+  are within `HELD_FK` of the clip's under `fk` and within `HELD` under the recorded reconstruction; the tail is
+  compared with each side's root XZ taken off. The middle is new.
+- `test_pipeline_operations_refuse`, on `synthetic` only: a model without an encoder, MoDiffAE in-betweening, a rig or
+  a clip prepared by another chain, impossible `head` and `tail` counts, and a one-frame clip with `keep_last=False`.
 - `test_pipeline_refusals`, on `synthetic` only: what a `MotionPipeline` refuses, a checkpoint with no recorded chain,
   and one trained with joint names.
 - `test_rig_matches_the_dataset`: a `Rig` made from the raw files and one loaded from the prepared corpus give the

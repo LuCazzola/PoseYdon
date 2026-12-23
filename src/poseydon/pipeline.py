@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import draccus
+import numpy as np
 import torch
 
 from poseydon.api import _load_weights
@@ -20,7 +21,7 @@ from poseydon.conditioners.base import CONDITIONERS, Conditioner
 from poseydon.conditioners.skeleton import JointNames
 from poseydon.config import Contact, FeaturesConfig
 from poseydon.core.animation import Animation, RigidBodyAnimation
-from poseydon.core.batch import Cond, Masks
+from poseydon.core.batch import Cond, Masks, MotionBatch, WindowInfo
 from poseydon.core.registry import entry_of
 from poseydon.core.skeleton import resolve
 from poseydon.data.dataset import ClipView
@@ -28,10 +29,14 @@ from poseydon.features.base import FEATURES
 from poseydon.features.reconstruct import RECONSTRUCTORS
 from poseydon.features.reduce import DEFAULT_RULES, REDUCE
 from poseydon.models.base import CLEAN_MOTION, MODELS, Denoiser
+from poseydon.ops.base import Operation
+from poseydon.ops.blend import BlendClips
 from poseydon.ops.generate import Generate
+from poseydon.ops.inbetween import Inbetween
+from poseydon.ops.retarget import Retarget
 from poseydon.process.base import PROCESSES, Process
 from poseydon.process.flow import FlowMatching
-from poseydon.rig import DEFAULT_CONTACT, Rig
+from poseydon.rig import DEFAULT_CONTACT, PreparedClip, Rig
 from poseydon.sampling.base import Sampler
 from poseydon.sampling.diffusion import DDIM
 from poseydon.sampling.flow import Euler
@@ -176,41 +181,134 @@ class MotionPipeline:
         """
         if frames < 1:
             raise ValueError(f"frames must be at least 1, not {frames}")
-        if CLEAN_MOTION in getattr(self.model, "requires", ()):
-            raise ValueError(
-                f"{type(self.model).__name__} cannot generate: it denoises around a clip's own latent, "
-                "and `generate` gives it no clip"
-            )
+        self._refuse_autoencoder("generate: it denoises around a clip's own latent, and `generate` gives it no clip")
         self._check(rig)
-        reconstructor = RECONSTRUCTORS.build(self.reconstruct)
-        if not reconstructor.produces_rotations:
-            raise ValueError(f"`{reconstructor.name}` yields no rotations, so no clip: use `fk` or `positions_ik`")
+        return self._run(Generate(), rig, frames, seed)
 
+    def inbetween(
+        self, rig: Rig, clip: PreparedClip, *, head: int, tail: int, seed: int = 0, keep_last: bool = True,
+    ) -> RigidBodyAnimation:
+        """``clip``, a prepared clip of ``rig``, with its first ``head`` and last ``tail`` frames held and the rest new.
+
+        The result is as `generate` gives it: the joints the model sees, in the standard form, starting at the origin;
+        `Rig.restore` brings it back. It writes no file. The held frames keep the clip's poses, facing and height:
+        exactly with ``pipe.reconstruct = "fk"``, and within a few hundredths of the character's size with
+        `positions_ik`, which refits every frame and which checkpoints record by default. The ground path of the tail
+        follows from the generated middle, because features hold steps, not places.
+
+        ``keep_last``: features cost the last frame. True holds the last pose for one more frame, so the result has the
+        clip's own frame count; False gives one frame less, and is what `poseydon sample` does.
+        """
+        self._refuse_autoencoder(
+            "in-between: it denoises around a clip's own latent, and `inbetween` only holds frames of its clip")
+        batch = self._batch(rig, clip, keep_last)
+        operation = Inbetween.from_endpoints(batch.x, self.process, head, tail)
+        return self._run(operation, rig, batch.n_frames, seed, fps=clip.anim.fps)
+
+    def blend(
+        self, rig: Rig, reference: PreparedClip, target: PreparedClip, *, reference_rig: Rig | None = None,
+        target_rig: Rig | None = None, schedule: str = "ease", seed: int = 0, keep_last: bool = True,
+    ) -> RigidBodyAnimation:
+        """``reference`` cross-faded into ``target``, sampled on ``rig``, by a model with an encoder (`modiffae`).
+
+        A clip of another rig than ``rig`` needs ``reference_rig`` or ``target_rig``. A longer clip is cut at its end to
+        the shorter one's length. The result runs at the reference's frame rate. It stands on the joints the model
+        sees, in the standard form, starting at the origin; `Rig.restore` brings it back. It writes no file.
+
+        ``keep_last``: features cost the last frame. True holds the last pose for one more frame, so the result has the
+        shorter clip's frame count; False gives one frame less, and is what `poseydon sample` does.
+        """
+        self._check(rig)
+        batches = {
+            "reference": self._batch(reference_rig or rig, reference, keep_last),
+            "target": self._batch(target_rig or rig, target, keep_last),
+        }
+        operation = BlendClips("reference", "target", schedule=schedule)
+        operation.bind(batches.__getitem__)
+        frames = min(batch.n_frames for batch in batches.values())
+        return self._run(operation, rig, frames, seed, fps=reference.anim.fps)
+
+    def retarget(
+        self, rig: Rig, content: PreparedClip, content_rig: Rig, *, seed: int = 0, keep_last: bool = True,
+    ) -> RigidBodyAnimation:
+        """The motion of ``content``, a prepared clip of ``content_rig``, on ``rig``, by a model with an encoder.
+
+        The result stands on the joints the model sees, in the standard form, starting at the origin; `Rig.restore`
+        brings it back. It writes no file. `poseydon retarget` samples with `DDPM`: set ``pipe.sampler = DDPM()`` for
+        its clip (gaussian diffusion only, as the command).
+
+        ``keep_last``: features cost the last frame. True holds the last pose for one more frame, so the result has the
+        clip's own frame count; False gives one frame less, and is what `poseydon retarget` does.
+        """
+        self._check(rig)
+        batch = self._batch(content_rig, content, keep_last)
+        # `poseydon retarget` draws its noise from a generator of its own.
+        generator = torch.Generator().manual_seed(seed)
+        return self._run(Retarget(batch.x, batch.cond), rig, batch.n_frames, seed, fps=content.anim.fps,
+                         generator=generator)
+
+    def _refuse_autoencoder(self, cannot: str) -> None:
+        """Refuse a model that needs a clip's own latent; ``cannot`` ends the sentence that says why."""
+        if CLEAN_MOTION in getattr(self.model, "requires", ()):
+            raise ValueError(f"{type(self.model).__name__} cannot {cannot}")
+
+    def _cond(self, rig: Rig) -> Cond:
+        """What tells the model which character it moves."""
         view = ClipView(
             record=None, anim=rig.template, resolved=resolve(rig.manifest, rig.template.names),
             normalizer=rig.normalizer, rest_frame=rig.rest_frame(), clip="rest", rig=rig.record.rig,
             root=rig.record.corpus,
         )
+        joints = len(rig.template.names)
+        return Cond({c.name: c.collate([c.extract(view)], joints) for c in self.conditioners})
+
+    def _batch(self, rig: Rig, clip: PreparedClip, keep_last: bool) -> MotionBatch:
+        """``clip`` as the model reads it: a batch of one, on ``rig``."""
+        self._check(rig, clip)
+        features = rig.features(clip, keep_last=keep_last)
+        if not len(features):
+            raise ValueError(f"{rig.record.rig}: a clip of one frame has no feature frame: it needs `keep_last=True`")
+        # C-contiguous: `randn_like` fills a transposed layout in another order, so the noise would not be the command's.
+        x = torch.from_numpy(np.ascontiguousarray(features.transpose(1, 2, 0), dtype=np.float32)[None])
+        frames, joints = x.shape[-1], x.shape[1]
+        return MotionBatch(
+            x=x, spec=rig.normalizer.spec,
+            masks=Masks(frames=torch.ones(1, frames, dtype=torch.bool), joints=torch.ones(1, joints, dtype=torch.bool)),
+            window=WindowInfo(start=torch.zeros(1, dtype=torch.long), source_length=torch.tensor([frames])),
+            cond=self._cond(rig),
+        )
+
+    def _run(
+        self, operation: Operation, rig: Rig, frames: int, seed: int, *, fps: float | None = None,
+        generator: torch.Generator | None = None,
+    ) -> RigidBodyAnimation:
+        """``frames`` frames of ``operation`` sampled on ``rig``, back as motion at ``fps``."""
+        reconstructor = RECONSTRUCTORS.build(self.reconstruct)
+        if not reconstructor.produces_rotations:
+            raise ValueError(f"`{reconstructor.name}` yields no rotations, so no clip: use `fk` or `positions_ik`")
+
         joints, dim = len(rig.template.names), _width(self.blocks)
-        cond = Cond({c.name: c.collate([c.extract(view)], joints) for c in self.conditioners})
+        cond = self._cond(rig)
         masks = Masks(frames=torch.ones(1, frames, dtype=torch.bool), joints=torch.ones(1, joints, dtype=torch.bool))
         with torch.random.fork_rng(devices=[]), torch.no_grad():
             torch.default_generator.manual_seed(seed)
             # `poseydon sample` draws a model's initial weights before its noise: draw them too, for the same clip.
             self._recipe.model.build(feature_dim=dim)
-            out = Generate().run(
+            out = operation.run(
                 model=self.model, process=self.process, sampler=self.sampler,
-                shape=(1, joints, dim, frames), cond=cond, masks=masks,
+                shape=(1, joints, dim, frames), cond=cond, masks=masks, generator=generator,
             )
         features = rig.normalizer.denormalize(out[0].permute(2, 0, 1).cpu().numpy().astype("float64"))
-        return reconstructor.anim(features, rig.normalizer.spec, rig.template)
+        template = rig.template if fps is None else dataclasses.replace(rig.template, fps=fps)
+        return reconstructor.anim(features, rig.normalizer.spec, template)
 
     def _rules(self, otherwise: Sequence = ()) -> Sequence:
         """The reduce rules the recipe holds, else ``otherwise``."""
         return otherwise if self._recipe.reduce is None else REDUCE.build_all(self._recipe.reduce)
 
-    def _check(self, rig: Rig) -> None:
-        """Refuse a rig prepared another way than the checkpoint's corpus: its features would mean something else."""
+    def _check(self, rig: Rig, clip: PreparedClip | None = None) -> None:
+        """Refuse a rig, or a clip, prepared another way than the checkpoint's corpus: its features would mean
+        something else."""
         differs = []
         if tuple(rig.blocks) != self.blocks:
             differs.append(("features", tuple(rig.blocks), self.blocks))
@@ -225,4 +323,13 @@ class MotionPipeline:
             raise ValueError(
                 f"{rig.record.rig}: this rig was not made as the checkpoint's corpus was:{lines}\n"
                 "Make the rig with `pipe.rig(...)`, or load it from a corpus prepared with the checkpoint's chain."
+            )
+        if clip is None or clip.chain is None:
+            return
+        chain = _full_chain(clip.chain.entries)
+        if chain != list(self.prepare):
+            raise ValueError(
+                f"{rig.record.rig}: the clip was prepared by another chain than the checkpoint's corpus:\n"
+                f"  `prepare` differs:\n    the clip: {chain}\n    the checkpoint: {list(self.prepare)}\n"
+                "Prepare the clip with the rig given beside it: `rig.prepare(...)`."
             )
