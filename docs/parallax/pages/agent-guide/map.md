@@ -18,16 +18,16 @@ both sits the repo's infrastructure: `.github/`, `.githooks/` and `.skills/`, li
 | Corpus build | `src/poseydon/build` | stage 1 sources, clip filters, invertible prepare stages, rig cleanup, joint-name labels; stage 2 passes and the clip index; both stages from a data config (`run.py`, `poseydon prepare`) |
 | Legacy ingest | `src/poseydon/ingest` | `poseydon ingest` (one-step align and index), plus `align.py` helpers that `build`, `features` and `training` import |
 | Features | `src/poseydon/features` | feature blocks, extraction, reduction (the model's lens), recovery and reconstruction back to a skeleton |
-| Data loading | `src/poseydon/data` | dataset, windows, per-skeleton normalization, rig-balanced sampler, collate |
+| Data loading | `src/poseydon/data` | dataset, windows, per-skeleton normalization, rig-balanced sampler, `collate`, `MotionDataset.from_corpus` |
 | Augmentation | `src/poseydon/augment` | structural augmentations (drop or duplicate joints), an `apply_features` hook no shipped augmentation uses yet, and `JointEdit` transport |
 | Conditioning | `src/poseydon/conditioners` | topology, T-pose, normalization stats, joint names; T5 name embeddings |
 | Models | `src/poseydon/models` | `Denoiser` / `LatentDenoiser`, AnyTop, MoDiffAE; `modules/` holds graph attention, backbone, masking, embeddings |
-| Processes | `src/poseydon/process` | Gaussian diffusion and flow matching |
+| Processes | `src/poseydon/process` | Gaussian diffusion (`GaussianDiffusion`) and flow matching |
 | Sampling | `src/poseydon/sampling` | DDPM, DDIM and Euler samplers, classifier-free guidance; `controls/` holds inbetween, latent pin and latent mix |
 | Operations | `src/poseydon/ops` | generate, inbetween, blend and retarget; `retarget_run.py` is the shared end-to-end retarget |
 | A model in Python | `src/poseydon/pipeline.py` | `MotionPipeline`: a checkpoint to motion in memory, with no config file and no file written |
 | IK | `src/poseydon/solvers` | gradient IK and its objective terms |
-| Losses | `src/poseydon/losses` | simple, geodesic, foot skate, KL |
+| Losses | `src/poseydon/losses` | simple (`SimpleLoss`), geodesic (`GeodesicLoss`), foot skate, KL |
 | Training | `src/poseydon/training` | config to objects (`build.py`), `MotionTask`, Lightning wrappers, retarget validation and its metrics, the checkpoint recipe |
 | Export | `src/poseydon/export` | `RigRecord`: moving a clip between model view, prepared and source |
 | Configuration | `src/poseydon/config.py` | the draccus schemas (`DataConfig`, `TrainConfig`, `SampleConfig`, ...) over `configs/`, and the `--key value` overrides; each registered component's config is generated from its constructor (`src/poseydon/core/registry.py`) |

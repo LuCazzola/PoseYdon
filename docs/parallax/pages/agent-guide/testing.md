@@ -79,11 +79,15 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   whose chain reorders the joints (`bfs_order`), on the clips no `clips:` op cut. There `Rig.restore` must also bring
   each prepared clip back onto the source rig, and each joint that `prune_unskinned` keeps must be where the source has
   it. A `Rig` with no clip is refused.
+- `test_corpus_dataset_matches_build_dataset`: `MotionDataset.from_corpus` and `build_dataset` give equal items on
+  `synthetic`, and `index=` limits the items to the clips it holds.
 - `test_a_rig_without_a_training_clip_is_refused`: on `synthetic`, a rig whose only clip has one frame gets no
   statistics. Stage 2 fails it and removes the file an earlier build left. `Rig.load` names the missing file, and
   refuses a `stats.npz` with NaN in it, as a corpus built before that check holds.
 - `test_guide_snippets`: every Python block of the User Guide's `#own-python` section, at most 15 lines each, runs from
   the built wheel in an empty folder, and the clip the first one restores is compared with its source.
+  The training block runs once, on a copy of the corpus. Each loss of its loop must be finite, the weights must change,
+  and it must import neither `lightning` nor `poseydon.config`.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
   once per command and through the whole quickstart (prepare, train, sample, export), once as
   commands, once as Python through `poseydon.api`, and once as commands on a model, a prepare stage and a clip op the user

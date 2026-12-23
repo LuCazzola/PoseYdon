@@ -270,6 +270,47 @@ Some characters and checkpoints need more:
   `contact=`.
 - AnyTop generates motion. MoDiffAE does not.
 
+The next example trains a model in your own loop. Unlike the example before it, it reads a prepared corpus.
+
+```python
+import torch
+from poseydon.data.collate import collate
+from poseydon.data.dataset import MotionDataset
+from poseydon.losses import GeodesicLoss, SimpleLoss
+from poseydon.models import AnyTop
+from poseydon.process import GaussianDiffusion
+from poseydon.training.task import MotionTask
+
+dataset = MotionDataset.from_corpus("corpus")
+losses = [("simple", 1.0, SimpleLoss()), ("geodesic", 1.0, GeodesicLoss())]
+task = MotionTask(AnyTop(dataset.spec.dim), GaussianDiffusion(), losses)
+optimizer = torch.optim.AdamW(task.parameters(), lr=1e-4)
+for batch in torch.utils.data.DataLoader(dataset, batch_size=4, shuffle=True, collate_fn=collate):
+    optimizer.zero_grad()
+    task(batch).backward()
+    optimizer.step()
+```
+
+The folder `corpus` is the prepared corpus. It is `paths.root` of the data config that `poseydon prepare` reads.
+The loop goes once through the clips of the split `train`.
+
+Each part is a plain object, so your own model, process or loss takes its place.
+
+The call `task(batch)` gives the total loss, and `task.compute_losses(batch)` gives each term. Before the first
+step, `task.setup_checks(batch)` finds a missing model input or a missing feature block.
+
+To keep the weights, call `torch.save(task.model.state_dict(), ...)`. To load them, call
+`model.load_state_dict(torch.load(...))`. `poseydon sample` does not read such a file, because it takes a checkpoint
+of `poseydon train`.
+
+This loop differs from `poseydon train`:
+
+- `from_corpus` leaves out the augmentations and the joint names that `configs/train.yaml` uses.
+- `from_corpus` leaves out the blacklist of a dataset, so on Objaverse it reads clips that `poseydon train` drops.
+- To drop the characters and clips you name, pass `index=CorpusIndex.load(...).without(...)`.
+- The loop draws each clip once, and `poseydon train` draws each character equally often.
+- The optimizer keeps PyTorch's own weight decay, and `configs/train.yaml` sets it to 0.
+
 ## Follow one clip, chapter by chapter { data-kicker="How to read this guide" }
 
 Each chapter opens one part of the toolbox, in the order a clip meets it. Read them in order:
