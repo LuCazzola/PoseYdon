@@ -227,17 +227,18 @@ def judge(
     representation: str | None = None,
     rigs_dir: str | Path | None = None,
     thresholds: str | Path | Mapping | None = None,
+    not_judged: list | None = None,
 ) -> list[dict]:
     """Every registered judge's verdict on each of ``clips`` (``.npz`` or BVH), with no reference clip: one ``{"clip",
     "judge", "value", "threshold", "pass"}`` per clip and judge, clips in the order given and judges by name
-    (`poseydon.judge.JUDGES`). A clip that is not finite has the value None and does not pass.
+    (`poseydon.judge.JUDGES`). A clip that is not finite has the value None and does not pass. A judge with nothing to measure
+    on the rig gives no verdict; the list ``not_judged``, if given, gets a ``{"clip", "judge", "reason"}`` for it.
 
     ``rig`` is the clips' rig in the prepared ``corpus``; without it, each file's name gives it (``<rig>__...`` from
     `sample`, ``...__to__<rig>`` from ``retarget``), else its folder's. ``representation`` is the clips' space, ``"prepared"``
     or ``"source"``; without it, an ``.npz`` is prepared and a BVH is found out from its joints and size. ``layout`` and
     ``rigs_dir`` are `export`'s. ``thresholds`` is what `calibrate` returns, or a file of it; a judge it does not name
-    keeps its own. Raises `ValueError` for a file that cannot be judged, with no verdict on the others.
-    """
+    keeps its own. Raises `ValueError` for a file that cannot be judged, with no verdict on the others."""
     from poseydon.judge import stands_in_source
     from poseydon.rig import Rig
 
@@ -250,7 +251,7 @@ def judge(
     rigs: dict[str, Rig] = {}
     if rig is None:
         known = sorted((m.parent.name for m in folder.glob("*/manifest.yaml")), key=len, reverse=True)
-    verdicts = []
+    verdicts, left_out = [], []
     for path in map(Path, clips):
         if path.suffix.lower() not in (".bvh", ".npz"):
             raise ValueError(f"{path}: a clip to judge is a `.npz` or a `.bvh` file")
@@ -266,18 +267,25 @@ def judge(
             verdicts += _verdicts(str(path), anim, rigs[name], judges, source)
         except ValueError as error:
             raise ValueError(f"{path}: {error}") from error
+        left_out += _unmeasured(str(path), rigs[name], judges)
+    if not_judged is not None:
+        not_judged.extend(left_out)
     return verdicts
 
 
-def counts(verdicts: Iterable[Mapping]) -> dict[str, dict[str, int]]:
-    """``{judge: {"clips", "passed", "failed"}}`` over ``verdicts``, for every registered judge, by name."""
+def counts(verdicts: Iterable[Mapping], not_judged: Iterable[Mapping] = ()) -> dict[str, dict[str, int]]:
+    """``{judge: {"clips", "passed", "failed", "not_judged"}}`` for every registered judge, by name.
+
+    The first three count ``verdicts``; ``not_judged`` counts the judge's records in ``not_judged`` (see `judge`)."""
     from poseydon.judge import JUDGES
 
-    totals = {name: {"clips": 0, "passed": 0, "failed": 0} for name in JUDGES.names()}
+    totals = {name: {"clips": 0, "passed": 0, "failed": 0, "not_judged": 0} for name in JUDGES.names()}
     for verdict in verdicts:
         total = totals[verdict["judge"]]
         total["clips"] += 1
         total["passed" if verdict["pass"] else "failed"] += 1
+    for record in not_judged:
+        totals[record["judge"]]["not_judged"] += 1
     return totals
 
 
@@ -299,9 +307,10 @@ def judge_checkpoint(
 ) -> dict:
     """Generate ``n_samples`` clips per rig from the ``checkpoint`` file and judge them.
 
-    Returns ``{"checkpoint", "verdicts", "skipped": {rig: reason}}``; the verdicts are `judge`'s. ``rigs`` defaults to
+    Returns ``{"checkpoint", "verdicts", "skipped": {rig: reason}, "not_judged"}``; the verdicts and the ``not_judged``
+    records, of the generated clips, are `judge`'s. ``rigs`` defaults to
     every rig of the corpus's index: one of those that cannot be sampled is skipped, a given one raises `ValueError`.
-    Clip i has the seed i. A model that diverged and gives no motion fails every judge. With ``out``, each clip is
+    Clip i has the seed i. A model that diverged and gives no motion fails every judge that measures the rig. With ``out``, each clip is
     saved there as ``<rig>__sample_<i>.anim.npz``. ``rigs_dir`` and ``thresholds`` are `judge`'s.
     """
     import numpy as np
@@ -340,9 +349,10 @@ def judge_checkpoint(
     out = None if out is None else Path(out)
     verdicts: list[dict] = []
     skipped: dict[str, str] = {}
+    not_judged: list[dict] = []
     # One rig at a time, so only one is in memory.
     for name in names:
-        found, clips = [], {}
+        found, clips, left_out = [], {}, []
         try:
             rig = Rig.load(corpus, name, blocks=pipe.blocks, rigs_dir=rigs_dir)
             for i in range(n_samples):
@@ -353,9 +363,11 @@ def judge_checkpoint(
                 # A `ValueError` too, but of the model, not of the rig: it diverged and gave no motion.
                 except np.linalg.LinAlgError:
                     found += [{"clip": clip, "judge": kind, "value": None, "threshold": one.threshold, "pass": False}
-                              for kind, one in judges.items()]
+                              for kind, one in judges.items() if one.unmeasured(rig) is None]
+                    left_out += _unmeasured(clip, rig, judges)
                     continue
                 found += _verdicts(clip, anim, rig, judges, source=False)
+                left_out += _unmeasured(clip, rig, judges)
                 clips[clip] = anim
         except (ValueError, FileNotFoundError, KeyError, ManifestError) as error:
             text = error.args[0] if isinstance(error, KeyError) and error.args else error
@@ -365,6 +377,7 @@ def judge_checkpoint(
             skipped[name] = reason
             continue
         verdicts += found
+        not_judged += left_out
         if out is not None and clips:
             out.mkdir(parents=True, exist_ok=True)
             for clip, anim in clips.items():
@@ -374,16 +387,19 @@ def judge_checkpoint(
         name, reason = next(iter(skipped.items()))
         raise ValueError(
             f"no rig of {corpus} can be sampled: {len(skipped)} skipped, the first is {name}: {reason}")
-    return {"checkpoint": str(checkpoint), "verdicts": verdicts, "skipped": skipped}
+    return {"checkpoint": str(checkpoint), "verdicts": verdicts, "skipped": skipped, "not_judged": not_judged}
 
 
 def calibrate(corpus: str | Path, *, layout: str = "rot6d_joint", rigs_dir: str | Path | None = None) -> dict:
-    """Every registered judge's threshold, measured on the clips of the prepared ``corpus``.
+    """The threshold of every registered judge that judged a clip, measured on the clips of the prepared ``corpus``.
 
     Returns ``{"date", "percentile", "judges": {name: entry}}``, each entry `poseydon.judge.calibrate`'s; `judge`
     takes it as ``thresholds``. Every indexed clip counts, those a data config leaves out of training (``filter:``) too.
     A clip that is not finite is left out, and the entry's ``clips`` shows it. ``layout`` and ``rigs_dir`` are
     `export`'s. Raises `ValueError` for an index with no clip and for a clip that cannot be judged.
+
+    A judge with nothing to measure on any rig it was asked about gets no entry, and the mapping then has
+    ``"not_calibrated": {judge: reason}``.
     """
     from datetime import date
 
@@ -398,17 +414,28 @@ def calibrate(corpus: str | Path, *, layout: str = "rot6d_joint", rigs_dir: str 
     if not rigs:
         raise ValueError(f"{index}: no clip to calibrate on")
     values: dict[str, list] = {name: [] for name in JUDGES.names()}
+    not_judged: list[dict] = []
     # One rig at a time, so only one is in memory.
     for name, clips in rigs.items():
-        for verdict in judge(clips, corpus, name, representation="prepared", layout=layout, rigs_dir=rigs_dir):
+        for verdict in judge(clips, corpus, name, representation="prepared", layout=layout, rigs_dir=rigs_dir,
+                             not_judged=not_judged):
             values[verdict["judge"]].append(verdict["value"])
-    entries = {}
+    reasons: dict[str, str] = {}
+    for record in not_judged:
+        reasons.setdefault(record["judge"], record["reason"])
+    entries, not_calibrated = {}, {}
     for name, measured in values.items():
+        if not measured and name in reasons:
+            not_calibrated[name] = reasons[name]
+            continue
         try:
             entries[name] = calibrate_judge(JUDGES.build(name), measured)
         except ValueError as error:
             raise ValueError(f"{name}: {error}") from error
-    return {"date": date.today().isoformat(), "percentile": PERCENTILE, "judges": entries}
+    written = {"date": date.today().isoformat(), "percentile": PERCENTILE, "judges": entries}
+    if not_calibrated:
+        written["not_calibrated"] = not_calibrated
+    return written
 
 
 def _judges(thresholds: str | Path | Mapping | None) -> dict:
@@ -421,12 +448,19 @@ def _judges(thresholds: str | Path | Mapping | None) -> dict:
 
 
 def _verdicts(clip: str, anim, rig, judges: Mapping, source: bool) -> list[dict]:
-    """The verdict of each of ``judges`` on ``anim``, under the name ``clip``."""
+    """The verdict of each of ``judges`` that measures ``rig`` on ``anim``, under the name ``clip``."""
     from poseydon.judge import judge_clip
 
+    judges = {kind: one for kind, one in judges.items() if one.unmeasured(rig) is None}
     results = judge_clip(anim, rig, judges.values(), source=source)
     return [{"clip": clip, "judge": kind, "value": value, "threshold": one.threshold, "pass": passed}
-            for kind, (one, value, passed) in zip(judges, results)]
+            for kind, (one, value, passed) in zip(judges, results, strict=True)]
+
+
+def _unmeasured(clip: str, rig, judges: Mapping) -> list[dict]:
+    """One record for each of ``judges`` that has nothing to measure on ``rig``, under the name ``clip``."""
+    reasons = {kind: one.unmeasured(rig) for kind, one in judges.items()}
+    return [{"clip": clip, "judge": kind, "reason": reason} for kind, reason in reasons.items() if reason is not None]
 
 
 def _read_motion(path: Path):

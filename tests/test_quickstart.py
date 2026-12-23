@@ -580,6 +580,19 @@ BREAKS = {
 }
 
 
+def _footless(rigs: Path, *names: str) -> Path:
+    """A copy of the synthetic rigs at ``rigs``, in which the manifest of each rig in ``names`` names no feet."""
+    import yaml  # noqa: PLC0415 - only the judge tests edit a manifest
+
+    shutil.copytree(synthetic.ROOT / "rigs", rigs)
+    for name in names:
+        manifest = rigs / name / "manifest.yaml"
+        content = yaml.safe_load(manifest.read_text())
+        del content["foot_joints"]
+        manifest.write_text(yaml.safe_dump(content, sort_keys=False))
+    return rigs
+
+
 @pytest.mark.parametrize("judge", BREAKS)
 def test_judges(judge: str, tmp_path, request, capsys):
     """`poseydon judge` passes a clean clip on every judge and fails it once broken: on ``judge``, and on no judge that
@@ -613,6 +626,47 @@ def test_judges(judge: str, tmp_path, request, capsys):
     assert judge in failed, f"{judge} passes its own break: {printed}"
     assert failed <= {judge} | others, f"{judge}'s break also fails {sorted(failed - {judge} - others)}: {printed}"
 
+    if judge != "foot_skate":
+        return
+    footless = _footless(tmp_path / "rigs", "Biped")
+    rest = [name for name in JUDGES.names() if name != "foot_skate"]
+    reason = "the rig names no feet"
+
+    def unjudged(clips: list, code: int) -> tuple[list[dict], list[str]]:
+        capsys.readouterr()
+        argv = ["judge", *map(str, clips), "--corpus", str(synthetic.ROOT), "--rigs-dir", str(footless)]
+        assert main(argv) == code, capsys.readouterr()
+        said = capsys.readouterr()
+        return [json.loads(line) for line in said.out.splitlines()], said.err.splitlines()
+
+    printed, lines = unjudged([broken, clean], 0)
+    assert [(v["clip"], v["judge"]) for v in printed] == [(str(c), j) for c in (broken, clean) for j in rest], printed
+    assert all(set(v) == {"clip", "judge", "value", "threshold", "pass"} for v in printed), printed
+    assert f"foot_skate: 0 clips, 0 passed, 0 failed, 2 not judged: {reason}" in lines, lines
+    assert "jitter: 2 clips, 2 passed, 0 failed" in lines, lines
+    records = []
+    assert api.judge([broken, clean], synthetic.ROOT, rigs_dir=footless, not_judged=records) == printed
+    assert records == [{"clip": str(c), "judge": "foot_skate", "reason": reason} for c in (broken, clean)], records
+
+    quad = synthetic.ROOT / "clips" / "Quad" / f"{synthetic.CLIPS[0].action}.npz"
+    # The first clip holds the rest pose, so `frozen_motion` fails it.
+    printed, lines = unjudged([clean, quad], 1)
+    assert [v["clip"] for v in printed if v["judge"] == "foot_skate"] == [str(quad)], printed
+    assert [v["judge"] for v in printed if not v["pass"]] == ["frozen_motion"], printed
+    assert f"foot_skate: 1 clips, 1 passed, 0 failed, 1 not judged: {reason}" in lines, lines
+
+    bone = lengths[lengths > 1e-8].mean()
+    sunk = tmp_path / "Biped__sunk.anim.npz"
+    BREAKS["ground_penetration"][0](Animation.load(clean), bone).save(sunk)
+    printed, _ = unjudged([sunk], 1)
+    assert [v["judge"] for v in printed if not v["pass"]] == ["ground_penetration"], printed
+
+    nan = tmp_path / "Biped__nan.anim.npz"
+    _shifted(Animation.load(clean), [np.nan, 0, 0]).save(nan)
+    printed, _ = unjudged([nan], 1)
+    assert [v["judge"] for v in printed] == rest, printed
+    assert all(v["value"] is None and v["pass"] is False for v in printed), printed
+
 
 def test_thresholds_come_from_the_corpus(tmp_path, request, capsys):
     """`poseydon judge --calibrate` writes a threshold per judge that the corpus's own clips pass at its percentile, and
@@ -632,6 +686,7 @@ def test_thresholds_come_from_the_corpus(tmp_path, request, capsys):
     assert list(entries) == JUDGES.names(), "one entry per judge"
     for name, entry in entries.items():
         assert isinstance(entry["unit"], str) and entry["unit"] and entry["clips"] == 8, f"{name}: {entry}"
+    assert "not_calibrated" not in written, written
 
     def verdicts(clips: list, code: int, *more: str) -> list[dict]:
         capsys.readouterr()
@@ -658,6 +713,27 @@ def test_thresholds_come_from_the_corpus(tmp_path, request, capsys):
     failed = [v["judge"] for v in verdicts([clip], 1, "--thresholds", str(strict)) if not v["pass"]]
     assert failed == ["jitter"], f"only jitter's threshold changed: {failed}"
     assert api.judge(clip, root, thresholds=api.calibrate(root)) == calibrated, "the API and the command disagree"
+
+    def calibration(rigs: Path) -> tuple[dict, str]:
+        capsys.readouterr()
+        out = rigs.with_suffix(".yaml")
+        assert main(["judge", "--calibrate", *corpus, "--rigs-dir", str(rigs), "--out", str(out)]) == 0, (
+            capsys.readouterr())
+        return yaml.safe_load(out.read_text()), capsys.readouterr().err
+
+    footless = _footless(tmp_path / "none", "Biped", "Quad")
+    written, said = calibration(footless)
+    rest = [name for name in JUDGES.names() if name != "foot_skate"]
+    assert list(written["judges"]) == rest, written
+    assert written["not_calibrated"] == {"foot_skate": "the rig names no feet"}, written
+    assert "foot_skate: not calibrated: the rig names no feet" in said.splitlines(), said
+    printed = verdicts([clip], 0, "--thresholds", str(footless.with_suffix(".yaml")), "--rigs-dir", str(footless))
+    assert [v["judge"] for v in printed] == rest, printed
+
+    written, _ = calibration(_footless(tmp_path / "half", "Biped"))
+    quads = sum(r.skeleton == "Quad" for r in CorpusIndex.load(synthetic.ROOT / "index.jsonl").records)
+    assert written["judges"]["foot_skate"]["clips"] == quads, written
+    assert "not_calibrated" not in written, written
 
     unknown = tmp_path / "unknown.yaml"
     unknown.write_text(yaml.safe_dump({"judges": {"no_such_judge": {"threshold": 1.0}}}))
@@ -1038,6 +1114,18 @@ def test_judge_takes_a_checkpoint(anytop_run, modiffae_run, tmp_path, request, c
     stdout, stderr = judge(2, "--checkpoint", text)
     lines = stderr.splitlines()
     assert not stdout and len(lines) == 2 and lines[0] == f"checkpoint: {text}" and str(text) in lines[1], stderr
+
+    footless = _footless(tmp_path / "rigs", rigs[0])
+    for checkpoint, code, judged in ((old, (0, 1), None), (tmp_path / "diverged.ckpt", 1, False)):
+        stdout, stderr = judge(code, "--checkpoint", checkpoint, "--n-samples", 1, "--rigs-dir", footless)
+        printed = [json.loads(line) for line in stdout.splitlines()]
+        assert [v["clip"] for v in printed if v["judge"] == "foot_skate"] == [f"{rigs[1]}__sample_000"], printed
+        per_rig = [sum(v["clip"] == f"{rig}__sample_000" for v in printed) for rig in rigs]
+        assert per_rig == [len(JUDGES.names()) - 1, len(JUDGES.names())], printed
+        line = next(line for line in stderr.splitlines() if line.startswith("foot_skate: "))
+        assert line.endswith(", 1 not judged: the rig names no feet"), stderr
+        if judged is False:
+            assert all(v["value"] is None and v["pass"] is False for v in printed), printed
 
     stdout, stderr = judge(0, clip)
     assert [json.loads(line)["judge"] for line in stdout.splitlines()] == JUDGES.names(), stdout

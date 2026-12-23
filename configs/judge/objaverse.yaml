@@ -7,12 +7,6 @@ judges:
     clips: 9558
     measured: 6.936914413935746e-16
     source: default
-  foot_skate:
-    threshold: 0.1
-    unit: bone lengths per frame
-    clips: 9558
-    measured: 0.0
-    source: default
   frozen_motion:
     threshold: 0.1306
     unit: bone lengths
@@ -37,3 +31,5 @@ judges:
     clips: 9558
     measured: 1.4169290659209186
     source: corpus
+not_calibrated:
+  foot_skate: the rig names no feet
