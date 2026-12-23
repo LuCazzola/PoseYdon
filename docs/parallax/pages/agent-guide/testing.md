@@ -124,11 +124,14 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
 - `test_judges`, once per judge, on `synthetic` only. `poseydon judge` must pass a clean clip on every judge and exit 0.
   The same clip with the break that `BREAKS` names must fail that judge and exit 1. `BREAKS` also names the other judges
   that may fail on that break. `poseydon.api.judge` must give what the command prints.
+  On a rig that names no feet, `foot_skate` must give no verdict, and its count line must give the clips as not judged.
 - `test_judge_takes_a_checkpoint`, on `synthetic` only. `poseydon judge --checkpoint` must judge the clips it generates
   from the newest checkpoint of a folder, and count them per judge. A model with NaN weights must fail every judge, and
   a `modiffae` checkpoint or a file that is no checkpoint must exit 2.
+  A rig that names no feet must get no `foot_skate` verdict on its generated clips, from a sound or a diverged model.
 - `test_thresholds_come_from_the_corpus`, on `synthetic` only. `poseydon judge --calibrate` writes one entry per judge,
   and the corpus's clips must pass each written threshold at its percentile. `--thresholds` must change a verdict.
+  When no rig names feet, the file must have no `foot_skate` entry and must name it under `not_calibrated`.
 - `test_judge_reads_what_sample_and_export_write`: on each rig, a clip of `poseydon sample` and its two BVH exports
   (`source` and `prepared`) must get the same verdicts, with values within 1e-6. A clip that is not finite fails every
   judge. A file that names no rig, holds no motion or has another suffix exits 2, with a line that says why.

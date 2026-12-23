@@ -162,6 +162,8 @@ poseydon judge samples/Dog__sample_000.anim.npz --corpus data/truebones
 Each answer is one JSON line: the clip, the judge, the value, the threshold, and pass or fail. The
 command exits 1 when a clip fails.
 
+A judge with nothing to measure on a character gives no line. `foot_skate` needs the feet that the character's manifest names.
+
 Each judge has a first threshold. To measure the thresholds on your own corpus, run this command:
 
 ```bash
@@ -171,6 +173,8 @@ poseydon judge --calibrate --corpus data/truebones --out thresholds.yaml
 A measured threshold is a value that 99% of the corpus's own clips pass. To judge with the file, add
 `--thresholds thresholds.yaml` to the command. Sometimes the measured value of a judge is almost zero.
 That judge then keeps its first threshold, and the file says `source: default`.
+
+A judge with nothing to measure gets no threshold in the file. The file names it under `not_calibrated`.
 
 To judge a trained model, give the command its checkpoint or its run folder:
 
@@ -186,6 +190,9 @@ The folder `judged` gets the clips, `verdicts.jsonl` and the file counts.txt. It
 
 The command counts the verdicts of each judge. One count line is `jitter: 2 clips, 2 passed, 0 failed`.
 The command exits 1 when a clip fails.
+
+The count line also says how many clips the judge did not judge, and why. One such line is
+`foot_skate: 0 clips, 0 passed, 0 failed, 2 not judged: the rig names no feet`.
 
 A folder with no checkpoint gives a message and exit code 0. A clip takes about 5 seconds to make on a CPU.
 On a large corpus, name the characters with `--rig`.

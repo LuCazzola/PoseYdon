@@ -190,11 +190,17 @@ def _verdict_lines(verdicts: list[dict]) -> str:
     return "".join(json.dumps(v) + "\n" for v in verdicts)
 
 
-def _count_lines(verdicts: list[dict]) -> list[str]:
+def _count_lines(verdicts: list[dict], not_judged: list[dict]) -> list[str]:
     from poseydon.api import counts
 
-    return [f"{judge}: {n['clips']} clips, {n['passed']} passed, {n['failed']} failed"
-            for judge, n in counts(verdicts).items()]
+    lines = []
+    for judge, n in counts(verdicts, not_judged).items():
+        line = f"{judge}: {n['clips']} clips, {n['passed']} passed, {n['failed']} failed"
+        if n["not_judged"]:
+            reasons = dict.fromkeys(record["reason"] for record in not_judged if record["judge"] == judge)
+            line += f", {n['not_judged']} not judged: {'; '.join(reasons)}"
+        lines.append(line)
+    return lines
 
 
 def _write(lines: str, out: str | Path | None) -> None:
@@ -229,7 +235,7 @@ def _judge_checkpoint(args: argparse.Namespace) -> int:
     )
     verdicts = result["verdicts"]
     report = [f"skipped {rig}: {' '.join(reason.splitlines())}" for rig, reason in result["skipped"].items()]
-    report += _count_lines(verdicts)
+    report += _count_lines(verdicts, result["not_judged"])
     if out is None:
         _write(_verdict_lines(verdicts), None)
     else:
@@ -258,11 +264,15 @@ def _judge(args: argparse.Namespace) -> int:
         if args.calibrate:
             written = calibrate(args.corpus, layout=args.layout, rigs_dir=args.rigs_dir)
             _write(yaml.safe_dump(written, sort_keys=False), args.out)
+            for name, reason in written.get("not_calibrated", {}).items():
+                print(f"{name}: not calibrated: {reason}", file=sys.stderr)
             return 0
+        not_judged: list[dict] = []
         verdicts = judge(args.clips, args.corpus, args.rig[0] if args.rig else None, layout=args.layout,
-                         representation=args.representation, rigs_dir=args.rigs_dir, thresholds=args.thresholds)
+                         representation=args.representation, rigs_dir=args.rigs_dir, thresholds=args.thresholds,
+                         not_judged=not_judged)
         _write(_verdict_lines(verdicts), args.out)
-        for line in _count_lines(verdicts):
+        for line in _count_lines(verdicts, not_judged):
             print(line, file=sys.stderr)
     except (LookupError, ValueError, OSError, ManifestError) as error:
         # One line: what `torch.load` says of a file that is no checkpoint runs over many.
@@ -460,7 +470,7 @@ def main(argv: list[str] | None = None) -> int:
              "ignores it",
     )
     judge.add_argument("--calibrate", action="store_true",
-                       help="measure every clip of the corpus and write each judge's threshold as YAML, instead of "
+                       help="measure every clip of the corpus and write the judges' thresholds as YAML, instead of "
                             "judging clips")
     judge.add_argument("--thresholds", default=None, metavar="FILE",
                        help="a file `--calibrate` wrote; default: each judge's own threshold")
