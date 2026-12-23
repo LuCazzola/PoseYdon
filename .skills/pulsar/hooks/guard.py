@@ -48,6 +48,7 @@ starting agent sessions without connectors.
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -150,10 +151,43 @@ def is_protected(root, rel_path, agent=True):
     return own or any(matches(rel_path, p) for p in project_paths(root))
 
 
+def small_file(path):
+    """The text of a plain file that is no link, or ""."""
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
+            return os.fsdecode(handle.read(10_000)) if stat.S_ISREG(os.fstat(handle.fileno()).st_mode) else ""
+    except OSError:
+        return ""
+
+
 def git(root, *args):
-    result = subprocess.run(
-        ["git", "-C", root, *args], capture_output=True, text=True, check=False
-    )
+    """Git's answer about a folder, or "". The guard runs outside the sandbox, and a command can name a
+    repository that the session made: its configuration could name programs that git starts. So
+    git gets a git folder made for this question, with no configuration, and takes only the
+    objects and the branches from the repository."""
+    top = os.path.realpath(root)
+    while not os.path.lexists(os.path.join(top, ".git")):
+        if top == os.path.dirname(top):
+            return ""
+        top = os.path.dirname(top)
+    own = os.path.join(top, ".git")
+    if os.path.isfile(own):  # a second working tree
+        own = os.path.join(top, small_file(own).removeprefix("gitdir:").strip())
+    common = os.path.join(own, small_file(os.path.join(own, "commondir")).strip())
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    with tempfile.TemporaryDirectory(prefix="pulsar-git-") as made:
+        for name, text in (("config", "[core]\n\trepositoryformatversion = 0\n\tbare = false\n"),
+                           ("HEAD", small_file(os.path.join(own, "HEAD")))):
+            with open(os.path.join(made, name), "w", errors="surrogateescape") as handle:
+                handle.write(text)
+        for name in ("objects", "refs", "packed-refs", "shallow"):
+            if os.path.exists(os.path.join(common, name)):
+                os.symlink(os.path.realpath(os.path.join(common, name)), os.path.join(made, name))
+        env.update(GIT_DIR=made, GIT_WORK_TREE=top, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ATTR_NOSYSTEM="1")
+        try:
+            result = subprocess.run(["git", *args], cwd=root, env=env, capture_output=True, text=True, check=False, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
