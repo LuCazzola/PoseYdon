@@ -4,12 +4,14 @@ Every file here has exactly one writer. Stage 1 owns preproc.npz and
 the prepared BVH; this stage owns skeleton.npz, stats.npz, the clip .npz and the
 index. Only stats.npz depends on the feature schema, so changing `features:`
 re-runs one pass over already-prepared motion rather than rebuilding a corpus.
+With an explicit `out`, this stage puts a copy of `preproc.npz` and `manifest.yaml` there.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import json
+import shutil
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -60,7 +62,8 @@ class BuildConfig:
     #: The dataset's `labels.contact`, the thresholds `foot_contact` reads.
     contact: Mapping | None = None
     relabel: bool = False
-    #: Where `skeleton.npz` and `stats.npz` go: `rigs`, or `out/rigs` with an explicit `out`.
+    #: Where `skeleton.npz` and `stats.npz` go: `rigs`, or `out/rigs` with an explicit `out`, beside copies of
+    #: `manifest.yaml` and `preproc.npz`.
     rig_out: Path = field(init=False, repr=False)
 
     @classmethod
@@ -149,7 +152,8 @@ def build_skeleton(config: BuildConfig, rig: str) -> None:
     """Write ``skeleton.npz``: the rig's offsets, parents, names and reduction map, and stage 1's rig constants.
 
     The offsets come from the prepared rest clip, which `rest_action` names. Prepared clips of one rig share
-    their offsets, so any clip would give the same.
+    their offsets, so any clip would give the same. With an `out` apart from `rigs`, the rig's `manifest.yaml`
+    and `preproc.npz` are copied beside it.
     """
     manifest = config.manifest(rig)
     rest = BVH.read(
@@ -196,6 +200,12 @@ def build_skeleton(config: BuildConfig, rig: str) -> None:
 
     out = config.rig_out / rig
     out.mkdir(parents=True, exist_ok=True)
+    # `skeleton.npz` holds this preproc.npz's constants, so the two go together and `out` is a whole corpus.
+    for name in ("manifest.yaml", "preproc.npz"):
+        source, copy = config.rigs / rig / name, out / name
+        if not (copy.exists() and copy.samefile(source)):
+            copy.unlink(missing_ok=True)
+            shutil.copyfile(source, copy)
     np.savez_compressed(out / "skeleton.npz", **payload)
 
 
