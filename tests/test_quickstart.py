@@ -38,6 +38,7 @@ from poseydon.config import SampleConfig, TrainConfig, load, load_data
 from poseydon.core.batch import Masks
 from poseydon.core.registry import entry_of
 from poseydon.data.collate import collate
+from poseydon.data.dataset import MotionDataset
 from poseydon.export.rig import RigRecord
 from poseydon.features import reconstruct
 from poseydon.io.bvh import BVH
@@ -602,6 +603,34 @@ def test_rig_matches_the_dataset(request):
         Rig.from_files(source / "rest.bvh", [], manifest)
 
 
+def test_corpus_dataset_matches_build_dataset(request):
+    """`MotionDataset.from_corpus` gives the items `build_dataset` gives for the same seed."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("`from_corpus` is compared with the config path on the synthetic corpus")
+    plain = MotionDataset.from_corpus(synthetic.ROOT)
+    # 40 is the default window.
+    built = build_dataset(load(TrainConfig, "train", ["--data", synthetic.NAME, "--conditioners",
+                                                     "[topology, tpose, norm_stats]", "--augmentations", "[]",
+                                                     "--data.loader.window.length", "40"]), split="train")
+    assert len(plain) == len(built) > 0
+    for i in range(len(built)):
+        got, want = plain[i], built[i]
+        np.testing.assert_array_equal(got.features, want.features, err_msg=f"item {i}: features")
+        for name in ("spec", "start", "source_length", "rig"):
+            assert getattr(got, name) == getattr(want, name), f"item {i}: {name}"
+        assert got.cond.keys() == want.cond.keys(), f"item {i}: cond keys"
+        for key, value in want.cond.items():
+            pairs = value if isinstance(value, dict) else {key: value}
+            mine = got.cond[key] if isinstance(value, dict) else {key: got.cond[key]}
+            assert mine.keys() == pairs.keys(), f"item {i}: cond[{key}] keys"
+            for part, tensor in pairs.items():
+                assert torch.equal(mine[part], tensor), f"item {i}: cond[{key}][{part}]"
+
+    first, second = (rig.name for rig in synthetic.RIGS)
+    one = MotionDataset.from_corpus(synthetic.ROOT, index=CorpusIndex.load(synthetic.ROOT / "index.jsonl").without(skeletons=[second]))
+    assert {one[i].rig for i in range(len(one))} == {first}
+
+
 def test_a_rig_without_a_training_clip_is_refused(request, tmp_path):
     """A rig whose clips all have one frame gets no statistics: stage 2 refuses it, and `Rig.load` says why.
 
@@ -646,6 +675,32 @@ def test_a_rig_without_a_training_clip_is_refused(request, tmp_path):
 
 GUIDE = Path("docs/parallax/pages/user-guide/index.md")
 SNIPPET_LINES = 15
+# The test's own code around the training snippet: it keeps each total loss and the weights before the first step.
+TRAINING_PROLOGUE = """
+from poseydon.training.task import MotionTask
+
+_forward, _totals, _first = MotionTask.forward, [], []
+
+def _watched(self, batch):
+    if not _first:
+        _first.append((self, [p.detach().clone() for p in self.parameters()]))
+    loss = _forward(self, batch)
+    _totals.append(float(loss.detach()))
+    return loss
+
+MotionTask.forward = _watched
+"""
+TRAINING_EPILOGUE = """
+import math
+import sys
+
+assert _totals, "the loop computed no loss"
+assert all(math.isfinite(v) for v in _totals), f"a loss is not finite: {_totals}"
+_task, _before = _first[0]
+assert any(not torch.equal(p, q) for p, q in zip(_task.parameters(), _before)), "the loop changed no weight"
+assert "lightning" not in sys.modules, "the snippet imported lightning"
+assert "poseydon.config" not in sys.modules, "the snippet imported poseydon.config"
+"""
 
 
 def test_guide_snippets(tmp_path, monkeypatch):
@@ -661,6 +716,12 @@ def test_guide_snippets(tmp_path, monkeypatch):
     for number, block in enumerate(blocks, 1):
         count = sum(1 for line in block.splitlines() if line.strip())
         assert count <= SNIPPET_LINES, f"snippet {number} has {count} lines, {SNIPPET_LINES} at most"
+    loops = [number for number, block in enumerate(blocks, 1) if "optimizer.step()" in block]
+    assert len(loops) == 1, f"{GUIDE}: `#own-python` has {len(loops)} blocks that call `optimizer.step()`, not one"
+    training = blocks[loops[0] - 1]
+    assert "poseydon.config" not in training and "yaml" not in training, "the training snippet reads a config"
+    # It runs on its own, at the end.
+    blocks.remove(training)
 
     python = tmp_path / "venv" / "bin" / "python"
     for step in (["uv", "build", "--wheel", "-o", str(tmp_path / "dist")],
@@ -713,3 +774,12 @@ def test_guide_snippets(tmp_path, monkeypatch):
         extent = np.ptp(want[0], axis=0).max()
         np.testing.assert_allclose(back.to_animation().global_positions()[:, keep], want[:, keep], rtol=0,
                                    atol=TOL * extent, err_msg=f"{what}: joint positions")
+
+    # The training snippet reads a whole corpus, not one character, so it runs once. `conftest.py` builds the corpus
+    # only for its own dataset, so the test builds it here.
+    synthetic.build()
+    empty = tmp_path / "training"
+    shutil.copytree(synthetic.ROOT, empty / "corpus")
+    code = TRAINING_PROLOGUE + training + TRAINING_EPILOGUE
+    run = subprocess.run([python, "-c", code], cwd=empty, env=env, capture_output=True, text=True, check=False)
+    assert run.returncode == 0, f"snippet {loops[0]}: {run.stderr[-500:]}"

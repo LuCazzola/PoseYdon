@@ -306,6 +306,10 @@ def resolve(manifest: SkeletonManifest, names: Sequence[str]) -> ResolvedSkeleto
     return ResolvedSkeleton(manifest=manifest, facing_indices=facing, foot_indices=feet)
 
 
+#: The contact thresholds of every shipped dataset.
+DEFAULT_CONTACT = {"max_height": 0.30, "max_speed": 0.044721359549995794}
+
+
 def contact_defaults(contact: Mapping | None) -> dict:
     """A dataset's ``labels.contact`` as `SkeletonManifest.load` defaults."""
     if contact is None:
