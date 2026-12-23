@@ -212,7 +212,9 @@ def decode_positions(
         device=device,
         generator=generator,
     )
-    return sample.anim.global_positions()
+    # Not `sample.anim`, which is None for a method without rotations: this raises, and names the ones to use.
+    subject = sample.subject
+    return sample.reconstructor.anim(sample.features, subject.normalizer.spec, subject.template).global_positions()
 
 
 def run_retarget(

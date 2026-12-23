@@ -41,7 +41,7 @@ from poseydon.ops.retarget import Retarget
 from poseydon.process.base import PROCESSES, Process
 from poseydon.process.flow import FlowMatching
 from poseydon.rig import DEFAULT_CONTACT, PreparedClip, Rig
-from poseydon.sampling.base import SAMPLERS, Sampler
+from poseydon.sampling.base import SAMPLERS, Control, Sampler
 from poseydon.sampling.diffusion import DDIM
 from poseydon.sampling.flow import Euler
 from poseydon.training.recipe import ABSENT, DEFAULT_RECONSTRUCT, _select, reconstruct_of, recipe_from_checkpoint
@@ -145,10 +145,12 @@ def run_operation(
     samples: int = 1,
     device: torch.device | str = "cpu",
     generator: torch.Generator | None = None,
+    controls: Sequence[Control] = (),
 ) -> list[Sampled]:
     """``samples`` samples of ``operation`` on ``subject``, each ``frames`` frames long.
 
     The one place that samples. ``model`` is on ``device`` already. It seeds nothing: `MotionPipeline.run` does.
+    ``controls`` are the caller's own, and run at each step after the operation's.
     """
     reconstructor = RECONSTRUCTORS.build(reconstruct)
     # One sample takes the conditioning as it is: a user's conditioner may give a payload `_tile` cannot repeat.
@@ -161,7 +163,7 @@ def run_operation(
         out = operation.run(
             model=model, process=process, sampler=sampler,
             shape=(samples, joints, subject.normalizer.spec.dim, frames), cond=cond.to(device), device=device,
-            generator=generator, masks=masks.to(device),
+            generator=generator, masks=masks.to(device), controls=controls,
         )
     return [
         Sampled(
@@ -175,7 +177,11 @@ def run_operation(
 class MotionPipeline:
     """A trained model with what turns its output into motion.
 
-    ``model``, ``process``, ``sampler``, ``conditioners`` and ``reconstruct`` are plain attributes: replace any.
+    ``model``, ``process`` and ``sampler`` are plain attributes: put in an object of your own, a subclass of
+    `Denoiser`, `Process` or `Sampler`, with no registration. The model must be in ``eval()`` mode. ``conditioners``
+    is a list of `Conditioner` objects, and ``reconstruct`` is a registered name or its config. `generate`,
+    `inbetween`, `blend` and `retarget` take ``controls``: your own `Control` objects, which run at each step after the
+    ones the method uses itself. A loss of your own goes into a `MotionTask`.
     ``blocks`` and ``prepare`` say what a `Rig` must be made with, and `rig` makes one that way.
     """
 
@@ -304,7 +310,9 @@ class MotionPipeline:
             contact=None if recipe.contact is None else dataclasses.asdict(recipe.contact),
         )
 
-    def generate(self, rig: Rig, *, frames: int = 40, seed: int = 0) -> RigidBodyAnimation:
+    def generate(
+        self, rig: Rig, *, frames: int = 40, seed: int = 0, controls: Sequence[Control] = (),
+    ) -> RigidBodyAnimation:
         """``frames`` frames of new motion for ``rig``; the same ``seed`` gives the same clip.
 
         The clip stands on the joints the model sees, in the standard form, starting at the origin, as `Rig.recover`
@@ -315,10 +323,11 @@ class MotionPipeline:
             raise ValueError(f"frames must be at least 1, not {frames}")
         self._refuse_autoencoder("generate: it denoises around a clip's own latent, and `generate` gives it no clip")
         self._check(rig)
-        return self._run(Generate(), rig, frames, seed)
+        return self._run(Generate(), rig, frames, seed, controls=controls)
 
     def inbetween(
         self, rig: Rig, clip: PreparedClip, *, head: int, tail: int, seed: int = 0, keep_last: bool = True,
+        controls: Sequence[Control] = (),
     ) -> RigidBodyAnimation:
         """``clip``, a prepared clip of ``rig``, with its first ``head`` and last ``tail`` frames held and the rest new.
 
@@ -335,11 +344,12 @@ class MotionPipeline:
             "in-between: it denoises around a clip's own latent, and `inbetween` only holds frames of its clip")
         batch = self._batch(rig, clip, keep_last)
         operation = Inbetween.from_endpoints(batch.x, self.process, head, tail)
-        return self._run(operation, rig, batch.n_frames, seed, fps=clip.anim.fps)
+        return self._run(operation, rig, batch.n_frames, seed, fps=clip.anim.fps, controls=controls)
 
     def blend(
         self, rig: Rig, reference: PreparedClip, target: PreparedClip, *, reference_rig: Rig | None = None,
         target_rig: Rig | None = None, schedule: str = "ease", seed: int = 0, keep_last: bool = True,
+        controls: Sequence[Control] = (),
     ) -> RigidBodyAnimation:
         """``reference`` cross-faded into ``target``, sampled on ``rig``, by a model with an encoder (`modiffae`).
 
@@ -358,10 +368,11 @@ class MotionPipeline:
         operation = BlendClips("reference", "target", schedule=schedule)
         operation.bind(batches.__getitem__)
         frames = min(batch.n_frames for batch in batches.values())
-        return self._run(operation, rig, frames, seed, fps=reference.anim.fps)
+        return self._run(operation, rig, frames, seed, fps=reference.anim.fps, controls=controls)
 
     def retarget(
         self, rig: Rig, content: PreparedClip, content_rig: Rig, *, seed: int = 0, keep_last: bool = True,
+        controls: Sequence[Control] = (),
     ) -> RigidBodyAnimation:
         """The motion of ``content``, a prepared clip of ``content_rig``, on ``rig``, by a model with an encoder.
 
@@ -377,18 +388,19 @@ class MotionPipeline:
         # `poseydon retarget` draws its noise from a generator of its own.
         generator = torch.Generator(device=self.device).manual_seed(seed)
         return self._run(Retarget(batch.x, batch.cond), rig, batch.n_frames, seed, fps=content.anim.fps,
-                         generator=generator)
+                         generator=generator, controls=controls)
 
     def run(
         self, operation: Operation, subject: Subject, *, frames: int, samples: int = 1, seed: int = 0,
-        generator: torch.Generator | None = None,
+        generator: torch.Generator | None = None, controls: Sequence[Control] = (),
     ) -> list[Sampled]:
         """``samples`` samples of any `Operation` on ``subject``, one built from a config included; the same ``seed``
         gives the same samples, and torch's random state is left as it was.
 
         It does not check how the subject was prepared: `generate`, `inbetween`, `blend` and `retarget` are the checked
         calls for a `Rig`. The conditioning comes from the subject, so ``pipe.conditioners`` has no effect here.
-        ``generator`` draws the sampler's noise in place of the seeded default one.
+        ``generator`` draws the sampler's noise in place of the seeded default one. ``controls`` run at each step after
+        the operation's own.
         """
         device = self.device
         cuda = device.type == "cuda"
@@ -403,6 +415,7 @@ class MotionPipeline:
             return run_operation(
                 operation, subject, model=self.model, process=self.process, sampler=self.sampler,
                 reconstruct=self.reconstruct, frames=frames, samples=samples, device=device, generator=generator,
+                controls=controls,
             )
 
     def _refuse_autoencoder(self, cannot: str) -> None:
@@ -438,16 +451,21 @@ class MotionPipeline:
 
     def _run(
         self, operation: Operation, rig: Rig, frames: int, seed: int, *, fps: float | None = None,
-        generator: torch.Generator | None = None,
+        generator: torch.Generator | None = None, controls: Sequence[Control] = (),
     ) -> RigidBodyAnimation:
         """``frames`` frames of ``operation`` sampled on ``rig``, back as motion at ``fps``."""
         reconstructor = RECONSTRUCTORS.build(self.reconstruct)
         if not reconstructor.produces_rotations:
             raise ValueError(f"`{reconstructor.name}` yields no rotations, so no clip: use `fk` or `positions_ik`")
 
+        cond = self._cond(rig)
+        # No conditioner gives CLEAN_MOTION: `_refuse_autoencoder` judges it, and `blend` and `retarget` do without it.
+        self.model.check_conditioners(set(cond.payloads) | {CLEAN_MOTION})
         template = rig.template if fps is None else dataclasses.replace(rig.template, fps=fps)
-        subject = Subject(template=template, normalizer=rig.normalizer, cond=self._cond(rig))
-        return self.run(operation, subject, frames=frames, seed=seed, generator=generator)[0].anim
+        subject = Subject(template=template, normalizer=rig.normalizer, cond=cond)
+        return self.run(
+            operation, subject, frames=frames, seed=seed, generator=generator, controls=controls,
+        )[0].anim
 
     def _rules(self, otherwise: Sequence = ()) -> Sequence:
         """The reduce rules the recipe holds, else ``otherwise``."""

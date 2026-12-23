@@ -10,18 +10,18 @@ Each takes the config its command loads (`poseydon.config.load` with the same ``
     clips = sample(load(SampleConfig, "sample", ["--data", "truebones"]), checkpoint=run / "checkpoints" / "last.ckpt")
     export(clips[0], corpus="data/truebones", rig="Dog", out="dog.bvh", representation="source")
 
-`judge` takes the files `sample` and `export` write, and no config.
+`judge` takes the files `sample` and `export` write, and no config; `calibrate` measures its thresholds on a corpus.
 """
 
 from __future__ import annotations
 
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from poseydon.build.run import prepare
 
-__all__ = ["export", "judge", "prepare", "sample", "train"]
+__all__ = ["calibrate", "export", "judge", "prepare", "sample", "train"]
 
 
 def train(config, out: str | Path = "runs", resume: str | Path | None = None, progress_bar: bool = True) -> Path:
@@ -218,6 +218,7 @@ def judge(
     layout: str = "rot6d_joint",
     representation: str | None = None,
     rigs_dir: str | Path | None = None,
+    thresholds: str | Path | Mapping | None = None,
 ) -> list[dict]:
     """Every registered judge's verdict on each of ``clips`` (``.npz`` or BVH), with no reference clip.
 
@@ -227,10 +228,11 @@ def judge(
     ``rig`` is the clips' rig in the prepared ``corpus``; without it, each file's name gives it (``<rig>__...`` from
     `sample`, ``...__to__<rig>`` from ``retarget``), else its folder's. ``representation`` is the space the clips stand
     in, ``"prepared"`` or ``"source"``; without it, an ``.npz`` is prepared and a BVH is found out from its joints and
-    size. ``layout`` and ``rigs_dir`` are `export`'s. Raises `ValueError` for a file that cannot be judged, with no
-    verdict on the others: a list with a hole would read as a pass.
+    size. ``layout`` and ``rigs_dir`` are `export`'s. ``thresholds`` is a file `calibrate` wrote, or what it returned; a
+    judge it does not name, and every judge without it, keeps its own threshold. Raises `ValueError` for a file that
+    cannot be judged, with no verdict on the others: a list with a hole would read as a pass.
     """
-    from poseydon.judge import JUDGES, judge_clip, stands_in_source
+    from poseydon.judge import JUDGES, judge_clip, read_thresholds, stands_in_source
     from poseydon.rig import Rig
 
     if representation not in (None, "prepared", "source"):
@@ -238,7 +240,9 @@ def judge(
     if isinstance(clips, (str, Path)):
         clips = [clips]
     folder = Path(rigs_dir) if rigs_dir is not None else Path(corpus) / "rigs"
-    judges = {name: JUDGES.build(name) for name in JUDGES.names()}
+    given = {} if thresholds is None else read_thresholds(thresholds)
+    judges = {name: JUDGES.get(name)(threshold=given[name]) if name in given else JUDGES.build(name)
+              for name in JUDGES.names()}
     rigs: dict[str, Rig] = {}
     if rig is None:
         known = sorted((m.parent.name for m in folder.glob("*/manifest.yaml")), key=len, reverse=True)
@@ -263,6 +267,40 @@ def judge(
             for kind, (one, value, passed) in zip(judges, results)
         ]
     return verdicts
+
+
+def calibrate(corpus: str | Path, *, layout: str = "rot6d_joint", rigs_dir: str | Path | None = None) -> dict:
+    """Every registered judge's threshold, measured on the clips of the prepared ``corpus``.
+
+    Returns ``{"date", "percentile", "judges": {name: entry}}``, each entry `poseydon.judge.calibrate`'s; `judge`
+    takes it as ``thresholds``. Every indexed clip counts, those a data config leaves out of training (``filter:``) too.
+    A clip that is not finite is left out, and the entry's ``clips`` shows it. ``layout`` and ``rigs_dir`` are
+    `export`'s. Raises `ValueError` for an index with no clip and for a clip that cannot be judged.
+    """
+    from datetime import date
+
+    from poseydon.build.index import CorpusIndex
+    from poseydon.judge import JUDGES, PERCENTILE
+    from poseydon.judge import calibrate as calibrate_judge
+
+    index = Path(corpus) / "index.jsonl"
+    rigs: dict[str, list[Path]] = {}
+    for record in CorpusIndex.load(index).records:
+        rigs.setdefault(record.skeleton, []).append(Path(corpus) / record.path)
+    if not rigs:
+        raise ValueError(f"{index}: no clip to calibrate on")
+    values: dict[str, list] = {name: [] for name in JUDGES.names()}
+    # One rig at a time, so only one is in memory.
+    for name, clips in rigs.items():
+        for verdict in judge(clips, corpus, name, representation="prepared", layout=layout, rigs_dir=rigs_dir):
+            values[verdict["judge"]].append(verdict["value"])
+    entries = {}
+    for name, measured in values.items():
+        try:
+            entries[name] = calibrate_judge(JUDGES.build(name), measured)
+        except ValueError as error:
+            raise ValueError(f"{name}: {error}") from error
+    return {"date": date.today().isoformat(), "percentile": PERCENTILE, "judges": entries}
 
 
 def _read_motion(path: Path):

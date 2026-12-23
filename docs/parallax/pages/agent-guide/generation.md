@@ -44,6 +44,13 @@ MoDiffAE's semantic latent is `(T, B, 1, C)`, and a latent laid out otherwise pa
 own axis. `Blend`, like `Retarget`, raises a `TypeError` on a model with no `encode`
 (AnyTop): nothing there reads the mixed latent, so sampling would return unblended motion.
 
+`Operation.run` takes the caller's own controls as `controls=`, and they run after the
+operation's (`src/poseydon/ops/base.py`). `MotionPipeline`'s four methods and
+`MotionPipeline.run` take `controls=` and pass them on to it. An operation that overrides `run`
+must pass them on. Before they sample, the four methods for a `Rig` call the model's
+`check_conditioners`, so a replaced model that needs a conditioner the recipe has not is a
+`ValueError`. `MotionPipeline.run`, which the commands call, does not call it.
+
 ## A config names clips, Python passes tensors
 
 `poseydon sample` builds `operation:` from the config (`src/poseydon/api.py`) and hands it to

@@ -160,7 +160,17 @@ poseydon judge samples/Dog__sample_000.anim.npz --corpus data/truebones
 ```
 
 Each answer is one JSON line: the clip, the judge, the value, the threshold, and pass or fail. The
-command exits 1 when a clip fails. The thresholds are first values, not yet measured on each corpus.
+command exits 1 when a clip fails.
+
+Each judge has a first threshold. To measure the thresholds on your own corpus, run this command:
+
+```bash
+poseydon judge --calibrate --corpus data/truebones --out thresholds.yaml
+```
+
+A measured threshold is a value that 99% of the corpus's own clips pass. To judge with the file, add
+`--thresholds thresholds.yaml` to the command. Sometimes the measured value of a judge is almost zero.
+That judge then keeps its first threshold, and the file says `source: default`.
 
 A clip with rotations from `poseydon sample` has rigid bones. Bone-length drift finds other files,
 such as one whose joints translate.
@@ -175,7 +185,7 @@ items:
     value: C2b C3 C4
   - label: quality judges
     value: 6
-  - label: thresholds measured on each corpus
-    value: none
+  - label: corpora with measured thresholds
+    value: 1
     tone: lead-2
 ```

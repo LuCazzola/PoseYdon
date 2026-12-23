@@ -69,7 +69,7 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   `HELD` of the clip's frames, root-relative, as a fraction of its extent. Last the model generates on each rig. Every
   exported file must have the source rig's structure and the frame count asked.
 - `test_pipeline_matches_sample`, on `synthetic` only: `MotionPipeline.generate` gives the clip `poseydon sample`
-  writes, on both rigs, and another seed gives another clip. In `test_guide_snippets`, the block that calls
+  writes, on both rigs, and another seed gives another clip. In `test_guide_snippets`, the first block that calls
   `pipe.generate` must give an `Animation` on the rig and one on the source rig, with the asked frames. The block that
   calls `pipe.inbetween`, `pipe.blend` and `pipe.retarget` gives each result on its rig, with the frames of its input
   clip. Neither block may leave a new file in the folder.
@@ -78,14 +78,19 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   another seed gives another clip. With the default, each result has its input's frames. The frames `inbetween` holds
   are within `HELD_FK` of the clip's under `fk` and within `HELD` under the recorded reconstruction; the tail is
   compared with each side's root XZ taken off. The middle is new.
+  `decode_positions` refuses a reconstruction without rotations, with the reason.
 - `test_pipeline_operations_refuse`, on `synthetic` only: a model without an encoder, MoDiffAE in-betweening, a rig or
   a clip prepared by another chain, impossible `head` and `tail` counts, and a one-frame clip with `keep_last=False`.
 - `test_pipeline_refusals`, on `synthetic` only: what a `MotionPipeline` refuses, a checkpoint with no recorded chain,
   and one trained with joint names.
 - `test_commands_run_through_the_pipeline`, on `synthetic` only: with no checkpoint, `poseydon sample` writes three
   finite and different samples, and `MotionPipeline.from_config` with `generate` gives the clip it writes for one,
-  within `SAME`, and the untrained weights are those the config's seed gives. `--reconstruct.type positions` writes positions only. The command and `from_config` refuse a
-  checkpoint of another recipe, and no file is written. `from_config` keeps the `prepare` chain the checkpoint records.
+  within `SAME`, and the untrained weights are those the config's seed gives. `--reconstruct.type positions` writes
+  positions only. The command and `from_config` refuse a checkpoint of another recipe, and no file is written.
+  `from_config` keeps the `prepare` chain the checkpoint records.
+- `test_pipeline_takes_own_parts`, on `synthetic` only: a control given to `generate`, `inbetween`, `blend` or
+  `retarget` runs at every step, after the operation's own. A model put into the pipeline is refused by a method that
+  cannot use it, with the reason.
 - `test_rig_matches_the_dataset`: a `Rig` made from the raw files and one loaded from the prepared corpus give the
   features `MotionDataset` gives, on every moving clip of `synthetic`. A loaded one gives them on `synthetic_glb` too,
   whose chain reorders the joints (`bfs_order`), on the clips no `clips:` op cut. There `Rig.restore` must also bring
@@ -100,6 +105,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   the built wheel in an empty folder, and the clip the first one restores is compared with its source.
   The training block runs once, on a copy of the corpus. Each loss of its loop must be finite, the weights must change,
   and it must import neither `lightning` nor `poseydon.config`.
+  The block that imports `mine` runs once, beside the block that defines those parts, saved as the module `mine`; the
+  user's model, sampler, control and loss must each record a call.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
   once per command and through the whole quickstart (prepare, train, sample, export), once as
   commands, once as Python through `poseydon.api`, and once as commands on a model, a prepare stage and a clip op the user
@@ -112,6 +119,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
 - `test_judges`, once per judge, on `synthetic` only. `poseydon judge` must pass a clean clip on every judge and exit 0.
   The same clip with the break that `BREAKS` names must fail that judge and exit 1. `BREAKS` also names the other judges
   that may fail on that break. `poseydon.api.judge` must give what the command prints.
+- `test_thresholds_come_from_the_corpus`, on `synthetic` only. `poseydon judge --calibrate` writes one entry per judge,
+  and the corpus's clips must pass each written threshold at its percentile. `--thresholds` must change a verdict.
 - `test_judge_reads_what_sample_and_export_write`: on each rig, a clip of `poseydon sample` and its two BVH exports
   (`source` and `prepared`) must get the same verdicts, with values within 1e-6. A clip that is not finite fails every
   judge. A file that names no rig, holds no motion or has another suffix exits 2, with a line that says why.
