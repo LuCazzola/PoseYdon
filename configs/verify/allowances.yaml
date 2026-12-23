@@ -1,3 +1,13 @@
 # Only the owner edits this file: an agent may propose an allowance, never add one.
-# {Rig: {clip: [{check, joint, budget, reason}]}}
-{}
+# {Rig: {clip: [{check, joint, file, budget, reason}]}}
+32b24ee2dcc94671afadca8760492cef:
+  Armature_whale:
+    - {check: C5-stretch, file: 4_roundtrip.glb, budget: 3.4, reason: "the clip animates the scale of tail1_5, which an Animation does not hold (#266)"}
+    - {check: C5-area, file: 4_roundtrip.glb, budget: 3.4, reason: "as above"}
+055bc4984e454927a7af7589400e1e6a:
+  Scene_Object_6:
+    - {check: C5-stretch, file: 4_roundtrip.glb, budget: 36, reason: "the clip animates the scale of front_shin.L_05, which an Animation does not hold (#266)"}
+669a862f57bbceb71e850bad_fbx:
+  Take_001:
+    - {check: C5-stretch, file: 4_roundtrip.glb, budget: 13, reason: "the clip animates the scale of legAAIFL, which an Animation does not hold (#266)"}
+    - {check: C5-area, file: 4_roundtrip.glb, budget: 31, reason: "as above"}
