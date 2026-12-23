@@ -65,16 +65,23 @@ class RetargetResult:
     """
 
     npz: Path
-    anim: Path  # the generated animation itself, lossless (`Animation.load`)
+    #: the generated animation itself, lossless (`Animation.load`)
+    anim: Path
     bvh: Path
     mp4: Path
 
-    predicted_positions: np.ndarray   # (F, J, 3) as the model predicted them
-    solved_positions: np.ndarray      # (F, J, 3) after reconstruction
-    latent: torch.Tensor              # (F, 1, 1, C) the z_sem that was injected
-    target_anim: RigidBodyAnimation   # what was generated, on the target rig
-    content_anim: RigidBodyAnimation  # the clip it was encoded from
-    reconstruct: str                  # the method actually used
+    #: (F, J, 3) as the model predicted them
+    predicted_positions: np.ndarray
+    #: (F, J, 3) after reconstruction
+    solved_positions: np.ndarray
+    #: (F, 1, 1, C) the z_sem that was injected
+    latent: torch.Tensor
+    #: what was generated, on the target rig
+    target_anim: RigidBodyAnimation
+    #: the clip it was encoded from
+    content_anim: RigidBodyAnimation
+    #: the method actually used
+    reconstruct: str
 
     @property
     def paths(self) -> tuple[Path, Path, Path, Path]:

@@ -31,7 +31,8 @@ class Block:
 class FeatureSpec:
     """Ordered block layout of the per-joint feature vector."""
 
-    blocks: tuple[tuple[str, int], ...]  # (name, width), in order
+    #: (name, width), in order
+    blocks: tuple[tuple[str, int], ...]
 
     def __post_init__(self) -> None:
         names = [name for name, _ in self.blocks]

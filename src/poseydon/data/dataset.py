@@ -36,17 +36,22 @@ class ClipView:
     anim: RigidBodyAnimation
     resolved: ResolvedSkeleton
     normalizer: Normalizer
-    rest_frame: np.ndarray  # (J, D) normalized rest pose describing this rig
-    clip: str  # record.clip_id, for a conditioner that needs to name the clip
-    rig: str   # record.skeleton, likewise
-    root: Path  # the corpus, for a conditioner that reads its caches
+    #: (J, D) normalized rest pose describing this rig
+    rest_frame: np.ndarray
+    #: record.clip_id, for a conditioner that needs to name the clip
+    clip: str
+    #: record.skeleton, likewise
+    rig: str
+    #: the corpus, for a conditioner that reads its caches
+    root: Path
 
 
 @dataclass(frozen=True)
 class Item:
     """One windowed sample, before collation."""
 
-    features: np.ndarray  # (T, J, D) normalized
+    #: (T, J, D) normalized
+    features: np.ndarray
     spec: FeatureSpec
     start: int
     source_length: int

@@ -53,7 +53,8 @@ class Source(ABC):
     rig or clip that cannot be read; stage 1 reports it and goes on."""
 
     def __init__(self) -> None:
-        self.dropped: dict[str, str] = {}   # "Rig-action" -> why `clips` or the rig's grouping left it out
+        #: "Rig-action" -> why `clips` or the rig's grouping left it out
+        self.dropped: dict[str, str] = {}
 
     @abstractmethod
     def rigs(self, data) -> list[str]: ...
@@ -214,9 +215,11 @@ def armature_of(d) -> _Armature:
         while j >= 0:
             out.append(j)
             j = int(parents[j])
-        return out  # j, its parent, ..., the scene root
+        # j, its parent, ..., the scene root
+        return out
 
-    root_of: dict[int, int] = {}   # bone -> topmost bone of its tree
+    # bone -> topmost bone of its tree
+    root_of: dict[int, int] = {}
     for j in np.flatnonzero(bone):
         up = chain(int(j))
         top = max(i for i, k in enumerate(up) if bone[k])
@@ -255,7 +258,8 @@ def _local(world: np.ndarray, parents: np.ndarray) -> np.ndarray:
     throughout) would otherwise shrink its children's offsets by its scale while
     the root's translation stays in world units, so the body moved 5 times too far."""
     world = world.copy()
-    world[..., :3, :3] = rotation_part(unmirrored(world[..., :3, :3]))   # a mirrored node's turn, one axis off
+    # a mirrored node's turn, one axis off
+    world[..., :3, :3] = rotation_part(unmirrored(world[..., :3, :3]))
     local = world.copy()
     has = parents >= 0
     local[..., has, :, :] = np.linalg.inv(world[..., parents[has], :, :]) @ world[..., has, :, :]
@@ -348,12 +352,14 @@ class FbxCache(Source):
             for a in self._actions[species]:
                 try:
                     armatures[a] = armature_of(self._load(species, a, world=False))
-                except ValueError as error:   # `clip` raises the same for this action
+                except ValueError as error:
+                    # `clip` raises the same for this action
                     self.dropped[f"{species}-{a}"] = str(error)
             if not armatures:
                 raise ValueError(f"{species}: no clip could be loaded from the cache")
             groups = Counter(frozenset(x.names) for x in armatures.values())
-            key = max(groups, key=lambda g: groups[g])   # first-inserted wins a tie
+            # first-inserted wins a tie
+            key = max(groups, key=lambda g: groups[g])
             first = next(a for a, x in armatures.items() if frozenset(x.names) == key)
             self._rigs[species] = (armatures[first], first)
             self.dropped_trees[species] = armatures[first].dropped_trees
@@ -411,7 +417,8 @@ class FbxCache(Source):
         armature, first = self._rig(manifest.name)
         d = self._load(manifest.name, first, world=False)
         if not len(d["skin_mesh"]):
-            return {}   # no skin mesh: every joint unskinned, as UniMate treats it (None is a BVH, no skin information)
+            # no skin mesh: every joint unskinned, as UniMate treats it (None is a BVH, no skin information)
+            return {}
         rows = slice(None) if self.skin_meshes == "all" else [int(np.argmax(d["skin_vertices"]))]
         top = d["skin_max"][rows].max(axis=0)
         return {n: float(top[k]) for n, k in zip(armature.names, armature.nodes)}

@@ -74,12 +74,18 @@ class AnyTopLayer(nn.Module):
 
     def forward(
         self,
-        x: torch.Tensor,  # (B, T, J, C)
-        timestep: torch.Tensor,  # (B, C)
-        hops: torch.Tensor,  # (B, J, J)
-        edges: torch.Tensor,  # (B, J, J)
-        spatial_mask: torch.Tensor | None,  # (B, 1, J, J)
-        temporal_mask: torch.Tensor | None,  # (B*J, T+1, T+1) or None
+        # (B, T, J, C)
+        x: torch.Tensor,
+        # (B, C)
+        timestep: torch.Tensor,
+        # (B, J, J)
+        hops: torch.Tensor,
+        # (B, J, J)
+        edges: torch.Tensor,
+        # (B, 1, J, J)
+        spatial_mask: torch.Tensor | None,
+        # (B*J, T+1, T+1) or None
+        temporal_mask: torch.Tensor | None,
     ) -> torch.Tensor:
         batch, frames, joints, channels = x.shape
         x = x + self.timestep(timestep)[:, None, None, :]
@@ -164,8 +170,10 @@ class AnyTop(Denoiser):
 
     def forward(
         self,
-        z_t: torch.Tensor,  # (B, J, D, T)
-        t: torch.Tensor,  # (B,)
+        # (B, J, D, T)
+        z_t: torch.Tensor,
+        # (B,)
+        t: torch.Tensor,
         cond: Cond,
         masks: Masks | None = None,
     ) -> Prediction:
@@ -181,7 +189,8 @@ class AnyTop(Denoiser):
         tokens = self._embed(x, self.embed_root, self.embed_joint)
 
         # The rest pose becomes an extra leading frame describing the skeleton.
-        rest = cond["tpose"].to(device)[:, None]  # (B, 1, J, D)
+        # rest: (B, 1, J, D)
+        rest = cond["tpose"].to(device)[:, None]
         rest_tokens = self._embed(rest, self.embed_rest_root, self.embed_rest_joint)
         tokens = torch.cat([rest_tokens, tokens], dim=1)
 
@@ -229,7 +238,8 @@ class AnyTop(Denoiser):
         frames: int,
         device: torch.device,
     ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
-        spatial = masks.spatial().to(device) if masks is not None else None  # (B, 1, J, J)
+        # spatial: (B, 1, J, J)
+        spatial = masks.spatial().to(device) if masks is not None else None
 
         override = cond.get(TEMPORAL_VALID)
         if override is None and masks is None and not self.temporal_window:
@@ -249,7 +259,8 @@ class AnyTop(Denoiser):
             # rather than one model quietly adopting the other's convention.
             pair = temporal_pair_mask(frame_valid, self.temporal_window, rest_attends_all=True)
 
-        temporal = pair.repeat_interleave(joints, dim=0)  # (B * J, T+1, T+1)
+        # temporal: (B * J, T+1, T+1)
+        temporal = pair.repeat_interleave(joints, dim=0)
         # MultiheadAttention wants an additive float mask when it is not bool.
         return spatial, torch.zeros_like(temporal, dtype=torch.float32).masked_fill(
             ~temporal, MASK_FILL

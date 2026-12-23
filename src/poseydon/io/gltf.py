@@ -252,7 +252,8 @@ class GLB:
             span = keys[hi] - keys[lo]
             u = np.where(span > 0, (time - keys[lo]) / np.where(span > 0, span, 1.0), 0.0).clip(0.0, 1.0)[:, None]
             if mode == "STEP":
-                u = np.floor(u)   # the earlier key until the next one is reached
+                # the earlier key until the next one is reached
+                u = np.floor(u)
             if path == "rotation":
                 a = values / np.linalg.norm(values, axis=-1, keepdims=True)
                 value[path][:, node] = _slerp(a[lo], a[hi], u)
@@ -384,20 +385,24 @@ class GLB:
                 k = driven[j]
                 aim = space[:3, :3] @ Rotation.from_quat(rotations[:, k]).as_matrix()
                 where = (space @ np.append(positions[:, k], np.ones((anim.n_frames, 1)), axis=1)[..., None])[..., 0]
-                sc = _decompose(local[None])[2]   # the asset's local scale; the world turn is solved under it
+                # the asset's local scale; the world turn is solved under it
+                sc = _decompose(local[None])[2]
                 mirror = mirror_signs(first[j, :3, :3])
                 q = Rotation.from_matrix(_solve_rotation(above[:, :3, :3], rotation_part(aim), sc[0] * mirror)).as_quat()
                 t = (np.linalg.inv(above) @ where[..., None])[:, :3, 0]
                 world[:, j] = above @ _trs(t, q, np.broadcast_to(sc[0], t.shape))
-                q[1:] *= np.cumprod(np.where((q[1:] * q[:-1]).sum(-1) < 0, -1.0, 1.0))[:, None]   # no long-way slerp
+                # no long-way slerp
+                q[1:] *= np.cumprod(np.where((q[1:] * q[:-1]).sum(-1) < 0, -1.0, 1.0))[:, None]
                 channels += [(int(j), "translation", t), (int(j), "rotation", q)]
             else:
                 world[:, j] = above @ local
                 if j not in animated and (p >= 0 or not moved):
-                    continue   # its own transform already
+                    # its own transform already
+                    continue
                 t, q, sc = _decompose(local[None])
             node = doc["nodes"][j]
-            node.pop("matrix", None)   # an animated node must be TRS
+            # an animated node must be TRS
+            node.pop("matrix", None)
             node.update(translation=t[0].tolist(), rotation=q[0].tolist(), scale=sc[0].tolist())
         arrays += [v.astype(np.float32) for _, _, v in channels]
 
@@ -408,7 +413,8 @@ class GLB:
             doc.setdefault("bufferViews", []).append({"buffer": 0, "byteOffset": len(blob), "byteLength": a.nbytes})
             accessor = {"bufferView": len(doc["bufferViews"]) - 1, "componentType": 5126, "count": len(a),
                         "type": "SCALAR" if a.ndim == 1 else {3: "VEC3", 4: "VEC4"}[a.shape[1]]}
-            if a.ndim == 1:   # the spec requires an input's bounds
+            # the spec requires an input's bounds
+            if a.ndim == 1:
                 accessor.update(min=[float(a.min())], max=[float(a.max())])
             doc["accessors"].append(accessor)
             blob += a.tobytes()
@@ -434,7 +440,8 @@ class GLB:
         for old in sorted(set(_refs(doc))):
             view = doc["bufferViews"][old]
             at = view.get("byteOffset", 0)
-            blob += b"\0" * ((at - len(blob)) % 4)   # an accessor's alignment holds against its view's offset mod 4
+            # an accessor's alignment holds against its view's offset mod 4
+            blob += b"\0" * ((at - len(blob)) % 4)
             index[old] = len(views)
             views.append({**view, "byteOffset": len(blob)})
             blob += self.blob[at: at + view["byteLength"]]

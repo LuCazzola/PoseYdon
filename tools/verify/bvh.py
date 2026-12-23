@@ -37,7 +37,8 @@ def _line(id: str, ok: bool, evidence: Evidence | None, note: str, value=None, l
 
 def _b1(file: Path, source: Path, kind: str) -> Check | None:
     if kind != "bvh":
-        return None  # no user BVH to match: not applicable, so a meshless BVH can PASS on its joints
+        # no user BVH to match: not applicable, so a meshless BVH can PASS on its joints
+        return None
     want, got = _layout(source), _layout(file)
     notes = [f"line {i}: {a!r} -> {b!r}" for i, (a, b) in enumerate(zip(want, got)) if a != b][:3]
     if len(want) != len(got):
@@ -71,14 +72,16 @@ def _b2(file: Path, source: Path, kind: str, tol: float) -> Check:
         names = scene.names
     finally:
         scene.close()
-    if world is None:  # a bone length is no stand-in: vendor rigs animate position channels, so it changes with the clip
+    # a bone length is no stand-in: vendor rigs animate position channels, so it changes with the clip
+    if world is None:
         return Check("B2-joints", Status.NOT_RUN, evidence, where=where,
                      note=f"the source FBX has {len(numbers)} frames, the file {len(pos)}: it is not the file's own clip")
     common = [(got.names.index(n), names.index(n)) for n in got.names if n in names]
     if not common:
         return Check("B2-joints", Status.NOT_RUN, evidence, where=where, note="no joint of the file is named in the source")
     a, b = pos[:, [c[0] for c in common]], world[..., :3, 3][:, [c[1] for c in common]]
-    s, r, t = similarity(a.reshape(-1, 3), b.reshape(-1, 3))  # one similarity for units and axes, then every frame
+    # one similarity for units and axes, then every frame
+    s, r, t = similarity(a.reshape(-1, 3), b.reshape(-1, 3))
     error = np.linalg.norm(s * a @ r.T + t - b, axis=-1)
     worst = float(error.max() / extent(b[0])) if np.isfinite(error).all() else np.nan
     return _line("B2-joints", worst <= tol, evidence, f"world positions after one similarity (scale {s:.5g}) over {len(common)} joints", worst, tol, where)
@@ -96,7 +99,8 @@ def _b3(file: Path, case: Case, cfg: dict) -> Check:
     record = RigRecord.load(root, case.rig, rigs_dir=Path(data.paths.rigs))
     bvh = BVH.read(file)
     anim = bvh.to_animation()
-    held = (*record.fixed, *(n for n, spec in zip(bvh.names, bvh.channels) if not any("rotation" in c for c in spec)))  # a BVH has no rotation for these
+    # a BVH has no rotation for these
+    held = (*record.fixed, *(n for n, spec in zip(bvh.names, bvh.channels) if not any("rotation" in c for c in spec)))
     with tempfile.TemporaryDirectory() as tmp:
         driven = Path(tmp) / "driven.fbx"
         FBX.from_animation(anim, record.asset, fixed=held).write(driven)

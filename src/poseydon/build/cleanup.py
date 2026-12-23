@@ -202,7 +202,8 @@ class PruneUnskinned(PrepareStage):
                 if not found:
                     return count
                 j, chain = found[0], set(found)
-                while kids[j][0] in chain:   # deepest first
+                # deepest first
+                while kids[j][0] in chain:
                     j = kids[j][0]
                 remove(rest.names[j], "passthrough")
                 count += 1
@@ -236,7 +237,8 @@ class PruneUnskinned(PrepareStage):
         removed = [str(n) for n in params["removed"]]
         recorded = params.get("rotations")
         if recorded is not None and len(recorded) != anim.n_frames:
-            recorded = None   # another clip's record
+            # another clip's record
+            recorded = None
         # A removed joint above a kept one stays at its bind: its turn is in that
         # joint's offset, which a rigid clip holds as the bind composed it.
         above_kept = set()
@@ -307,7 +309,8 @@ class BfsOrder(PrepareStage):
     def fit(self, anim: Animation, resolved: Any) -> dict[str, np.ndarray]:
         kids = _children(anim.parents)
         size = np.ones(anim.n_joints, dtype=np.int64)
-        for j in range(anim.n_joints - 1, 0, -1):   # parents precede children
+        # parents precede children
+        for j in range(anim.n_joints - 1, 0, -1):
             size[anim.parents[j]] += size[j]
         length = np.linalg.norm(anim.offsets, axis=-1)
         order, queue = [], [0]

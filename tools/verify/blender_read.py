@@ -45,7 +45,8 @@ def read_bvh(path: str, frames: list[int]) -> dict[str, np.ndarray]:
     """Joint heads in world space at ``frames`` (0-based) from Blender's BVH importer, as ``positions`` (F, J, 3)."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     real = builtins.open
-    builtins.open = lambda f, mode="r", *a, **k: real(f, mode.replace("U", ""), *a, **k)  # the importer opens with "rU", gone in Python 3.11
+    # the importer opens with "rU", gone in Python 3.11
+    builtins.open = lambda f, mode="r", *a, **k: real(f, mode.replace("U", ""), *a, **k)
     try:
         bpy.ops.import_anim.bvh(filepath=path)
     finally:
@@ -63,7 +64,8 @@ def main(run: Path) -> None:
     case = json.loads((run / "case.json").read_text())
     jobs = {**case["files"], "1_source": case["clip_fbx"]}
     if any(p.endswith(".bvh") for p in case["files"].values()):
-        jobs.pop("1_source")  # a BVH has no mesh to read
+        # a BVH has no mesh to read
+        jobs.pop("1_source")
     (run / "blender").mkdir(exist_ok=True)
     for name, path in jobs.items():
         frames = case["source_frames"] if name == "1_source" else [0] if name == "5_zero" else case["frames"]

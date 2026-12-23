@@ -83,8 +83,10 @@ class InputProcess(nn.Module):
         read "joint 7 at frame 12 is hidden", not find a hole where a token
         should be. The decoder passes neither argument.
         """
-        x = x.permute(3, 0, 1, 2)  # (T, B, J, D)
-        tpose = tpose.unsqueeze(0)  # (1, B, J, D)
+        # x: (T, B, J, D)
+        x = x.permute(3, 0, 1, 2)
+        # tpose: (1, B, J, D)
+        tpose = tpose.unsqueeze(0)
 
         motion = torch.cat(
             [self.root_embedding(x[:, :, 0:1]), self.joint_embedding(x[:, :, 1:])], dim=2
@@ -257,7 +259,8 @@ class SemanticEncoder(nn.Module):
 
         projected = self.projection_head(pooled)
         if self.kl_layer is None:
-            return projected.unsqueeze(2), {}  # (T+1, B, 1, C)
+            # returns (T+1, B, 1, C) and no extras
+            return projected.unsqueeze(2), {}
         latent, terms = self.kl_layer(projected)
         return latent.unsqueeze(2), terms
 

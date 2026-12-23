@@ -56,10 +56,14 @@ CONFIGS = _configs()
 
 @dataclass(kw_only=True)
 class Paths:
-    raw: str                            # vendor files, never edited: raw/source/<Rig>/
-    root: str                           # the prepared corpus: clips/<Rig>/, rigs/<Rig>/
-    rigs: str                           # one directory per rig: manifest.yaml + its built files
-    index: str                          # one row per trainable clip
+    #: vendor files, never edited: raw/source/<Rig>/
+    raw: str
+    #: the prepared corpus: clips/<Rig>/, rigs/<Rig>/
+    root: str
+    #: one directory per rig: manifest.yaml + its built files
+    rigs: str
+    #: one row per trainable clip
+    index: str
 
 
 @dataclass(kw_only=True)
@@ -207,7 +211,8 @@ def load(schema: type[C], name: str | Path, args: Sequence[str] = (), configs: P
     raw = override(raw, args, configs)
     for block in (raw, raw.get("data")):
         if isinstance(block, dict):
-            if isinstance(block.get("custom_imports"), str):   # `--custom_imports my.module`
+            # `--custom_imports my.module`
+            if isinstance(block.get("custom_imports"), str):
                 block["custom_imports"] = [block["custom_imports"]]
             import_custom(block.get("custom_imports"))
     return draccus.decode(schema, raw)

@@ -25,11 +25,16 @@ class Case:
     skin_fbx: Path
     frames: np.ndarray
     source_frames: np.ndarray
-    window: tuple[int, int, int] | None = None  # the clip's recorded (start, stop, step) over the vendor keys
-    floor: bool = False  # the file is the source clip written with no preparation (`build --floor`)
-    run: Path | None = None  # the run directory, where `blender_read.py` leaves its output and the sheets go
-    sheets: list[Path] = field(default_factory=list)  # written by C2a, C2b and C4
-    draw_sheets: bool = True  # `judge(sheets=False)` turns them off
+    # the clip's recorded (start, stop, step) over the vendor keys
+    window: tuple[int, int, int] | None = None
+    # the file is the source clip written with no preparation (`build --floor`)
+    floor: bool = False
+    # the run directory, where `blender_read.py` leaves its output and the sheets go
+    run: Path | None = None
+    # written by C2a, C2b and C4
+    sheets: list[Path] = field(default_factory=list)
+    # `judge(sheets=False)` turns them off
+    draw_sheets: bool = True
 
 
 @dataclass
@@ -40,9 +45,12 @@ class LossRecord:
 
     stages: list[str]
     params: dict[str, dict]
-    asset: Path  # the FBX the returned file is written onto
-    bind_of: Path | None  # the file whose bind is the dataset's rest pose; None where the asset's pose is it
-    reduction: tuple[str, ...] = ()  # the stages that are the reduction's rules: the model view, not the prepared clip
+    # the FBX the returned file is written onto
+    asset: Path
+    # the file whose bind is the dataset's rest pose; None where the asset's pose is it
+    bind_of: Path | None
+    # the stages that are the reduction's rules: the model view, not the prepared clip
+    reduction: tuple[str, ...] = ()
 
 
 def loss_record(case: Case) -> LossRecord:
@@ -60,7 +68,8 @@ def loss_record(case: Case) -> LossRecord:
     if "promote_root" in params:
         params["promote_root"] = {"chain": [str(n) for n in promote["names"][:-1]],
                                   "dead": [str(n) for n in promote["dead_names"]]}
-    if "enforce_rigid" in params:   # `4_roundtrip` is restored with the clip's own record, where it has one
+    # `4_roundtrip` is restored with the clip's own record, where it has one
+    if "enforce_rigid" in params:
         own = record.clip_params.get(case.action, {}).get("enforce_rigid", {})
         params["enforce_rigid"] = {"replayed": "dropped" in own}
     prune = record.params.get("prune_unskinned")
@@ -82,7 +91,8 @@ def loss_record(case: Case) -> LossRecord:
             params[rule]["rotations"].append(list(op.rotation))
     if "fold_into_root" in params:
         params["fold_into_root"]["relative"] = "rest_relative" in stages
-    if "drop_still" in params:  # up_axis, then face_rest_axis, conjugated every recorded local rotation
+    # up_axis, then face_rest_axis, conjugated every recorded local rotation
+    if "drop_still" in params:
         turn = Rotation.identity()
         for stage in ("up_axis", "face_rest_axis"):
             if stage in record.params:
@@ -116,13 +126,17 @@ class ZeroRecord:
     stages: tuple[str, ...]
     rest: Path
     joints: tuple[str, ...]
-    facing: tuple[tuple[str, str], ...]  # (right, left) pairs
+    # (right, left) pairs
+    facing: tuple[tuple[str, str], ...]
     extra_yaw_deg: float
     up_axis: str
     ground: str | None
-    fixed: tuple[str, ...]  # joints a file holds by structure (`RigRecord.fixed`)
-    space: np.ndarray  # the 4x4 similarity `RigRecord.placement` puts the zero in
-    rest_pose: Path | None  # the manifest's authored or vendor rest-pose BVH
+    # joints a file holds by structure (`RigRecord.fixed`)
+    fixed: tuple[str, ...]
+    # the 4x4 similarity `RigRecord.placement` puts the zero in
+    space: np.ndarray
+    # the manifest's authored or vendor rest-pose BVH
+    rest_pose: Path | None
 
 
 def zero_clip(record):

@@ -77,7 +77,8 @@ def _differences(want: _Read, got: _Read, want_clip: Inventory, tol: float,
         _close(want.mesh_bind[k], got.mesh_bind[k], tol) for k in want.mesh_bind
     ):
         out.append("mesh bind matrices differ")
-    if not timed:  # the zero file is one pose, not a clip
+    # the zero file is one pose, not a clip
+    if not timed:
         return out
     if window is not None:
         vendor, count = want_clip.frames, g.frames[1] - g.frames[0] + 1
@@ -104,7 +105,8 @@ def c1_inventory(case: Case, tol: float, run: dict | None = None) -> list[Check]
     for name, path in case.files.items():
         try:
             got = _read(path)
-            timing = replace(clip.inventory, frames=got.inventory.frames) if name == "file" else clip.inventory  # a `file` run has no clip to count against
+            # a `file` run has no clip to count against
+            timing = replace(clip.inventory, frames=got.inventory.frames) if name == "file" else clip.inventory
             found = _differences(reference, got, timing, tol, case.window, name != ZERO)
             unsupported += got.inventory.unsupported
         except Exception as error:  # noqa: BLE001 - an unreadable file is a problem line, not a crash
@@ -226,7 +228,8 @@ def _sheets(case: Case, stage: str, drawn: list, sampled: np.ndarray) -> None:
     worst = int(error.max(axis=1).argmax())
     for label, i in (("first", 0), ("worst", worst)):
         if label == "worst" and worst == 0:
-            continue  # the first sheet already shows it
+            # the first sheet already shows it
+            continue
         case.sheets.append(sheet(case, stage, int(sampled[i]), got[i], want[i], error[i], tris,
                                  case.run / "sheets" / f"{stage}_{label}.png"))
 
@@ -660,7 +663,8 @@ def _zero_joints(case: Case, cfg: dict, rec: ZeroRecord, file: _Joints) -> Check
     where = {"rig": case.rig, "clip": case.action}
     if rec.rest_pose is None:
         return Check("C4-joints", Status.NOT_RUN, None, where=where, note="the manifest declares no rest_pose BVH")
-    authored = rec.rest_pose.name.endswith("_authored.bvh")  # `tools/tpose_author.py`'s fixed output name
+    # `tools/tpose_author.py`'s fixed output name
+    authored = rec.rest_pose.name.endswith("_authored.bvh")
     evidence = Evidence.DERIVED if authored else Evidence.INDEPENDENT
     try:
         pose = BVH.read(rec.rest_pose).to_animation().slice(0, 1)
@@ -790,8 +794,10 @@ def c4_zero(case: Case, cfg: dict, run: dict | None = None) -> list[Check]:
             placement = _placement(rec.space, scale, rotation, shift, size, cfg, where, "C4-placement")
             _placed_sheet(case, f"{ZERO}-vs-rest", path, file, usable, np.array([[rest[n] for n in file.names]]),
                           np.zeros(1, dtype=int), rec.space)
-    if mesh is None:  # by construction: identity is not this chain's rest pose, so no mesh, placement or pose line
-        if rec.rest_pose is None:  # no rest pose at all, authored or vendor: nothing for C4-joints to hold the zero to
+    # by construction: identity is not this chain's rest pose, so no mesh, placement or pose line
+    if mesh is None:
+        # no rest pose at all, authored or vendor: nothing for C4-joints to hold the zero to
+        if rec.rest_pose is None:
             not_applicable(run if run is not None else {}, "C4-mesh, C4-placement, C4-pose, C4-joints: the chain has no rest_relative and the manifest no rest_pose, identity is not a rest pose")
             return _symmetry(case, cfg, file, usable)
         not_applicable(run if run is not None else {}, "C4-mesh, C4-placement, C4-pose: the chain has no rest_relative, identity is not a rest pose")
@@ -804,11 +810,13 @@ def c4_zero(case: Case, cfg: dict, run: dict | None = None) -> list[Check]:
 
 C5 = ("range", "stretch", "area", "bone-distance")
 LIMITS = Path("tmp/verify/limits")
-LIMITS_VERSION = 5  # bump with any change to what `_measure` computes: it invalidates every cached limit
+# bump with any change to what `_measure` computes: it invalidates every cached limit
+LIMITS_VERSION = 5
 
 
 def _frame_numbers(scene: FBX) -> np.ndarray:
-    first, last = scene.key_range()  # not `frames()`: a vendor file's time span can end a key early
+    # not `frames()`: a vendor file's time span can end a key early
+    first, last = scene.key_range()
     return np.arange(round(first), round(last) + 1)
 
 
@@ -841,7 +849,8 @@ def _mesh_ratios(skin: SkinData, world: dict[str, np.ndarray]) -> tuple[float, f
         win = weight > best[index]
         best[index[win]], dominant[index[win]] = weight[win], c
     held = dominant >= 0
-    bone = np.stack([world[n][:, :3, 3] for n in skin.links], axis=1)  # (F, C, 3)
+    # bone: (F, C, 3)
+    bone = np.stack([world[n][:, :3, 3] for n in skin.links], axis=1)
     away = np.linalg.norm(moved[:, held] - bone[:, dominant[held]], axis=-1)
     away0 = np.linalg.norm(rest[held] - skin.link_bind[dominant[held], :3, 3], axis=-1)
     change = np.nan_to_num(np.abs(away - away0) / size, nan=np.inf, posinf=np.inf).max() if held.any() else float("nan")
@@ -857,8 +866,10 @@ class _Ref:
     skins: list[SkinData]
     why: list[str]
     size: float
-    bind: dict[str, np.ndarray]  # joint -> its world matrix in the reference's bind pose
-    axis: dict[str, np.ndarray | None]  # joint -> bone axis in its own frame (towards its children), None for a leaf
+    # joint -> its world matrix in the reference's bind pose
+    bind: dict[str, np.ndarray]
+    # joint -> bone axis in its own frame (towards its children), None for a leaf
+    axis: dict[str, np.ndarray | None]
 
 
 def _reference(path: Path) -> _Ref:
@@ -958,7 +969,8 @@ def _measure(path: Path, n_frames: int, ref: _Ref, held=frozenset()) -> dict:
         except np.linalg.LinAlgError as error:
             why.append(f"mesh {skin.mesh}: a bind matrix is singular ({error})")
     if rows:
-        columns = np.array(rows).T  # a mesh with nothing to measure is NaN, and drops out unless every mesh is
+        # a mesh with nothing to measure is NaN, and drops out unless every mesh is
+        columns = np.array(rows).T
         out |= {k: float("nan") if np.isnan(c).all() else float(np.nanmax(c)) for k, c in zip(C5[1:], columns)}
     elif not why:
         why.append("the reference holds no skinned mesh")
@@ -1050,7 +1062,8 @@ def c5_sanity(file: Path, rig: str, limits: dict, run: dict | None = None) -> li
     except Exception as error:  # noqa: BLE001 - an unreadable file is NOT RUN
         return [line(k, Status.NOT_RUN, f"unreadable: {error}") for k in (*C5, "joints")]
     out = [_c5_joints(got["joints"], limits, where)]
-    if out[0].status is Status.NOT_RUN and out[0].note.startswith("no degree"):  # nothing to judge by construction
+    # nothing to judge by construction
+    if out[0].status is Status.NOT_RUN and out[0].note.startswith("no degree"):
         not_applicable(run if run is not None else {}, "C5-joints: " + out.pop().note)
     for k in C5:
         limit = limits.get("limit", {}).get(k)
@@ -1077,7 +1090,8 @@ def _c5_joints(found: dict, limits: dict, where: dict) -> Check:
     bound = limits.get("joints", {})
     unused, floor = limits["joint_params"]
     parts = ("swing", "twist", "speed")
-    todo = [(j, i) for j, m in bound.items() for i in range(3) if m[i] < unused]  # judged: from the vendor limits, not the file
+    # judged: from the vendor limits, not the file
+    todo = [(j, i) for j, m in bound.items() for i in range(3) if m[i] < unused]
     if not todo:
         return Check("C5-joints", Status.NOT_RUN, None, where=where,
                      note=f"no degree of freedom is unused by the {limits['used']} vendor clips, so nothing to judge")
@@ -1183,7 +1197,8 @@ def _c6_gap(path: Path, frames: np.ndarray, blender: Path) -> tuple[float, str, 
     error, size = np.linalg.norm(scale * a @ rotation.T + shift - b, axis=-1), max(extent(a.reshape(len(frames), -1, 3)[f]) for f in range(len(frames)))
     if not np.isfinite(error).all() or size <= 0:
         return "non-finite vertices or zero extent"
-    move = float(np.linalg.norm(shift) / (unit * size))  # shift is in Blender's units, extent in the file's
+    # shift is in Blender's units, extent in the file's
+    move = float(np.linalg.norm(shift) / (unit * size))
     return float(error.max() / size), f"fitted scale {scale:.5g} (file's units: {unit:.5g}), shift {move:.3g} of extent", float(scale / unit - 1), move
 
 
@@ -1200,7 +1215,8 @@ def c6_second_reader(case: Case, cfg: dict) -> list[Check]:
         npz = None if blender is None else blender / f"{name}.npz"
         if npz is None or not npz.is_file():
             error = None if blender is None else blender / f"{name}.error"
-            failed = error is not None and error.is_file()  # the import raised: not a quiet skip
+            # the import raised: not a quiet skip
+            failed = error is not None and error.is_file()
             out.append(Check("C6", Status.FAIL if failed else Status.NOT_RUN, Evidence.INDEPENDENT, where=where,
                              note=f"{name}: " + (f"Blender import failed: {error.read_text()}" if failed else "no Blender output: run tools/verify/blender_read.py")))
             continue
@@ -1231,6 +1247,7 @@ def c6_second_reader(case: Case, cfg: dict) -> list[Check]:
         except Exception as error:  # noqa: BLE001 - the vendor file's reading is information only
             seen = f"unreadable ({error})"
         out[0].note += f"; vendor file 1_source, information only: {seen}. Blender's importer disagrees with the SDK on vendor files; see findings"
-    for check in out:  # the owner's ruling: Blender's FBX reading is a second opinion, the source decides
+    # the owner's ruling: Blender's FBX reading is a second opinion, the source decides
+    for check in out:
         check.side = True
     return out

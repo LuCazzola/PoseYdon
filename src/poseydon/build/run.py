@@ -108,13 +108,16 @@ def prepare_rig(
         if any(stage.uses_evidence for stage in chain.stages):
             loaded = {c.action: c for c in source.clips(data, manifest)}
             evidence = RigEvidence(tuple(c.anim for c in loaded.values()), source.skin(data, manifest))
-        with warnings_module.catch_warnings(record=True) as caught:   # e.g. `ground: mesh` falling back
+        # e.g. `ground: mesh` falling back
+        with warnings_module.catch_warnings(record=True) as caught:
             warnings_module.simplefilter("always")
             rig_params = chain.fit_rig(rest, resolve(manifest, rest.names), audit=report, evidence=evidence)
-    except (ValueError, ManifestError) as error:   # e.g. a facing joint the rig cleanup removed
+    except (ValueError, ManifestError) as error:
+        # e.g. a facing joint the rig cleanup removed
         return 0, [f"{manifest.name}: {error}"], 0
     warnings.extend(str(w.message) for w in caught)
-    dropped.update(source.dropped)   # empty for `bvh_files`: `--data truebones` writes what it always did
+    # empty for `bvh_files`: `--data truebones` writes what it always did
+    dropped.update(source.dropped)
     report.dropped.update(source.dropped)
 
     # A rig-level op judges the skeleton as the clips will have it; a rest pose
@@ -133,7 +136,8 @@ def prepare_rig(
         for op in ops:
             if reason := op.rig(prepared_rest, manifest.name):
                 dropped[manifest.name] = report.dropped[manifest.name] = reason
-                shutil.rmtree(out_root / "clips" / manifest.name, ignore_errors=True)   # an earlier run's
+                # an earlier run's
+                shutil.rmtree(out_root / "clips" / manifest.name, ignore_errors=True)
                 (rig_dir / "preproc.npz").unlink(missing_ok=True)
                 report.write(rig_dir / "report.json")
                 return 0, [f"{manifest.name}: skipped, {reason}"], 0
@@ -144,13 +148,16 @@ def prepare_rig(
     clips_dir = out_root / "clips" / manifest.name
     clips_dir.mkdir(parents=True, exist_ok=True)
     clip_params: dict[str, dict] = {}
-    if own_rest:   # written as the one-frame clip `rest_action` names
+    # written as the one-frame clip `rest_action` names
+    if own_rest:
         BVH.from_animation(prepared_rest, leaf_rotations=True).write(clips_dir / f"{rest_name}.bvh")
-        clip_params[rest_name] = {   # stage 2 reads its facing like any clip's
+        # stage 2 reads its facing like any clip's
+        clip_params[rest_name] = {
             stage.name: rest_params[stage.name] for stage in chain.stages if stage.scope == CLIP
         } | {"frames": {"window": np.array((0, 1, 1))}}
 
-    cropped: set[str] = set()   # clips a `clips:` op cut, whose lowest joint is no longer the grounded one
+    # clips a `clips:` op cut, whose lowest joint is no longer the grounded one
+    cropped: set[str] = set()
     n_written = n_frames = 0
     for action in actions:
         # One bad clip must not cost a whole species: some Truebones clips are rigged unlike their own T-pose
@@ -302,7 +309,8 @@ def _sanity_check(
         forward = quat_apply(quat_inverse(yaw), forward)
         return float(np.dot(forward / np.linalg.norm(forward), _TARGET_FORWARD))
 
-    faced = bool(resolved.facing_indices)   # `facing: null`: nothing below about facing or upright applies
+    # `facing: null`: nothing below about facing or upright applies
+    faced = bool(resolved.facing_indices)
     posed_dot = facing_dot(anim.global_positions()[0], resolved.facing_indices) if faced else 1.0
     def rest_skeleton_positions(anim) -> np.ndarray:
         """``(J, 3)`` joint positions of the REST skeleton: OFFSETs, no rotations."""

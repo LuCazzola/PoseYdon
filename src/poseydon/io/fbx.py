@@ -38,7 +38,8 @@ if TYPE_CHECKING:
 
 try:
     import fbx
-except ImportError as error:  # pragma: no cover - depends on the `fbx` group
+except ImportError as error:
+    # depends on the `fbx` group
     raise ImportError(
         "poseydon.io.fbx needs the Autodesk FBX SDK for Python (2020.3, CPython 3.11): "
         "accept Autodesk's license and pip install its wheel, or in a checkout run "
@@ -146,7 +147,8 @@ class FBX:
 
     manager: object
     scene: object
-    nodes: list  # every transform node below the scene root, parents first
+    #: every transform node below the scene root, parents first
+    nodes: list
     parents: np.ndarray
 
     @classmethod
@@ -443,7 +445,8 @@ class FBX:
                 clusters[name] = tuple(links)
         scene = self.scene
         textures = (scene.GetTexture(i) for i in range(scene.GetTextureCount()))
-        first, last = self.key_range()  # not `frames()`: a vendor file's time span can end one key early
+        # not `frames()`: a vendor file's time span can end one key early
+        first, last = self.key_range()
         try:
             fps = float(self.fps)
         except ValueError:

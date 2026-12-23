@@ -30,12 +30,14 @@ class Evidence(Enum):
 class Check:
     id: str
     status: Status
-    evidence: Evidence | None  # None on a NOT RUN line that compared nothing: no evidence to label
+    # None on a NOT RUN line that compared nothing: no evidence to label
+    evidence: Evidence | None
     value: float | None = None
     limit: float | None = None
     where: dict = field(default_factory=dict)
     note: str = ""
-    side: bool = False  # reported with its status, never part of the verdict (C6: Blender's FBX reader is not the truth)
+    # reported with its status, never part of the verdict (C6: Blender's FBX reader is not the truth)
+    side: bool = False
 
 
 @dataclass
