@@ -30,12 +30,14 @@ class Evidence(Enum):
 class Check:
     id: str
     status: Status
-    evidence: Evidence | None  # None on a NOT RUN line that compared nothing: no evidence to label
+    # None on a NOT RUN line that compared nothing: no evidence to label
+    evidence: Evidence | None
     value: float | None = None
     limit: float | None = None
     where: dict = field(default_factory=dict)
     note: str = ""
-    side: bool = False  # reported with its status, never part of the verdict (C6: Blender's FBX reader is not the truth)
+    # reported with its status, never part of the verdict (C6: Blender's FBX reader is not the truth)
+    side: bool = False
 
 
 @dataclass
@@ -102,7 +104,7 @@ def not_applicable(run: dict, text: str) -> None:
 def apply_allowances(report: Report, table: dict) -> Report:
     """Turn a FAIL inside the owner's budget into ALLOWED; an entry's ``joint`` and ``file`` must equal the
     line's `where` values. ``table`` is `allowances.yaml`:
-    ``{rig: {clip: [{check, joint, budget, reason}]}}``, empty today, so nothing changes."""
+    ``{rig: {clip: [{check, joint, file, budget, reason}]}}``."""
     entries = table.get(report.run.get("rig"), {}).get(report.run.get("action"), []) or []
     if any(e["check"] == "C2a" for e in entries):
         raise ValueError("C2a takes no allowances")

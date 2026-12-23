@@ -2,7 +2,8 @@
 
 The reference skin must reproduce the SDK reading of the same file, the asset must
 name the vendor file it came from, and every mutation of a built round trip must turn
-the verifier red on the check that owns it. Needs the FBX SDK (`uv sync --group fbx`).
+the verifier red on the check that owns it. Needs the FBX SDK (`uv sync --group fbx`); a
+test that reads a corpus skips when its folder is absent (`needs_corpus`).
 """
 
 import ast
@@ -25,7 +26,20 @@ from tools.verify import checks, laws  # noqa: E402 - after the skip when the SD
 from tools.verify.report import Report, Status  # noqa: E402 - after the skip when the SDK is missing
 from tools.verify.skin import deform, extent  # noqa: E402 - after the skip when the SDK is missing
 
+#: The folders whose absence means that a corpus is not on this machine, none in git. `data/truebones` alone proves nothing: its manifests are tracked.
+CORPUS_FOLDERS = {
+    "truebones": ("data/_raw/truebones", "data/truebones/cache/rigs"),
+    "unimate": ("data/_raw/truebones", "data/_raw/UniML3D", "data/unimate/cache/rigs"),
+}
 
+
+def needs_corpus(*names: str) -> pytest.MarkDecorator:
+    """Skip a test when a folder of a corpus it reads is absent, and for no other reason: a corpus that is there but broken fails."""
+    missing = sorted({folder for name in names for folder in CORPUS_FOLDERS[name] if not Path(folder).is_dir()})
+    return pytest.mark.skipif(bool(missing), reason=f"needs a licensed corpus: no folder {', '.join(missing)}")
+
+
+@needs_corpus("truebones")
 def test_reference_skin_matches_the_sdk_reading():
     scene = fbx.FBX.read("data/truebones/cache/rigs/Camel/rest.fbx")
     for twist in (0.0, 0.4):  # at rest the world equals the bind, which hides the matrix order
@@ -518,6 +532,7 @@ def _world(path: Path) -> np.ndarray:
 
 
 @pytest.mark.parametrize("m", MUTATIONS, ids=lambda m: m.id)
+@needs_corpus("truebones")
 def test_verifier_goes_red(m, tmp_path):
     run = build("truebones", m.rig, m.clip, tmp_path)
     drawn = m.id == "wrong_yaw"  # sheets are slow: one row draws them
@@ -578,6 +593,13 @@ def test_judge_refuses_what_it_cannot_read(tmp_path, monkeypatch):
     table = {"R": {"c": [{"check": "C6", "joint": "a", "file": "x", "budget": 2.0, "reason": "t"}]}}
     done = apply_allowances(Report({"rig": "R", "action": "c"}, lines), table)
     assert [c.status for c in done.checks] == [Status.ALLOWED, Status.FAIL, Status.FAIL]
+    assert np.isnan(checks._worst_ratio(np.zeros(0), np.zeros(0), 0.0))  # nothing to measure is NaN (NOT RUN), not 1.0
+
+
+@needs_corpus("truebones")
+def test_file_case_judges_one_file_without_its_source(tmp_path):
+    from scripts import verify_motion
+
     # a truncated file against a truncated reference is two unreadable files, not two equal empty ones
     rest = Path("data/truebones/cache/rigs/Camel/rest.fbx")
     for name in ("a.fbx", "b.fbx"):
@@ -592,7 +614,6 @@ def test_judge_refuses_what_it_cannot_read(tmp_path, monkeypatch):
     assert _status(report, "C5-stretch").value is not None and _status(report, "C5-stability").status is Status.NOT_RUN
     assert _status(report, "C6").status is Status.NOT_RUN and report.verdict is not Status.PASS  # no Blender output yet
     assert "C2b" in report.run["not_applicable"]
-    assert np.isnan(checks._worst_ratio(np.zeros(0), np.zeros(0), 0.0))  # nothing to measure is NaN (NOT RUN), not 1.0
     # `--clip`: the generator's clip is the stability reference; another clip is not what the file should be
     goat = build("truebones", "Goat", None, tmp_path)
     clips = Path("data/truebones/clips/Goat")
@@ -625,6 +646,7 @@ def _fake_blender(run: Path, scale: float) -> None:
         np.savez(run / "blender" / f"{name}.npz", names=np.array(list(meshes)), **meshes)
 
 
+@needs_corpus("truebones", "unimate")
 def test_source_frames_follow_the_recorded_window(tmp_path):
     """Scorpion2's clip is trimmed by a head frame (window (1, 91, 1) over keys 0-90), so source
     frame i+1 is round-trip frame i; Bear keeps all 24 keys though the vendor's time span ends
@@ -651,7 +673,8 @@ def test_laws_import_nothing_from_the_pipeline():
     assert not {m for m in imported if m.startswith(("poseydon.build", "poseydon.export", "poseydon.features"))}
 
 
-@pytest.mark.parametrize("data, rig", [("truebones", "Goat"), ("truebones", "Dog"), ("truebones", "Horse"), ("unimate", "Tukan")])
+@pytest.mark.parametrize("data, rig", [pytest.param(data, rig, marks=needs_corpus(data)) for data, rig in
+                                       (("truebones", "Goat"), ("truebones", "Dog"), ("truebones", "Horse"), ("unimate", "Tukan"))])
 def test_laws_hold_on_a_folded_and_a_still_rig(data, rig, tmp_path):
     """Goat folds `Bip01_Pelvis` into its root (the fold is seen only through joint rotations), Dog drops still
     joints, Horse travels away from the locators its file holds at rest (`promote_root`: no C5 limit may count them),
@@ -677,6 +700,7 @@ def laws_params(case):
     return loss_record(case).params
 
 
+@needs_corpus("truebones")
 def test_a_floor_run_is_judged_against_the_source_itself(tmp_path):
     run = build("truebones", "Camel", None, tmp_path, floor=True)
     line = _status(judge(run), "C2b-untraced")
@@ -697,6 +721,7 @@ def turn_hind_leg_10deg(path: Path) -> None:
     _mutate(path, edit)
 
 
+@needs_corpus("truebones")
 def test_symmetry_lines_exist_only_where_declared(tmp_path, monkeypatch):
     """No limit, no line; a declared skeleton and mesh each give their own PASS line; a hind leg turned 10 degrees fails the skeleton."""
     from scripts import verify_motion
@@ -719,6 +744,7 @@ def test_symmetry_lines_exist_only_where_declared(tmp_path, monkeypatch):
     assert _status(after, "C4-symmetry-skeleton").status is Status.FAIL, _status(after, "C4-symmetry-skeleton")
 
 
+@needs_corpus("truebones")
 def test_bvh_files_with_and_without_a_mesh(tmp_path):
     """A vendor BVH through `bvh_checks` (directly, against its own source) and through `file` with no mesh anywhere."""
     from poseydon.config import load_data

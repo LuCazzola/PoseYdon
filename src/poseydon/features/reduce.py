@@ -356,7 +356,8 @@ def _reinsert(anim: RigidBodyAnimation, op: RemovalOp) -> RigidBodyAnimation:
     n_new = anim.n_joints + 1
 
     order = list(range(anim.n_joints))
-    order.insert(op.index, -1)  # -1 marks the joint being restored
+    # -1 marks the joint being restored
+    order.insert(op.index, -1)
 
     names = tuple(op.name if old < 0 else anim.names[old] for old in order)
     new_of = {old: new for new, old in enumerate(order) if old >= 0}

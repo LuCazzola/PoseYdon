@@ -7,7 +7,7 @@ missing, fix it here.
 
 This covers features, losses, models, processes, samplers, controls, operations,
 conditioners, augmentations, windows, IK terms and solvers, clip ops, sources, prepare
-stages and reduce rules.
+stages, reduce rules and judges.
 
 1. Write one class against the slot's base, in the package that owns the slot (see the
    [Map](map.md)).
@@ -28,6 +28,13 @@ stages and reduce rules.
    `poseydon list` shows every registry; a new one joins it in `registries()` (`src/poseydon/cli.py`), or `tests/test_rules.py` fails.
 5. A loss also declares the feature blocks it needs; a spec without them fails at the
    first training step (`LossTerm.validate` checks the names, not the space).
+6. A judge has no config slot: `poseydon judge` runs every registered one. It is a frozen
+   dataclass over `Judge` (`src/poseydon/judge.py`) with one field, `threshold`. Set `unit`
+   when its value is not in bone lengths. Set `fails_below` when a value under the threshold
+   fails, also if it overrides `passes`. Give it a break in `BREAKS`, which `test_judges`
+   (`tests/test_quickstart.py`) reads. A new judge needs a new calibration of each file in
+   `configs/judge/<dataset>.yaml`; until then it runs at its default. To write one:
+   `uv run poseydon judge --calibrate --corpus data/<dataset> --out configs/judge/<dataset>.yaml`.
 
 ## A rig in an existing dataset
 
@@ -51,7 +58,8 @@ stages and reduce rules.
    (`uv sync --group fbx`). The first defaults to `--data unimate`, so pass the dataset.
    A `.glb` source goes through both scripts without the SDK
    (`configs/data/objaverse.yaml`): its rest asset is `rest.glb`, which
-   `poseydon export --format glb` writes onto. The verifier does not read GLB yet.
+   `poseydon export --format glb` writes onto. The verifier judges it without the SDK too
+   (`scripts/verify_motion.sh --data <dataset> --rig <Rig>`).
 4. Run stage 1, then stage 2, for that rig:
    `uv run poseydon prepare --data <dataset> --rigs <Rig>`.
 5. Run the round trip on it:

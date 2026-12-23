@@ -1,6 +1,6 @@
 """BVH files as the verifier's input: B1 layout, B2 joints, B3 mesh (driven), B4 reader.
 
-A BVH carries no mesh. B3 runs only with a `Case` (a rig with an FBX skin); without one the mesh checks
+A BVH carries no mesh. B3 runs only with a `Case` (a rig with an FBX or GLB skin); without one the mesh checks
 are not claimed and the verdict rests on the joints."""
 
 from __future__ import annotations
@@ -14,9 +14,9 @@ import numpy as np
 
 from poseydon.build.prepare import similarity
 from poseydon.io.bvh import BVH
-from poseydon.io.fbx import FBX
 from tools.verify.case import Case
 from tools.verify.report import Check, Evidence, Status
+from tools.verify.scene import SeveralClips, Take, is_glb, open_scene, write_scene
 from tools.verify.skin import extent
 
 
@@ -37,7 +37,8 @@ def _line(id: str, ok: bool, evidence: Evidence | None, note: str, value=None, l
 
 def _b1(file: Path, source: Path, kind: str) -> Check | None:
     if kind != "bvh":
-        return None  # no user BVH to match: not applicable, so a meshless BVH can PASS on its joints
+        # no user BVH to match: not applicable, so a meshless BVH can PASS on its joints
+        return None
     want, got = _layout(source), _layout(file)
     notes = [f"line {i}: {a!r} -> {b!r}" for i, (a, b) in enumerate(zip(want, got)) if a != b][:3]
     if len(want) != len(got):
@@ -48,7 +49,7 @@ def _b1(file: Path, source: Path, kind: str) -> Check | None:
     return _line("B1-layout", not notes, Evidence.INDEPENDENT, "; ".join(notes), float(len(notes)), 0.0, {"file": file.name})
 
 
-def _b2(file: Path, source: Path, kind: str, tol: float) -> Check:
+def _b2(file: Path, source: Path, kind: str, tol: float, animation: tuple[int, ...] | None = None) -> Check:
     got, pos = _positions(file)
     evidence = Evidence.DERIVED if "cache/repaired/" in source.as_posix() else Evidence.INDEPENDENT
     where = {"file": file.name}
@@ -64,28 +65,33 @@ def _b2(file: Path, source: Path, kind: str, tol: float) -> Check:
         worst = float(error.max() / extent(ref[0])) if finite else np.nan
         at = want.names[int(error.max(axis=0).argmax())] if finite else "a non-finite position"
         return _line("B2-joints", worst <= tol, evidence, f"world positions, worst at {at}", worst, tol, where)
-    scene = FBX.read(source)
+    try:
+        scene = open_scene(Take(source, animation))
+    except SeveralClips as error:
+        return Check("B2-joints", Status.NOT_RUN, evidence, where=where, note=str(error))
     try:
         numbers = scene.frames()
         world = scene.world(numbers) if len(numbers) == len(pos) else None
         names = scene.names
     finally:
         scene.close()
-    if world is None:  # a bone length is no stand-in: vendor rigs animate position channels, so it changes with the clip
+    # a bone length is no stand-in: vendor rigs animate position channels, so it changes with the clip
+    if world is None:
         return Check("B2-joints", Status.NOT_RUN, evidence, where=where,
-                     note=f"the source FBX has {len(numbers)} frames, the file {len(pos)}: it is not the file's own clip")
+                     note=f"the source {'GLB' if is_glb(source) else 'FBX'} has {len(numbers)} frames, the file {len(pos)}: it is not the file's own clip")
     common = [(got.names.index(n), names.index(n)) for n in got.names if n in names]
     if not common:
         return Check("B2-joints", Status.NOT_RUN, evidence, where=where, note="no joint of the file is named in the source")
     a, b = pos[:, [c[0] for c in common]], world[..., :3, 3][:, [c[1] for c in common]]
-    s, r, t = similarity(a.reshape(-1, 3), b.reshape(-1, 3))  # one similarity for units and axes, then every frame
+    # one similarity for units and axes, then every frame
+    s, r, t = similarity(a.reshape(-1, 3), b.reshape(-1, 3))
     error = np.linalg.norm(s * a @ r.T + t - b, axis=-1)
     worst = float(error.max() / extent(b[0])) if np.isfinite(error).all() else np.nan
     return _line("B2-joints", worst <= tol, evidence, f"world positions after one similarity (scale {s:.5g}) over {len(common)} joints", worst, tol, where)
 
 
 def _b3(file: Path, case: Case, cfg: dict) -> Check:
-    """The file's joints drive the rig's reference skin through `FBX.from_animation`, and C5's mesh limits
+    """The file's joints drive the rig's reference skin written onto its rest asset (`write_scene`), and C5's mesh limits
     judge that: `driven` evidence, a probe the verifier made. Joints with no rotation channels (leaves) stay at the asset's rest."""
     from poseydon.config import load_data  # noqa: PLC0415 - the pipeline loads only when this check runs
     from poseydon.export import RigRecord  # noqa: PLC0415 - the pipeline loads only when this check runs
@@ -96,10 +102,11 @@ def _b3(file: Path, case: Case, cfg: dict) -> Check:
     record = RigRecord.load(root, case.rig, rigs_dir=Path(data.paths.rigs))
     bvh = BVH.read(file)
     anim = bvh.to_animation()
-    held = (*record.fixed, *(n for n, spec in zip(bvh.names, bvh.channels) if not any("rotation" in c for c in spec)))  # a BVH has no rotation for these
+    # a BVH has no rotation for these
+    held = (*record.fixed, *(n for n, spec in zip(bvh.names, bvh.channels) if not any("rotation" in c for c in spec)))
     with tempfile.TemporaryDirectory() as tmp:
-        driven = Path(tmp) / "driven.fbx"
-        FBX.from_animation(anim, record.asset, fixed=held).write(driven)
+        driven = Path(tmp) / f"driven{record.asset.suffix}"
+        write_scene(anim, record.asset, driven, fixed=held, embed_textures=False)
         lines = [c for c in c5_sanity(driven, case.rig, rig_limits(case.data_name, case.rig, cfg)) if c.id != "C5-joints"]
     bad = [c for c in lines if c.status is not Status.PASS]
     status = Status.FAIL if any(c.status is Status.FAIL for c in bad) else Status.NOT_RUN if bad or not lines else Status.PASS
@@ -128,13 +135,13 @@ def _b4(file: Path, blender: Path | None, tol: float) -> Check:
                  f"{len(common)} joints, {len(frames)} frames, fitted scale {s:.6g}", worst, tol, where)
 
 
-def bvh_checks(file: Path, source: Path, kind: Literal["bvh", "fbx"], case: Case | None, cfg: dict,
-               blender: Path | None = None) -> list[Check]:
-    """B1 layout, B2 joints, B4 reader of a BVH ``file`` against its ``source`` (a BVH, or the FBX it came from), and
-    B3 mesh when ``case`` names a rig with an FBX skin. ``blender`` is `blender_read.py`'s output for the file.
+def bvh_checks(file: Path, source: Path, kind: Literal["bvh", "fbx", "glb"], case: Case | None, cfg: dict,
+               blender: Path | None = None, animation: tuple[int, ...] | None = None) -> list[Check]:
+    """B1 layout, B2 joints, B4 reader of a BVH ``file`` against its ``source`` (a BVH, or the FBX or GLB it came from,
+    ``animation`` naming a GLB's clip), and B3 mesh when ``case`` names a rig with a skin. ``blender`` is `blender_read.py`'s output for the file.
     An unreadable file fails every line it would have judged."""
     try:
-        got = [c for c in (_b1(file, source, kind), _b2(file, source, kind, cfg["bvh_tol"])) if c is not None]
+        got = [c for c in (_b1(file, source, kind), _b2(file, source, kind, cfg["bvh_tol"], animation)) if c is not None]
         if case is not None:
             got.append(_b3(file, case, cfg))
         return got + [_b4(file, blender, cfg["blender_tol"])]

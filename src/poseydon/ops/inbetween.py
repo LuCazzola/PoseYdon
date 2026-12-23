@@ -38,6 +38,8 @@ class Inbetween(Operation):
         tail: int,
     ) -> Inbetween:
         """Keep the first ``head`` and last ``tail`` frames, generate the rest."""
+        if head < 0 or tail < 0:
+            raise ValueError(f"`head` and `tail` count frames, so neither is negative: got {head} and {tail}")
         n_frames = reference.shape[-1]
         if head + tail >= n_frames:
             raise ValueError(
@@ -83,9 +85,10 @@ class InbetweenClip(Operation):
         device: torch.device | str = "cpu",
         generator: torch.Generator | None = None,
         masks: Masks | None = None,
+        controls: Sequence[Control] = (),
     ) -> torch.Tensor:
         reference, _ = first_frames(self._loaded, self.clip, shape[-1])
         if tuple(reference.shape) != tuple(shape):
             raise ValueError(f"`{self.clip}` is {tuple(reference.shape)} and the sample {tuple(shape)}")
         operation = Inbetween.from_endpoints(reference, process, self.head, self.tail)
-        return operation.run(model, process, sampler, shape, cond, device, generator, masks)
+        return operation.run(model, process, sampler, shape, cond, device, generator, masks, controls)

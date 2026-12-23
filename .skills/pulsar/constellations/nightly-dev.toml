@@ -18,7 +18,7 @@ schedule = "*-*-* 22:30:00"
 # prefer = ["Login works end to end"]
 # The collection branch this constellation's pull requests merge into. Leave it out for
 # `agents/pulsar/main`. The runner creates it, keeps it in step with the default branch, and
-# opens the pull request that brings it into the default branch, which you approve.
+# opens the pull request that brings it into the default branch, which you merge.
 # A release line gets its own: target = "agents/pulsar/release-1.1".
 # target = "agents/pulsar/main"
 # To pick a builder method for this constellation only: "builder:elephant-goldfish".

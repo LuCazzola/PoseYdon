@@ -223,7 +223,8 @@ class PrepareChain:
             before = current
             current = stage.apply(current, params[stage.name])
             if audit is not None:
-                audit.record_transform(   # the per-clip record is per-frame data: `preproc.npz` holds it
+                # the per-clip record is per-frame data: `preproc.npz` holds it
+                audit.record_transform(
                     stage=stage.name, direction="apply", scope=stage.scope,
                     parameters={k: v for k, v in params[stage.name].items() if k not in stage.clip_keys},
                     before=before, after=current,
@@ -539,7 +540,8 @@ class PromoteRoot(PrepareStage):
 
         chain = [int(i) for i in params["chain_indices"]]
         chain_names = [str(n) for n in params["names"]]
-        chain_offsets = params["offsets"]   # the chain's, then the target's
+        # the chain's, then the target's
+        chain_offsets = params["offsets"]
         dead_indices = [int(i) for i in params.get("dead_indices", np.empty(0, dtype=np.int64))]
         dead_names = [str(n) for n in params.get("dead_names", np.empty(0, dtype="<U1"))]
         dead_offsets = params.get("dead_offsets", np.zeros((0, 3)))
@@ -705,7 +707,8 @@ class FaceAxis(PrepareStage):
         if self.on_degenerate == "nearest" and resolved.facing_indices:
             across = sum(positions[:, r] - positions[:, l] for r, l in resolved.facing_indices)
             across = across / np.maximum(np.linalg.norm(across, axis=-1, keepdims=True), 1e-8)
-            valid = np.flatnonzero(np.hypot(across[:, 2], across[:, 0]) > FACING_EPS)   # |Y x across|
+            # |Y x across|
+            valid = np.flatnonzero(np.hypot(across[:, 2], across[:, 0]) > FACING_EPS)
             if not len(valid):
                 raise ValueError("the facing pair has no sideways spread in any frame; the facing is undefined")
             frame = int(valid[0])
@@ -825,7 +828,8 @@ class EnforceRigid(PrepareStage):
     def invert(self, anim: Animation, params: dict[str, np.ndarray]) -> Animation:
         dropped, names = params.get("dropped"), [str(n) for n in params.get("names", ())]
         if dropped is None or len(dropped) != anim.n_frames or sorted(names) != sorted(anim.names):
-            return anim   # generated motion, or another clip's record
+            # generated motion, or another clip's record
+            return anim
         return Animation(
             rotations=anim.rotations, translations=anim.translations + dropped[:, [names.index(n) for n in anim.names]],
             offsets=anim.offsets,
@@ -1193,7 +1197,8 @@ class RigTransform:
     def save(self, path) -> None:
         arrays: dict[str, np.ndarray] = {}
         for stage, params in self.rig_params.items():
-            if not params:   # a stage that fitted nothing still ran: `load` gives it `{}`, so `restore` accepts it
+            # a stage that fitted nothing still ran: `load` gives it `{}`, so `restore` accepts it
+            if not params:
                 arrays[f"rig/{stage}"] = np.zeros(0)
             for key, value in params.items():
                 if key == "source_channels":
@@ -1234,7 +1239,8 @@ class RigTransform:
                 if head == "rest":
                     rest[parts[0]] = data[key]
                 elif head == "rig":
-                    if len(parts) == 1:   # `save`'s record of a stage that fitted nothing
+                    # `save`'s record of a stage that fitted nothing
+                    if len(parts) == 1:
                         rig.setdefault(parts[0], {})
                         continue
                     stage, name = parts

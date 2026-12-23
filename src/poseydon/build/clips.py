@@ -24,7 +24,8 @@ import numpy as np
 from poseydon.core.animation import Animation
 from poseydon.core.registry import Registry
 
-Window = tuple[int, int, int]   # (start, stop, step), as in ``range``
+#: (start, stop, step), as in ``range``
+Window = tuple[int, int, int]
 
 CLIP_OPS: Registry[ClipOp] = Registry("clip op")
 
@@ -69,7 +70,8 @@ def apply_clip_ops(
             for start, stop, step in result:
                 piece = replace(
                     sub, rotations=sub.rotations[start:stop:step], translations=sub.translations[start:stop:step],
-                    fps=sub.fps / step,   # a halved clip plays at half the rate, not twice the speed
+                    # a halved clip plays at half the rate, not twice the speed
+                    fps=sub.fps / step,
                 )
                 first, every = b0 + bstep * start, bstep * step
                 kept.append((piece, (first, first + every * piece.n_frames, every)))
@@ -171,6 +173,18 @@ class MaxLength(ClipOp):
         return out
 
 
+def activity(positions: np.ndarray, top_k_ratio: float = 0.25, top_k_min: int = 2) -> tuple[float, float]:
+    """``(topk, root)`` of ``(F, J, 3)`` positions, UniMate's spread metric: the std over frames of the root-relative
+    joint positions, the mean of the top ``top_k_ratio`` of joints (at least ``top_k_min``), and the root's own std."""
+    root = float(np.linalg.norm(positions[:, 0].std(axis=0)))
+    topk = 0.0
+    if positions.shape[1] > 1:
+        spread = np.linalg.norm((positions[:, 1:] - positions[:, :1]).std(axis=0), axis=-1)
+        k = min(max(top_k_min, round(top_k_ratio * len(spread))), len(spread))
+        topk = float(np.partition(spread, -k)[-k:].mean())
+    return topk, root
+
+
 @CLIP_OPS.register("low_activity")
 class LowActivity(ClipOp):
     """Drop a clip whose most active joints and root both barely move (UniMate's spread metric:
@@ -185,13 +199,7 @@ class LowActivity(ClipOp):
         self.keep = set(_lines(keep_file))
 
     def windows(self, anim, clip_id):
-        pos = anim.global_positions()
-        root = float(np.linalg.norm(pos[:, 0].std(axis=0)))
-        topk = 0.0
-        if pos.shape[1] > 1:
-            spread = np.linalg.norm((pos[:, 1:] - pos[:, :1]).std(axis=0), axis=-1)
-            k = min(max(self.k_min, round(self.ratio * len(spread))), len(spread))
-            topk = float(np.partition(spread, -k)[-k:].mean())
+        topk, root = activity(anim.global_positions(), self.ratio, self.k_min)
         if topk < self.threshold and root < self.threshold and clip_id not in self.keep:
             return f"topk={topk:.4f}, root={root:.4f} < {self.threshold}"
         return [(0, anim.n_frames, 1)]

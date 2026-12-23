@@ -30,7 +30,8 @@ for rig in RIGS:
     bone = float(lengths[lengths > 1e-8].mean())
     n_children = {j: sum(1 for p in parents if p == j) for j in range(len(names))}
 
-    glob = anim.global_positions()[0]          # rest frame, world space
+    # rest frame, world space
+    glob = anim.global_positions()[0]
     root_y = glob[0, 1]
 
     print(f"\n=== {rig}   mean bone {bone:.3f}   root world Y {root_y / bone:+.3f} bone")

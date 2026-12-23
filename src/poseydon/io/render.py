@@ -28,7 +28,8 @@ try:
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-except ImportError as error:  # pragma: no cover - exercised only without the extra
+except ImportError as error:
+    # exercised only without the extra
     raise ImportError(
         "rendering needs the optional extra: install poseydon[render]"
     ) from error
@@ -88,7 +89,8 @@ def _with_contacts(highlight, contacts, shape) -> dict[str, Any] | None:
 def _selected(selector, frame: int) -> np.ndarray:
     """Joint indices to highlight on `frame`, from a list or a per-frame mask."""
     array = np.asarray(selector)
-    if array.ndim == 2:                       # (frames, joints) boolean mask
+    # (frames, joints) boolean mask
+    if array.ndim == 2:
         return np.flatnonzero(array[frame])
     return array.astype(int)
 

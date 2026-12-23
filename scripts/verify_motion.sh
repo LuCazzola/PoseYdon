@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The verifier in one command: build, read in Blender (C6), judge.
 #   scripts/verify_motion.sh [--data D] (--rig R [--clip C] | --smoke) [--out DIR]
-#   scripts/verify_motion.sh file FILE.fbx|FILE.bvh (--reference REF | --rig R --data D [--clip GEN.npz]) [--out DIR]
-# Needs `uv sync --group fbx` and third_party/blender (scripts/fetch_third_party.sh), or $BLENDER.
+#   scripts/verify_motion.sh file FILE.fbx|FILE.glb|FILE.bvh (--reference REF | --rig R --data D [--clip GEN.npz]) [--out DIR]
+# Needs third_party/blender (scripts/fetch_third_party.sh) or $BLENDER, and for an FBX `uv sync --group fbx` (a GLB needs no SDK).
 # A rig that fails to build is reported and the others still run; the exit status is non-zero if
 # any build or judge was.
 set -uo pipefail

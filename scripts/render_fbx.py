@@ -266,7 +266,8 @@ def build_scene(
 
     sun_data = bpy.data.lights.new("Sun", type="SUN")
     sun_data.energy = 4.0
-    sun_data.angle = math.radians(3.0)  # a soft edge on the shadows
+    # a soft edge on the shadows
+    sun_data.angle = math.radians(3.0)
     sun = bpy.data.objects.new("Sun", sun_data)
     sun.location, sun.rotation_euler = _orbit(
         SUN_ELEV, azim + SUN_AZIM_OFFSET, distance

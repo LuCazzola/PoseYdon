@@ -107,6 +107,8 @@ steps:
     note: MotionTask.compute_losses
 ```
 
+The same loop runs in your own Python. [Train in your own loop](index.md#own-python) shows it.
+
 ## A folder you can read { data-kicker="3 · What a run leaves" data-figure="right" }
 
 The raw loss swings with the noise level drawn at each step. So the run also logs the loss split
@@ -132,6 +134,8 @@ Each checkpoint carries its recipe: features, conditioners, model, process, data
 reduction. Sampling compares its own config with the recipe and refuses a difference. A wrong
 recipe would give plausible motion and no error. The figure shows the common case: sampling
 defaults to AnyTop, and training to MoDiffAE. The error names the fix, `--model modiffae`.
+
+The recipe also records the preparation chain and the contact thresholds. Sampling does not compare these two.
 
 ```parallax
 kind: status

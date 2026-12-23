@@ -24,8 +24,10 @@ from poseydon.core.registry import Registry
 class SolverSkeleton:
     """What a solver needs to know about the rig."""
 
-    parents: torch.Tensor  # (J,) long
-    offsets: torch.Tensor  # (J, 3)
+    #: (J,) long
+    parents: torch.Tensor
+    #: (J, 3)
+    offsets: torch.Tensor
 
     @property
     def n_joints(self) -> int:
@@ -40,9 +42,12 @@ class IKTerm(ABC):
     @abstractmethod
     def __call__(
         self,
-        positions: torch.Tensor,  # (F, J, 3) current
-        rotations: torch.Tensor,  # (F, J, 3, 3) current
-        targets: torch.Tensor,  # (F, J, 3) desired
+        # (F, J, 3) current
+        positions: torch.Tensor,
+        # (F, J, 3, 3) current
+        rotations: torch.Tensor,
+        # (F, J, 3) desired
+        targets: torch.Tensor,
         skeleton: SolverSkeleton,
     ) -> torch.Tensor:
         """Return a scalar."""

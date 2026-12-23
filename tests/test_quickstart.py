@@ -8,17 +8,20 @@ rebuilt, exported with no clip of their own to borrow a facing from.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tomllib
 import zipfile
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -33,17 +36,20 @@ from poseydon.build.index import CorpusIndex
 from poseydon.build.prepare import PREPARE as PREPARE_STAGES
 from poseydon.build.prepare import similarity
 from poseydon.cli import main
+from poseydon.conditioners.skeleton import JOINT_NAME_CACHE, JointNames
 from poseydon.config import SampleConfig, TrainConfig, load, load_data
 from poseydon.core.batch import Masks
 from poseydon.core.registry import entry_of
 from poseydon.data.collate import collate
+from poseydon.data.dataset import MotionDataset
 from poseydon.export.rig import RigRecord
 from poseydon.features import reconstruct
 from poseydon.io.bvh import BVH
 from poseydon.models import MODELS
 from poseydon.ops import Blend
 from poseydon.ops.retarget_run import _whole_clip, find_clip, find_clip_of_rig
-from poseydon.sampling.base import SAMPLERS
+from poseydon.sampling.base import SAMPLERS, Control
+from poseydon.sampling.diffusion import DDIM, DDPM
 from poseydon.training.build import build_dataset, build_logger, build_model, build_process
 from poseydon.training.recipe import read_recipe
 
@@ -54,6 +60,11 @@ FRAMES = 16
 KEEP = 4
 HELD = 4e-2
 TOL = 1e-5
+# `poseydon sample` and `poseydon retarget` against `MotionPipeline.generate`, `inbetween`, `blend` and `retarget`:
+# joint positions, as a fraction of the clip's extent.
+SAME = 1e-5
+# Frames `MotionPipeline.inbetween` holds, under `fk`, against the clip given: the same unit, float32 rounding apart.
+HELD_FK = 1e-6
 MAIN = "import sys; from poseydon.cli import main; sys.exit(main(sys.argv[1:]))"
 # The line `train` prints when a wandb key is set and `wandb` is missing.
 UNLOGGED = "training unlogged: a wandb key is set, but wandb is not installed (pip install wandb)"
@@ -264,6 +275,7 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
 WHEEL_RIG = synthetic.RIGS[0].name
 PREPARE = ["prepare", "--data", synthetic.NAME]
 ANYTOP = ["--model", "anytop"]
+MODIFFAE = ["--model", "modiffae"]
 DATA = load_data(synthetic.NAME)
 USER_PREPARE = [*PREPARE, "--custom_imports", "mine",
                 f"--data.prepare={json.dumps([*map(entry_of, DATA.prepare), {'type': 'mine_stage'}])}",
@@ -345,6 +357,16 @@ export(clip, corpus={str(synthetic.ROOT)!r}, rig={WHEEL_RIG!r}, out="generated.b
 """
 
 
+def _ended(run: subprocess.CompletedProcess[str]) -> str:
+    """How a failed subprocess ended: the end of its stderr, or, killed by a signal, its return code, the end of its
+    stderr and the Python stack `PYTHONFAULTHANDLER` left there, without the long module list that follows it."""
+    if run.returncode >= 0:
+        return run.stderr[-500:]
+    before, fatal, stack = run.stderr.partition("Fatal Python error")
+    shown = before[-500:] + fatal + stack.split("\nExtension modules:")[0]
+    return f"return code {run.returncode} ({signal.strsignal(-run.returncode)})\n{shown}"
+
+
 # Off in `gate`: it installs torch and the CUDA wheels. Meant for the nightly run (milestone 2).
 DECLARED_DEPS = os.environ.get("POSEYDON_WHEEL_DECLARED_DEPS") == "1"
 @pytest.mark.parametrize(("commands", "missing", "declared"), [
@@ -354,18 +376,21 @@ DECLARED_DEPS = os.environ.get("POSEYDON_WHEEL_DECLARED_DEPS") == "1"
     pytest.param(QUICKSTART, None, False, id="quickstart"),
     pytest.param([PYTHON_QUICKSTART], None, False, id="quickstart-python"),
     pytest.param(USER_QUICKSTART, None, False, id="quickstart-user-model"),
-    *([pytest.param(QUICKSTART, None, True, id="quickstart-declared-deps")] if DECLARED_DEPS else []),
+    *([pytest.param(QUICKSTART, None, True, id="quickstart-declared-deps"),
+       pytest.param(QUICKSTART, None, "link", id="quickstart-link-declared-deps")] if DECLARED_DEPS else []),
 ])
-def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: str | None, declared: bool,
+def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: str | None, declared: bool | str,
                                     tmp_path, monkeypatch):
     """The wheel's own files, run from an empty folder with the checkout out of reach.
     Its dependencies are this environment's (`PYTHONPATH`), so the wheel's declared ones are not checked,
     unless `declared`: then it installs them alone, at the versions of `uv.lock`.
+    With `declared` as "link", poseydon itself comes from the readme's repository link at the tested commit (`HEAD`),
+    not from the built wheel.
     The user case registers a model, a prepare stage and a clip op of the user's own, and `poseydon list` names them.
     `missing` is a file a command still looks for in the working folder: an expected failure.
     `prepare` builds the synthetic corpus from its raw files alone, written there first.
     An argument holding `*` is a path globbed in that folder when its command runs; a string step is Python.
-    The built wheel must also carry the metadata a package index shows (readme, licence, project links, absolute image URLs)."""
+    The built wheel must also carry the metadata a package index shows (readme, licence, project links, absolute image and link URLs)."""
     python, empty = tmp_path / "venv" / "bin" / "python", tmp_path / "empty"
     empty.mkdir()
     prepares = any(isinstance(c, list) and c[:1] == ["prepare"] for c in commands) or PYTHON_QUICKSTART in commands
@@ -389,21 +414,29 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
         ("Project-URL: Repository, https://github.com/LuCazzola/PoseYdon" in lines, "Repository link"),
         ("Project-URL: Documentation, https://lucazzola-docs.github.io/PoseYdon/" in lines, "Documentation link"),
         (all(src.startswith("https://") for src in re.findall(r'src="([^"]*)"', metadata)), "image src that is an absolute https:// URL"),
+        (all(to.startswith("https://") for to in re.findall(r"\]\(([^)]*)\)", metadata)), "Markdown links that are all absolute https:// URLs"),
     ]:
         assert found, f"the wheel's METADATA has no {what}, so a package index shows none"
     if declared:
         uv = tomllib.loads(Path("pyproject.toml").read_text())["tool"]["uv"]
         torch_index = next(i["url"] for i in uv["index"] if i["name"] == uv["sources"]["torch"]["index"])
+        source, hint = str(wheel), ""
+        if declared == "link":
+            link = re.search(r'pip install "(git\+https://[^"]+)"', Path("README.md").read_text(encoding="utf-8"))
+            assert link, 'README.md shows no `pip install "git+https://..."` command'
+            commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+            source = f"{link[1]}@{commit}"
+            hint = f"\nThe case installs commit {commit} from {link[1]}: if it is not on GitHub, push it first."
         locked = tmp_path / "locked.txt"
         # PyPI ranks first, so only the lock's `+cu130` torch comes from the torch index: that index
         # sends `cuda-toolkit` to a host outside the network's reach.
         for step in (["uv", "export", "--frozen", "--no-dev", "--no-default-groups", "--no-hashes",
                       "--no-emit-project", "-o", str(locked)],
-                     ["uv", "pip", "install", "--python", str(python), str(wheel), "-c", str(locked),
+                     ["uv", "pip", "install", "--python", str(python), source, "-c", str(locked),
                       "--default-index", torch_index, "--index", "https://pypi.org/simple",
                       "--index-strategy", "unsafe-best-match"]):
             done = subprocess.run(step, capture_output=True, text=True, check=False)
-            assert done.returncode == 0, f"`{' '.join(step[:3])}` for the wheel's declared dependencies: {done.stderr[-500:]}"
+            assert done.returncode == 0, f"`{' '.join(step[:3])}` for the wheel's declared dependencies: {done.stderr[-500:]}{hint}"
         # A wandb key reaches the run, and `wandb` is not a declared dependency, so `train` must run unlogged.
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "WANDB_API_KEY")}
         env |= {"WANDB_MODE": "disabled", "WANDB_API_KEY": "x", "HOME": str(tmp_path)}
@@ -411,9 +444,18 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
         subprocess.run(["uv", "pip", "install", "--python", str(python), "--no-deps", str(wheel)], check=True,
                        capture_output=True)
         env = {**os.environ, "PYTHONPATH": str(Path(np.__file__).parents[1]), "WANDB_MODE": "disabled"}
-    where = subprocess.run([python, "-c", "import poseydon; print(poseydon.__file__)"], cwd=empty, env=env,
-                           capture_output=True, text=True, check=True).stdout
+    env["PYTHONFAULTHANDLER"] = "1"  # a subprocess killed by a signal leaves its Python stack in stderr
+    probe = subprocess.run([python, "-c", "import poseydon; print(poseydon.__file__)"], cwd=empty, env=env,
+                           capture_output=True, text=True, check=False)
+    assert probe.returncode == 0, f"`import poseydon` from the wheel: {_ended(probe)}"
+    where = probe.stdout
     assert str(tmp_path) in where, f"poseydon was imported from {where.strip()}, not from the wheel"
+    if declared == "link":
+        site = Path(where.strip()).parents[1]
+        assert site.is_relative_to(tmp_path / "venv"), f"poseydon was imported from {where.strip()}, not from the new environment"
+        direct = next(site.glob("poseydon-*.dist-info/direct_url.json"))
+        installed = json.loads(direct.read_text(encoding="utf-8"))["vcs_info"]["commit_id"]
+        assert installed == commit, f"the link installed commit {installed}, not the tested {commit}"
     listed = ""
     for command in commands:
         if isinstance(command, str):
@@ -425,7 +467,7 @@ def test_wheel_outside_the_checkout(commands: list[list[str] | str], missing: st
         if missing:
             assert run.returncode != 0 and missing in run.stderr, f"{what} no longer fails on {missing}: {run.stderr[-500:]}"
             pytest.xfail(f"{what} reads {missing} from the working folder, and the wheel carries none")
-        assert run.returncode == 0, f"{what}: {run.stderr[-500:]}"
+        assert run.returncode == 0, f"{what}: {_ended(run)}"
         if declared and isinstance(command, list) and command[0] == "train":
             assert UNLOGGED in run.stderr, f"{what}: a wandb key with no wandb did not say it trains unlogged: {run.stderr[-500:]}"
         if command == USER_LIST:
@@ -501,3 +543,903 @@ def test_generated_glb(model: str, tmp_path, request, monkeypatch):
     assert back.names == source.names, f"{what}: node names differ from the source GLB"
     np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
     assert len(back.frames()) == frames, f"{what}: {len(back.frames())} frames, asked for {frames}"
+
+
+def _shifted(anim, by, joint: int = 0):
+    """A copy of ``anim`` whose ``joint`` moves by ``by`` (one offset, or one per frame) in its parent's space."""
+    translations = anim.translations.copy()
+    translations[:, joint] += by
+    return dataclasses.replace(anim, translations=translations)
+
+
+def _longer_neck(anim, bone):
+    head = anim.names.index("Head")
+    return _shifted(anim, anim.translations[:, head], head)
+
+
+def _noisy(anim, bone):
+    noise = np.random.default_rng(0).normal(scale=0.1 * bone, size=anim.translations.shape)
+    return dataclasses.replace(anim, translations=anim.translations + noise)
+
+
+def _held(anim, bone):
+    first = np.zeros(anim.n_frames, dtype=int)
+    return dataclasses.replace(anim, rotations=anim.rotations[first], translations=anim.translations[first])
+
+
+# Judge -> (the break it must find, the other judges that fail on that break too). Joint 0 is the root.
+BREAKS = {
+    "foot_skate": (lambda anim, bone: _shifted(anim, np.outer(0.03 * np.arange(anim.n_frames), [1, 0, 0])), set()),
+    "bone_length_drift": (_longer_neck, set()),
+    "ground_penetration": (lambda anim, bone: _shifted(anim, [0, -bone, 0]), set()),
+    "jitter": (_noisy, {"bone_length_drift", "foot_skate", "ground_penetration"}),
+    "frozen_motion": (_held, set()),
+    "root_teleport": (lambda anim, bone: _shifted(
+        anim, np.outer(np.arange(anim.n_frames) >= anim.n_frames // 2, [3 * bone, 0, 0])), {"foot_skate"}),
+}
+
+
+@pytest.mark.parametrize("judge", BREAKS)
+def test_judges(judge: str, tmp_path, request, capsys):
+    """`poseydon judge` passes a clean clip on every judge and fails it once broken: on ``judge``, and on no judge that
+    `BREAKS` does not name for that break. `poseydon.api.judge` gives what the command prints."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the judges are tried on the synthetic corpus")
+    from poseydon import Rig, api  # noqa: PLC0415 - imported here, so a missing name fails these tests alone
+    from poseydon.core.animation import Animation  # noqa: PLC0415 - only the judge tests edit a prepared clip
+    from poseydon.judge import JUDGES  # noqa: PLC0415 - imported here, so a missing module fails these tests alone
+
+    assert set(BREAKS) == set(JUDGES.names()), "every judge has its break in BREAKS"
+    clean = synthetic.ROOT / "clips" / "Biped" / "idle.npz"
+    offsets = Rig.load(synthetic.ROOT, "Biped").template.offsets
+    lengths = np.linalg.norm(offsets[1:], axis=-1)
+    edit, others = BREAKS[judge]
+    broken = tmp_path / "Biped__broken.anim.npz"
+    edit(Animation.load(clean), lengths[lengths > 1e-8].mean()).save(broken)
+
+    def verdicts(clip: Path, code: int) -> list[dict]:
+        capsys.readouterr()
+        assert main(["judge", str(clip), "--corpus", str(synthetic.ROOT)]) == code, capsys.readouterr()
+        printed = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+        assert [v["judge"] for v in printed] == JUDGES.names(), f"{clip}: one line per judge"
+        assert all(set(v) == {"clip", "judge", "value", "threshold", "pass"} for v in printed), printed
+        assert printed == api.judge([clip], synthetic.ROOT), f"{clip}: the API and the command disagree"
+        return printed
+
+    assert all(v["pass"] is True for v in verdicts(clean, 0))
+    printed = verdicts(broken, 1)
+    failed = {v["judge"] for v in printed if not v["pass"]}
+    assert judge in failed, f"{judge} passes its own break: {printed}"
+    assert failed <= {judge} | others, f"{judge}'s break also fails {sorted(failed - {judge} - others)}: {printed}"
+
+
+def test_thresholds_come_from_the_corpus(tmp_path, request, capsys):
+    """`poseydon judge --calibrate` writes a threshold per judge that the corpus's own clips pass at its percentile, and
+    `--thresholds` judges with it."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the judges are tried on the synthetic corpus")
+    import yaml  # noqa: PLC0415 - only this test reads a thresholds file
+    from poseydon import api  # noqa: PLC0415 - only the judge tests call the API in this process
+    from poseydon.judge import JUDGES  # noqa: PLC0415 - imported here, so a missing module fails these tests alone
+
+    root, file = str(synthetic.ROOT), tmp_path / "out" / "thresholds.yaml"
+    corpus = ["--corpus", root]
+    assert main(["judge", "--calibrate", *corpus, "--out", str(file)]) == 0, capsys.readouterr()
+    written = yaml.safe_load(file.read_text())
+    entries = written["judges"]
+    assert written["percentile"] == 99, written
+    assert list(entries) == JUDGES.names(), "one entry per judge"
+    for name, entry in entries.items():
+        assert isinstance(entry["unit"], str) and entry["unit"] and entry["clips"] == 8, f"{name}: {entry}"
+
+    def verdicts(clips: list, code: int, *more: str) -> list[dict]:
+        capsys.readouterr()
+        assert main(["judge", *map(str, clips), *corpus, *more]) == code, capsys.readouterr()
+        return [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+
+    clips = [synthetic.ROOT / r.path for r in CorpusIndex.load(synthetic.ROOT / "index.jsonl").records]
+    printed = verdicts(clips, 0, "--thresholds", str(file))
+    for name, entry in entries.items():
+        mine = [v for v in printed if v["judge"] == name]
+        assert len(mine) == len(clips) == 8 and all(v["threshold"] == entry["threshold"] for v in mine), f"{name}: {mine}"
+        assert sum(v["pass"] for v in mine) / len(mine) >= written["percentile"] / 100, f"{name}: {mine}"
+        if name == "bone_length_drift":
+            assert entry["source"] == "default" and entry["threshold"] == 0.01, f"{name}: {entry}"
+        else:
+            extreme = (min if name == "frozen_motion" else max)(v["value"] for v in mine)
+            assert entry["source"] == "corpus", f"{name}: {entry}"
+            assert entry["threshold"] == pytest.approx(extreme, rel=1e-3), f"{name}: looser or tighter than the corpus"
+
+    clip = synthetic.ROOT / "clips" / "Biped" / "idle.npz"
+    calibrated = verdicts([clip], 0, "--thresholds", str(file))
+    strict = tmp_path / "strict.yaml"
+    strict.write_text(yaml.safe_dump({"judges": {"jitter": {"threshold": 0.0}}}))
+    failed = [v["judge"] for v in verdicts([clip], 1, "--thresholds", str(strict)) if not v["pass"]]
+    assert failed == ["jitter"], f"only jitter's threshold changed: {failed}"
+    assert api.judge(clip, root, thresholds=api.calibrate(root)) == calibrated, "the API and the command disagree"
+
+    unknown = tmp_path / "unknown.yaml"
+    unknown.write_text(yaml.safe_dump({"judges": {"no_such_judge": {"threshold": 1.0}}}))
+    for argv, said in (([str(clip), "--thresholds", str(unknown)], "no_such_judge"),
+                       (["--calibrate", str(clip)], "--calibrate"), ([], "no clip")):
+        capsys.readouterr()
+        assert main(["judge", *argv, *corpus]) == 2, f"{said}: not refused"
+        refused = capsys.readouterr()
+        assert said in refused.err and not refused.out, f"{said}: {refused}"
+
+
+def test_judge_reads_what_sample_and_export_write(tmp_path, request, capsys):
+    """A generated clip gets the same verdicts from its `.anim.npz` and from its two BVH exports, whichever space they
+    stand in, and values within 1e-6. A clip that is not finite fails every judge; a file that cannot be judged ends in
+    exit code 2 and a line that says why."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the judges are tried on the synthetic corpus")
+    from poseydon import api  # noqa: PLC0415 - only the judge tests call the API in this process
+    from poseydon.core.animation import Animation  # noqa: PLC0415 - only the judge tests edit a prepared clip
+
+    corpus = ["--corpus", str(synthetic.ROOT)]
+    for rig in synthetic.RIGS:
+        assert main(["sample", *RUN, "--model", "anytop", *MAX_PATH, "--skeleton", rig.name, "--sampler.steps", "4",
+                     "--n_frames", str(FRAMES), "--n_samples", "1", "--out", str(tmp_path / "samples")]) == 0
+        clip = tmp_path / "samples" / f"{rig.name}__sample_000.anim.npz"
+        want = api.judge([clip], synthetic.ROOT)
+        for space in ("source", "prepared"):
+            out = tmp_path / f"{space}.bvh"
+            assert main(["export", str(clip), *corpus, "--rig", rig.name, "--out", str(out), "--representation", space]) == 0
+            got = api.judge([out], synthetic.ROOT, rig=rig.name)
+            what = f"{rig.name}, its {space} export"
+            for key in ("judge", "threshold", "pass"):
+                assert [v[key] for v in got] == [v[key] for v in want], f"{what}: {key} differs from the .anim.npz"
+            np.testing.assert_allclose([v["value"] for v in got], [v["value"] for v in want], rtol=1e-6, atol=1e-6,
+                                       err_msg=what)
+
+    nameless, text, other = tmp_path / "clip.anim.npz", tmp_path / "Biped__text.npz", tmp_path / "Biped__clip.fbx"
+    shutil.copy(clip, nameless)
+    text.write_text("no motion here")
+    other.write_text("no motion here")
+    for file, said in ((nameless, "--rig"), (text, str(text)), (other, str(other))):
+        capsys.readouterr()
+        assert main(["judge", str(file), *corpus]) == 2, f"{file.name} was judged"
+        printed = capsys.readouterr()
+        assert said in printed.err and not printed.out, f"{file.name}: {printed}"
+
+    lost = Animation.load(synthetic.ROOT / "clips" / "Biped" / "idle.npz")
+    lost.translations[3, 0] = np.nan
+    lost.save(tmp_path / "Biped__lost.anim.npz")
+    verdicts = api.judge(tmp_path / "Biped__lost.anim.npz", synthetic.ROOT)
+    assert len(verdicts) == len(BREAKS) and all(v["value"] is None and v["pass"] is False for v in verdicts), verdicts
+
+    lost.translations[3, 0] = 1e200
+    lost.save(tmp_path / "Biped__far.anim.npz")
+    far = {v["judge"]: v for v in api.judge(tmp_path / "Biped__far.anim.npz", synthetic.ROOT)}
+    assert all(far[k]["value"] is None and far[k]["pass"] is False for k in ("frozen_motion", "root_teleport")), far
+
+
+def test_rig_matches_the_dataset(request):
+    """A `Rig` made from the raw files and one loaded from the prepared corpus give the features `MotionDataset` gives.
+
+    A clip that a loaded `Rig` prepared also goes back onto the source rig.
+    """
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the Rig is compared with the dataset on the synthetic corpus")
+    import synthetic_glb  # noqa: PLC0415 - the GLB corpus is built by this test, so it is imported where it is used
+    from poseydon import Rig  # noqa: PLC0415 - imported here, so a missing `Rig` fails these tests alone
+    from poseydon.build.sources import SOURCES  # noqa: PLC0415 - only this test reads a raw GLB clip
+    from poseydon.core.skeleton import SkeletonManifest  # noqa: PLC0415 - only this test loads a manifest itself
+
+    dataset = build_dataset(load(SampleConfig, "sample", RUN))
+    for rig in synthetic.RIGS:
+        source = synthetic.RAW / "source" / rig.name
+        manifest = synthetic.ROOT / "rigs" / rig.name / "manifest.yaml"
+        made = Rig.from_files(source / "rest.bvh", sorted(source.glob("*.bvh")), manifest)
+        loaded = Rig.load(synthetic.ROOT, rig.name)
+        for clip in synthetic.CLIPS[1:]:
+            want = _whole_clip(dataset, find_clip(dataset, rig.name, clip.action)).features
+            raw = BVH.read(source / f"{clip.action}.bvh").to_animation()
+            for how, one in (("made from files", made), ("loaded from the corpus", loaded)):
+                got = one.features(one.prepare(raw))
+                what = f"{rig.name}/{clip.action}, the Rig {how}"
+                assert got.shape == want.shape, f"{what}: {got.shape}, the dataset gives {want.shape}"
+                np.testing.assert_allclose(got, want, rtol=0, atol=1e-6, err_msg=what)
+
+    if not _GLB_BUILT:
+        synthetic_glb.build()
+        _GLB_BUILT["done"] = True
+    dataset = build_dataset(load(SampleConfig, "sample", RUN_GLB))
+    data = load_data("synthetic_glb")
+    compared: dict[str, int] = {}
+    for record in dataset.records:
+        manifest = SkeletonManifest.load(synthetic_glb.ROOT / "rigs" / record.skeleton / "manifest.yaml")
+        raw = SOURCES.build(data.source).clip(data, manifest, record.action).anim
+        rig = Rig.load(synthetic_glb.ROOT, record.skeleton, contact=dataset.contact)
+        window = rig.record.clip_params[record.action]["frames"]["window"]
+        if tuple(int(v) for v in window) != (0, raw.n_frames, 1):
+            continue   # a `clips:` op cut it, and `Rig` does not run those
+        want = _whole_clip(dataset, record).features
+        prepared = rig.prepare(raw)
+        got = rig.features(prepared)
+        what = f"{record.skeleton}/{record.action} on synthetic_glb, the Rig loaded from the corpus"
+        assert got.shape == want.shape, f"{what}: {got.shape}, the dataset gives {want.shape}"
+        np.testing.assert_allclose(got, want, rtol=0, atol=1e-5, err_msg=what)
+        names = rig.restore(prepared.anim).names
+        assert names == raw.names, f"{what}, the way back without `like`: joints {names}, the source has {raw.names}"
+        back = rig.restore(prepared.anim, like=prepared)
+        assert back.names == raw.names, f"{what}, the way back: joints {back.names}, the source has {raw.names}"
+        np.testing.assert_array_equal(back.parents, raw.parents, err_msg=f"{what}, the way back: parents")
+        assert back.n_frames == raw.n_frames, f"{what}, the way back: {back.n_frames} frames of {raw.n_frames}"
+        # A joint `prune_unskinned` removed comes back from the clip's record; `test_roundtrip.py` judges it (`_pruned_off`).
+        kept = [j for j, name in enumerate(raw.names) if name not in synthetic_glb.REMOVED]
+        place = raw.global_positions()
+        extent = np.ptp(place[0], axis=0).max()
+        np.testing.assert_allclose(back.global_positions()[:, kept], place[:, kept], rtol=0, atol=TOL * extent,
+                                   err_msg=f"{what}, the way back: joint positions")
+        compared[record.skeleton] = compared.get(record.skeleton, 0) + 1
+    expected = {rig.name for rig in synthetic_glb.RIGS if rig.expect == "kept"}
+    assert set(compared) == expected, f"clips of {sorted(compared)} were compared, expected {sorted(expected)}"
+
+    source = synthetic.RAW / "source" / synthetic.RIGS[0].name
+    manifest = synthetic.ROOT / "rigs" / synthetic.RIGS[0].name / "manifest.yaml"
+    with pytest.raises(ValueError, match="statistics"):
+        Rig.from_files(source / "rest.bvh", [], manifest)
+
+
+def test_corpus_dataset_matches_build_dataset(request):
+    """`MotionDataset.from_corpus` gives the items `build_dataset` gives for the same seed."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("`from_corpus` is compared with the config path on the synthetic corpus")
+    plain = MotionDataset.from_corpus(synthetic.ROOT)
+    # 40 is the default window.
+    built = build_dataset(load(TrainConfig, "train", ["--data", synthetic.NAME, "--conditioners",
+                                                     "[topology, tpose, norm_stats]", "--augmentations", "[]",
+                                                     "--data.loader.window.length", "40"]), split="train")
+    assert len(plain) == len(built) > 0
+    for i in range(len(built)):
+        got, want = plain[i], built[i]
+        np.testing.assert_array_equal(got.features, want.features, err_msg=f"item {i}: features")
+        for name in ("spec", "start", "source_length", "rig"):
+            assert getattr(got, name) == getattr(want, name), f"item {i}: {name}"
+        assert got.cond.keys() == want.cond.keys(), f"item {i}: cond keys"
+        for key, value in want.cond.items():
+            pairs = value if isinstance(value, dict) else {key: value}
+            mine = got.cond[key] if isinstance(value, dict) else {key: got.cond[key]}
+            assert mine.keys() == pairs.keys(), f"item {i}: cond[{key}] keys"
+            for part, tensor in pairs.items():
+                assert torch.equal(mine[part], tensor), f"item {i}: cond[{key}][{part}]"
+
+    first, second = (rig.name for rig in synthetic.RIGS)
+    one = MotionDataset.from_corpus(synthetic.ROOT, index=CorpusIndex.load(synthetic.ROOT / "index.jsonl").without(skeletons=[second]))
+    assert {one[i].rig for i in range(len(one))} == {first}
+
+
+def test_a_rig_without_a_training_clip_is_refused(request, tmp_path):
+    """A rig whose clips all have one frame gets no statistics: stage 2 refuses it, and `Rig.load` says why.
+
+    A velocity needs two frames, so `rest` alone gives no feature frame. A corpus built before stage 2 refused such a
+    rig still holds its statistics, and `Rig.load` refuses those too.
+    """
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the rig without a training clip is built on the synthetic corpus")
+    import dataclasses  # noqa: PLC0415 - only this test replaces a saved statistic with NaN
+    from poseydon import Rig  # noqa: PLC0415 - imported here, so a missing `Rig` fails these tests alone
+    from poseydon.build.pipeline import BuildConfig, build_all  # noqa: PLC0415 - only this test runs stage 2 on a copy
+    from poseydon.config import CorpusConfig  # noqa: PLC0415 - only this test builds a config for a copy of the corpus
+    from poseydon.data.normalize import Normalizer  # noqa: PLC0415 - only this test edits a saved statistic
+
+    empty, usual = synthetic.RIGS[0].name, synthetic.RIGS[1].name
+    corpus = tmp_path / "corpus"
+    shutil.copytree(synthetic.ROOT, corpus)
+    for path in (corpus / "clips" / empty).iterdir():
+        if path.stem != "rest":
+            path.unlink()
+    config = load(CorpusConfig, "build", ["--data", synthetic.NAME, f"--data.paths.root={corpus}",
+                  f"--data.paths.rigs={corpus / 'rigs'}", f"--data.paths.index={corpus / 'index.jsonl'}"])
+    result = build_all(BuildConfig.from_config(config))
+
+    assert len(result.failures) == 1, f"stage 2 failures: {result.failures}"
+    assert empty in result.failures[0] and "no training clip" in result.failures[0], result.failures[0]
+    assert not (corpus / "rigs" / empty / "stats.npz").exists(), "a statistics file an earlier build left is still there"
+
+    rig = Rig.load(corpus, usual)
+    features = rig.features(rig.prepare(BVH.read(synthetic.RAW / "source" / usual / "walk.bvh").to_animation()))
+    assert len(features) > 0, f"{usual}: no feature frame"
+    assert np.isfinite(features).all(), f"{usual}: features are not finite"
+    with pytest.raises(FileNotFoundError, match=f"{empty}: no statistics"):
+        Rig.load(corpus, empty)
+
+    stored = Normalizer.load(synthetic.ROOT / "rigs" / empty / "stats.npz")
+    stale = dataclasses.replace(stored, mean=np.full_like(stored.mean, np.nan), std=np.full_like(stored.std, np.nan))
+    stale.save(corpus / "rigs" / empty / "stats.npz")
+    with pytest.raises(ValueError, match=f"{empty}.*no training clip"):
+        Rig.load(corpus, empty)
+
+
+# Run after the block that holds `MotionPipeline`, to check its results and save them outside the empty folder.
+CHECK_PIPELINE = """
+import numpy
+from poseydon.core.animation import Animation
+assert isinstance(motion, Animation) and isinstance(clip, Animation)
+motion.save({motion!r})
+clip.save({clip!r})
+numpy.savez({template!r}, names=rig.template.names, parents=rig.template.parents)
+"""
+# The same after the block that in-betweens, blends and retargets.
+CHECK_OPERATIONS = """
+import numpy
+from poseydon.core.animation import Animation
+assert all(isinstance(motion, Animation) for motion in (between, blended, retargeted, clip))
+between.save({between!r})
+blended.save({blended!r})
+retargeted.save({retargeted!r})
+clip.save({clip!r})
+numpy.savez({template!r}, names=rig.template.names, parents=rig.template.parents,
+            second_names=second.template.names, second_parents=second.template.parents)
+"""
+
+
+def _trained(model: list[str], tmp_path_factory, request) -> Path:
+    """The last checkpoint of a short run of ``model`` on the synthetic corpus, in `<run>/checkpoints/`."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        synthetic.build()
+    folder = tmp_path_factory.mktemp(f"{model[-1]}_run")
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("WANDB_MODE", "disabled")
+        env.delenv("WANDB_API_KEY", raising=False)
+        assert main(["train", *_train(model), "--out", str(folder), "--quiet"]) == 0
+    return next(folder.glob("*/checkpoints/last.ckpt"))
+
+
+@pytest.fixture(scope="module")
+def anytop_run(tmp_path_factory, request):
+    return _trained(ANYTOP, tmp_path_factory, request)
+
+
+@pytest.fixture(scope="module")
+def modiffae_run(tmp_path_factory, request):
+    return _trained(MODIFFAE, tmp_path_factory, request)
+
+
+def _raw(rig: str) -> tuple[Path, list[Path], Path]:
+    """One rig's rest pose, clips and manifest: what `Rig.from_files` takes."""
+    source = synthetic.RAW / "source" / rig
+    return source / "rest.bvh", sorted(source.glob("*.bvh")), synthetic.ROOT / "rigs" / rig / "manifest.yaml"
+
+
+def test_pipeline_matches_sample(anytop_run, tmp_path, request, capsys):
+    """`MotionPipeline.generate` gives the clip `poseydon sample` writes for one checkpoint, rig and seed."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the pipeline is compared with `sample` on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
+    from poseydon.core.animation import Animation  # noqa: PLC0415 - only the pipeline's tests read a saved clip
+
+    recorded = read_recipe(anytop_run.parents[1])["data"]["prepare"]
+    assert recorded == [entry_of(e) for e in DATA.prepare], "the recipe does not record the prepare chain"
+    dataset = build_dataset(load(SampleConfig, "sample", RUN))
+    for rig in (r.name for r in synthetic.RIGS):
+        assert main(["sample", *RUN, *ANYTOP, *MAX_PATH, "--checkpoint", str(anytop_run), "--skeleton", rig,
+                     "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1", "--seed", "3",
+                     "--out", str(tmp_path)]) == 0
+        want = Animation.load(tmp_path / f"{rig}__sample_000.anim.npz")
+        place = want.global_positions()
+        extent = np.ptp(place[0], axis=0).max()
+        pipe = MotionPipeline.from_checkpoint(anytop_run)
+        pipe.sampler = DDIM(steps=4)
+        for how, one in (("loaded from the corpus", Rig.load(synthetic.ROOT, rig)), ("made by the pipeline", pipe.rig(*_raw(rig)))):
+            what = f"{rig}, the rig {how}"
+            np.testing.assert_allclose(one.rest_frame(), dataset._rest_frame_of(rig), rtol=0, atol=1e-6, err_msg=what)
+            state = torch.random.get_rng_state()
+            got = pipe.generate(one, frames=FRAMES, seed=3)
+            assert torch.equal(torch.random.get_rng_state(), state), f"{what}: `generate` changed torch's random state"
+            assert got.names == want.names, f"{what}: joint names differ"
+            np.testing.assert_array_equal(got.parents, want.parents, f"{what}: hierarchy differs")
+            assert got.fps == want.fps, f"{what}: {got.fps} fps, `sample` wrote {want.fps}"
+            miss = np.abs(got.global_positions() - place).max() / extent
+            other = np.abs(pipe.generate(one, frames=FRAMES, seed=4).global_positions() - place).max() / extent
+            with capsys.disabled():
+                print(f"\n{what}: {miss:.2e} of extent off `sample` at its seed, {other:.2e} at another seed")
+            assert miss <= SAME, f"{what}: {miss:.2e} of extent off `sample`"
+            assert other > 100 * SAME, f"{what}: another seed gives the same clip, {other:.2e} of extent off"
+
+
+def test_pipeline_operations_match_commands(anytop_run, modiffae_run, tmp_path, request, capsys):
+    """`MotionPipeline.inbetween`, `blend` and `retarget` give the clips `poseydon sample` and `poseydon retarget` write,
+    and an in-betweened clip holds the frames it was given."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the pipeline is compared with the commands on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
+    from poseydon.core.animation import Animation  # noqa: PLC0415 - only the pipeline's tests read a saved clip
+
+    one, two = (r.name for r in synthetic.RIGS)
+    frames = {clip.action: clip.frames for clip in synthetic.CLIPS}
+    rigs = {name: Rig.load(synthetic.ROOT, name) for name in (one, two)}
+
+    def clip(name: str, action: str):
+        return rigs[name].prepare(BVH.read(synthetic.RAW / "source" / name / f"{action}.bvh").to_animation())
+
+    walk, hop = clip(one, "walk"), clip(two, "hop")
+    anytop, modiffae = MotionPipeline.from_checkpoint(anytop_run), MotionPipeline.from_checkpoint(modiffae_run)
+
+    def sample(model: list[str], checkpoint: Path, operation: str, out: Path, *extra: str) -> None:
+        assert main(["sample", *RUN, *model, *MAX_PATH, "--checkpoint", str(checkpoint), "--operation", operation,
+                     "--sampler.steps", "4", "--n_samples", "1", "--seed", "3", "--out", str(out), *extra]) == 0
+
+    held = f"{{type: inbetween, clip: {one}/walk, head: {KEEP}, tail: {KEEP}}}"
+    sample(ANYTOP, anytop_run, held, tmp_path / "inbetween", "--n_frames", str(frames["walk"] - 1))
+    mix = f"{{type: blend, reference: {one}/walk, target: {two}/hop, schedule: linear}}"
+    sample(MODIFFAE, modiffae_run, mix, tmp_path / "blend", "--skeleton", two, "--n_frames", str(frames["hop"] - 1))
+    assert main(["retarget", *RUN, *MODIFFAE, *MAX_PATH, "--checkpoint", str(modiffae_run), "--content", f"{one}/walk",
+                 "--target", two, "--device", "cpu", "--seed", "3", "--out", str(tmp_path / "retarget")]) == 0
+
+    anytop.sampler, modiffae.sampler = DDIM(steps=4), DDIM(steps=4)
+
+    def inbetween(seed: int, **kw):
+        return anytop.inbetween(rigs[one], walk, head=KEEP, tail=KEEP, seed=seed, **kw)
+
+    def blend(seed: int, **kw):
+        return modiffae.blend(rigs[two], walk, hop, reference_rig=rigs[one], schedule="linear", seed=seed, **kw)
+
+    def retarget(seed: int, **kw):
+        modiffae.sampler = DDPM()
+        try:
+            return modiffae.retarget(rigs[two], walk, rigs[one], seed=seed, **kw)
+        finally:
+            modiffae.sampler = DDIM(steps=4)
+
+    cases = (
+        ("inbetween", inbetween, tmp_path / "inbetween" / f"{one}__sample_000.anim.npz", frames["walk"]),
+        ("blend", blend, tmp_path / "blend" / f"{two}__sample_000.anim.npz", frames["hop"]),
+        ("retarget", retarget, tmp_path / "retarget" / f"{one}_walk__to__{two}.anim.npz", frames["walk"]),
+    )
+    for what, method, written, length in cases:
+        want = Animation.load(written)
+        place = want.global_positions()
+        extent = np.ptp(place[0], axis=0).max()
+        state = torch.random.get_rng_state()
+        got = method(3, keep_last=False)
+        assert torch.equal(torch.random.get_rng_state(), state), f"{what}: it changed torch's random state"
+        assert got.names == want.names, f"{what}: joint names differ"
+        np.testing.assert_array_equal(got.parents, want.parents, f"{what}: hierarchy differs")
+        assert got.fps == want.fps, f"{what}: {got.fps} fps, the command wrote {want.fps}"
+        assert got.n_frames == want.n_frames == length - 1, f"{what}: {got.n_frames} frames, {want.n_frames} written"
+        miss = np.abs(got.global_positions() - place).max() / extent
+        other = np.abs(method(4, keep_last=False).global_positions() - place).max() / extent
+        with capsys.disabled():
+            print(f"\n{what}: {miss:.2e} of extent off the command at its seed, {other:.2e} at another seed")
+        assert miss <= SAME, f"{what}: {miss:.2e} of extent off the command"
+        assert other > 100 * SAME, f"{what}: another seed gives the same clip, {other:.2e} of extent off"
+        assert method(3).n_frames == length, f"{what}: not the input clip's frame count"
+
+    def off(got) -> tuple[np.ndarray, np.ndarray]:
+        """Per frame, how far ``got`` is from `walk`, as a fraction of extent: in place, and each side's root XZ taken off."""
+        mine = got.global_positions()
+        theirs = walk.anim.global_positions()[:, [walk.anim.names.index(n) for n in got.names]]
+        extent = np.ptp(theirs[0], axis=0).max()
+        rootless = [p - p[:, :1] * [1, 0, 1] for p in (mine, theirs)]
+        return (np.abs(mine - theirs).max(axis=(1, 2)) / extent,
+                np.abs(rootless[0] - rootless[1]).max(axis=(1, 2)) / extent)
+
+    recorded = anytop.reconstruct
+    for how, limit in (("fk", HELD_FK), (recorded, HELD)):
+        anytop.reconstruct = how
+        placed, posed = off(inbetween(3))
+        head, tail, middle = placed[:KEEP].max(), posed[-KEEP:].max(), posed[KEEP:-KEEP].max()
+        with capsys.disabled():
+            print(f"\ninbetween, {how}: head {head:.2e}, tail {tail:.2e}, middle {middle:.2e} of extent off the clip")
+        assert head <= limit, f"{how}: the head is {head:.2e} of extent off the clip"
+        assert tail <= limit, f"{how}: the tail is {tail:.2e} of extent off the clip"
+        if how == "fk":
+            assert middle > HELD, f"the middle is {middle:.2e} of extent off the clip: it was copied, not generated"
+
+
+def test_pipeline_operations_refuse(anytop_run, modiffae_run, request):
+    """What `inbetween`, `blend` and `retarget` refuse."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the pipeline is probed on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
+
+    name = synthetic.RIGS[0].name
+    raw = BVH.read(synthetic.RAW / "source" / name / "walk.bvh").to_animation()
+    rig, other = Rig.load(synthetic.ROOT, name), Rig.from_files(*_raw(name))
+    good, bad = rig.prepare(raw), other.prepare(raw)
+    anytop, modiffae = MotionPipeline.from_checkpoint(anytop_run), MotionPipeline.from_checkpoint(modiffae_run)
+    anytop.sampler, modiffae.sampler = DDIM(steps=4), DDIM(steps=4)
+
+    with pytest.raises(TypeError, match="no `encode`"):
+        anytop.blend(rig, good, good)
+    with pytest.raises(TypeError, match="no `encode`"):
+        anytop.retarget(rig, good, rig)
+    with pytest.raises(ValueError, match="MoDiffAE cannot in-between"):
+        modiffae.inbetween(rig, good, head=KEEP, tail=KEEP)
+
+    for refused in (
+        lambda: anytop.inbetween(rig, bad, head=KEEP, tail=KEEP),
+        lambda: anytop.inbetween(other, good, head=KEEP, tail=KEEP),
+        lambda: modiffae.blend(rig, bad, good),
+        lambda: modiffae.blend(rig, good, bad),
+        lambda: modiffae.blend(other, good, good, reference_rig=rig, target_rig=rig),
+        lambda: modiffae.blend(rig, good, good, reference_rig=other),
+        lambda: modiffae.blend(rig, good, good, target_rig=other),
+        lambda: modiffae.retarget(rig, bad, rig),
+        lambda: modiffae.retarget(other, good, rig),
+        lambda: modiffae.retarget(rig, good, other),
+    ):
+        with pytest.raises(ValueError, match="`prepare` differs"):
+            refused()
+
+    for head, tail in ((-1, KEEP), (KEEP, -1), (KEEP, good.anim.n_frames - KEEP)):
+        with pytest.raises(ValueError, match="frames"):
+            anytop.inbetween(rig, good, head=head, tail=tail)
+    with pytest.raises(ValueError, match="keep_last"):
+        anytop.inbetween(rig, rig.rest, head=0, tail=0, keep_last=False)
+    with pytest.raises(ValueError, match="keep_last"):
+        modiffae.retarget(rig, rig.rest, rig, keep_last=False)
+
+
+def test_pipeline_takes_own_parts(anytop_run, modiffae_run, request):
+    """A control given to a method runs at every step, and a model put into the pipeline is judged by each method."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the pipeline is probed on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
+
+    one, two = (Rig.load(synthetic.ROOT, r.name) for r in synthetic.RIGS)
+
+    def clip(rig, action: str):
+        return rig.prepare(BVH.read(synthetic.RAW / "source" / rig.record.rig / f"{action}.bvh").to_animation())
+
+    walk, hop = clip(one, "walk"), clip(two, "hop")
+    anytop, modiffae = MotionPipeline.from_checkpoint(anytop_run), MotionPipeline.from_checkpoint(modiffae_run)
+    for pipe in (anytop, modiffae):
+        pipe.sampler, pipe.reconstruct = DDIM(steps=4), "fk"
+
+    class Still(Control):
+        """Holds the clip at the mean pose, and notes whether the latent was pinned when it saw the conditioning."""
+
+        def __init__(self):
+            self.saw = []
+
+        def before_step(self, z_t, t, cond):
+            self.saw.append("z_sem" in cond)
+            return z_t, cond
+
+        def after_step(self, z_t, t, cond):
+            return torch.zeros_like(z_t)
+
+    def moves(got) -> float:
+        return np.ptp(got.rotations, axis=0).max()
+
+    cases = (
+        ("generate", lambda **kw: anytop.generate(one, frames=FRAMES, seed=3, **kw), False),
+        ("inbetween", lambda **kw: anytop.inbetween(one, walk, head=KEEP, tail=KEEP, seed=3, **kw), False),
+        ("blend", lambda **kw: modiffae.blend(two, walk, hop, reference_rig=one, seed=3, **kw), True),
+        ("retarget", lambda **kw: modiffae.retarget(two, walk, one, seed=3, **kw), True),
+    )
+    for name, method, pins in cases:
+        control = Still()
+        got = method(controls=[control])
+        assert control.saw == [pins] * 4, f"{name}: the control saw a pinned latent at {control.saw}"
+        assert moves(got) <= 1e-6, f"{name}: the control did not have the last word, the pose moves by {moves(got):.2e}"
+        free = moves(method())
+        assert free > 1e-3, f"{name}: with no control the pose moves by {free:.2e} only"
+
+    swapped, plain = modiffae.model, anytop.model
+    anytop.model = swapped
+    with pytest.raises(ValueError, match="MoDiffAE cannot generate"):
+        anytop.generate(one, frames=FRAMES)
+    with pytest.raises(ValueError, match="MoDiffAE cannot in-between"):
+        anytop.inbetween(one, walk, head=KEEP, tail=KEEP)
+    modiffae.model = plain
+    with pytest.raises(TypeError, match="AnyTop has no `encode`"):
+        modiffae.blend(two, walk, hop, reference_rig=one)
+    with pytest.raises(TypeError, match="AnyTop has no `encode`"):
+        modiffae.retarget(two, walk, one)
+
+    class Texted(MODELS.get("anytop")):
+        requires = ("topology", "tpose", "text")
+
+    anytop.model = Texted(feature_dim=one.normalizer.spec.dim).eval()
+    with pytest.raises(ValueError, match=r"Texted requires conditioner\(s\) text"):
+        anytop.generate(one, frames=FRAMES)
+
+
+def test_pipeline_refusals(anytop_run, tmp_path, request):
+    """What a `MotionPipeline` refuses, and what it takes in place of what a checkpoint or a corpus lacks."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the pipeline is probed on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
+
+    name = synthetic.RIGS[0].name
+    chain = [entry_of(e) for e in DATA.prepare]
+
+    def edited(file: str, change) -> Path:
+        """A copy of the checkpoint with its recipe changed, in a folder with no `recipe.yaml`."""
+        state = torch.load(anytop_run, map_location="cpu", weights_only=True)
+        change(state["hyper_parameters"])
+        torch.save(state, tmp_path / file)
+        return tmp_path / file
+
+    pipe = MotionPipeline.from_checkpoint(anytop_run)
+    pipe.sampler = DDIM(steps=4)
+    rig = Rig.load(synthetic.ROOT, name)
+    want = pipe.generate(rig, frames=FRAMES, seed=3).global_positions()
+
+    old = edited("old.ckpt", lambda saved: saved["recipe"]["data"].pop("prepare"))
+    with pytest.raises(ValueError, match="prepare="):
+        MotionPipeline.from_checkpoint(old)
+    passed = MotionPipeline.from_checkpoint(old, prepare=chain)
+    passed.sampler = DDIM(steps=4)
+    np.testing.assert_array_equal(passed.generate(rig, frames=FRAMES, seed=3).global_positions(), want)
+    with pytest.raises(ValueError, match="records another"):
+        MotionPipeline.from_checkpoint(anytop_run, prepare=["up_axis"])
+    with pytest.raises(ValueError, match="`prepare` differs"):
+        pipe.generate(Rig.from_files(*_raw(name)), frames=FRAMES)
+
+    named = edited("named.ckpt", lambda saved: saved["recipe"]["conditioners"].append("joint_names"))
+    with pytest.raises(FileNotFoundError) as missing:
+        MotionPipeline.from_checkpoint(named).generate(rig, frames=FRAMES)
+    for joint in rig.template.names:
+        assert joint in str(missing.value), f"the error does not name the joint {joint}: {missing.value}"
+    table = tmp_path / "names.npz"
+    np.savez(table, names=np.array(rig.template.names), embeddings=np.random.default_rng(0).random((len(rig.template.names), 768)))
+    with_names = MotionPipeline.from_checkpoint(named, joint_names=table)
+    with_names.sampler = DDIM(steps=4)
+    assert with_names.generate(rig, frames=FRAMES).n_frames == FRAMES
+
+    with pytest.raises(ValueError, match="frames"):
+        pipe.generate(rig, frames=0)
+    with pytest.raises(ValueError, match="joint names"):
+        MotionPipeline.from_checkpoint(anytop_run, joint_names=table)
+    with pytest.raises(ValueError, match="`reduce` differs"):
+        pipe.generate(Rig.from_files(*_raw(name), prepare=pipe.prepare, reduce=[]), frames=FRAMES)
+    with pytest.raises(ValueError, match="`features` differs"):
+        pipe.generate(Rig.from_files(*_raw(name), prepare=pipe.prepare, blocks=pipe.blocks[::-1]), frames=FRAMES)
+
+    def drop(saved: dict) -> None:
+        del saved["recipe"]
+
+    with pytest.raises(ValueError, match="no recipe"):
+        MotionPipeline.from_checkpoint(edited("bare.ckpt", drop))
+    nope = edited("nope.ckpt", lambda saved: saved["recipe"].update(model={"type": "nope"}))
+    with pytest.raises(ValueError, match="does not decode"):
+        MotionPipeline.from_checkpoint(nope)
+    pipe.reconstruct = "positions"
+    with pytest.raises(ValueError, match="positions"):
+        pipe.generate(rig, frames=FRAMES)
+    autoencoder = MODELS.get("modiffae")
+    pipe.model = autoencoder(feature_dim=rig.normalizer.spec.dim)
+    with pytest.raises(ValueError, match=autoencoder.__name__):
+        pipe.generate(rig, frames=FRAMES)
+
+    # One `JointNames` used on rigs of two corpora reads each corpus's own file.
+    shared = JointNames()
+    for number, value in (("one", 1.0), ("two", 2.0)):
+        file = cache_dir(tmp_path / number) / JOINT_NAME_CACHE
+        file.parent.mkdir(parents=True)
+        np.savez(file, names=np.array(rig.template.names), embeddings=np.full((len(rig.template.names), 4), value))
+        row = shared.extract(SimpleNamespace(root=tmp_path / number, anim=rig.template))
+        assert torch.all(row == value), f"corpus {number} got the embeddings of another corpus"
+
+
+GUIDE = Path("docs/parallax/pages/user-guide/index.md")
+SNIPPET_LINES = 15
+# The test's own code around the training snippet: it keeps each total loss and the weights before the first step.
+TRAINING_PROLOGUE = """
+from poseydon.training.task import MotionTask
+
+_forward, _totals, _first = MotionTask.forward, [], []
+
+def _watched(self, batch):
+    if not _first:
+        _first.append((self, [p.detach().clone() for p in self.parameters()]))
+    loss = _forward(self, batch)
+    _totals.append(float(loss.detach()))
+    return loss
+
+MotionTask.forward = _watched
+"""
+TRAINING_EPILOGUE = """
+import math
+import sys
+
+assert _totals, "the loop computed no loss"
+assert all(math.isfinite(v) for v in _totals), f"a loss is not finite: {_totals}"
+_task, _before = _first[0]
+assert any(not torch.equal(p, q) for p, q in zip(_task.parameters(), _before)), "the loop changed no weight"
+assert "lightning" not in sys.modules, "the snippet imported lightning"
+assert "poseydon.config" not in sys.modules, "the snippet imported poseydon.config"
+"""
+# Appended to the module `mine` of the User Guide: each of the user's four parts records that it ran, and whether it
+# ran in training or in sampling, which runs without gradients.
+RECORD_PARTS = """
+import torch
+
+calls = set()
+
+def _record(owner, method, part):
+    run = getattr(owner, method)
+    def recorded(self, *args, **kwargs):
+        calls.add((part, "training" if torch.is_grad_enabled() else "sampling"))
+        return run(self, *args, **kwargs)
+    setattr(owner, method, recorded)
+
+_record(MyModel, "forward", "model")
+_record(MySampler, "sample", "sampler")
+_record(MyControl, "after_step", "control")
+_record(MyLoss, "__call__", "loss")
+"""
+CHECK_PARTS = """
+import math
+
+import mine
+import numpy
+
+assert mine.calls == {("model", "training"), ("loss", "training"), ("model", "sampling"), ("sampler", "sampling"),
+                      ("control", "sampling")}, f"the parts of the user's own that ran: {sorted(mine.calls)}"
+assert math.isfinite(float(loss)), f"the user's loss is {loss}"
+assert motion.n_frames == 60 and numpy.isfinite(motion.rotations).all(), "the clip is not as asked"
+"""
+
+
+def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
+    """Every Python block of the User Guide's `#own-python` section, run from the built wheel in an empty folder."""
+    import dataclasses  # noqa: PLC0415 - only this test edits a parsed BVH
+
+    from poseydon.core.animation import Animation  # noqa: PLC0415 - only this test and the pipeline's read a clip
+
+    page = GUIDE.read_text(encoding="utf-8")
+    heading = re.search(r"^## .*#own-python.*$", page, re.MULTILINE)
+    assert heading, f"{GUIDE} has no `#own-python` section"
+    section = re.split(r"^## ", page[heading.end():], flags=re.MULTILINE)[0]
+    blocks = re.findall(r"^```python\n(.*?)^```$", section, re.MULTILINE | re.DOTALL)
+    assert blocks, f"{GUIDE}: the `#own-python` section has no Python block"
+    importing = [block for block in blocks if "from mine import" in block]
+    assert len(importing) == 1, f"{GUIDE}: {len(importing)} blocks of `#own-python` import from `mine`, not one"
+    using = importing[0]
+    names = re.search(r"^from mine import (.+)$", using, re.MULTILINE)[1].split(", ")
+    declaring = [block for block in blocks if all(f"class {name}(" in block for name in names)]
+    assert len(declaring) == 1, f"{GUIDE}: {len(declaring)} blocks of `#own-python` define all of {names}, not one"
+    defining = declaring[0]
+    for what, block in (("that defines the user's parts", defining), ("that uses them", using)):
+        count = sum(1 for line in block.splitlines() if line.strip())
+        assert count <= SNIPPET_LINES, f"the snippet {what} has {count} lines, {SNIPPET_LINES} at most"
+        for barred in ("poseydon.config", "yaml", "register"):
+            assert barred not in block, f"the snippet {what} holds `{barred}`"
+        blocks.remove(block)
+    generating = [block for block in blocks if "pipe.generate(" in block]
+    assert len(generating) == 1, f"{GUIDE}: {len(generating)} blocks of `#own-python` call `pipe.generate(`, not one"
+    calls = ("pipe.inbetween(", "pipe.blend(", "pipe.retarget(")
+    operating = [block for block in blocks if all(call in block for call in calls)]
+    assert len(operating) == 1, f"{GUIDE}: {len(operating)} blocks of `#own-python` call all of {calls}, not one"
+    for block in (generating[0], operating[0]):
+        assert "poseydon.config" not in block and "yaml" not in block.replace("manifest.yaml", "")
+    asked = int(re.search(r"frames=(\d+)", generating[0])[1])
+    for number, block in enumerate(blocks, 1):
+        count = sum(1 for line in block.splitlines() if line.strip())
+        assert count <= SNIPPET_LINES, f"snippet {number} has {count} lines, {SNIPPET_LINES} at most"
+    loops = [number for number, block in enumerate(blocks, 1) if "optimizer.step()" in block]
+    assert len(loops) == 1, f"{GUIDE}: `#own-python` has {len(loops)} blocks that call `optimizer.step()`, not one"
+    training = blocks[loops[0] - 1]
+    assert "poseydon.config" not in training and "yaml" not in training, "the training snippet reads a config"
+    # It runs on its own, at the end.
+    blocks.remove(training)
+
+    python = tmp_path / "venv" / "bin" / "python"
+    for step in (["uv", "build", "--wheel", "-o", str(tmp_path / "dist")],
+                 ["uv", "venv", str(tmp_path / "venv"), "--python", sys.executable]):
+        subprocess.run(step, check=True, capture_output=True)
+    wheel = next((tmp_path / "dist").glob("*.whl"))
+    subprocess.run(["uv", "pip", "install", "--python", str(python), "--no-deps", str(wheel)], check=True,
+                   capture_output=True)
+    env = {**os.environ, "PYTHONPATH": str(Path(np.__file__).parents[1])}
+    where = subprocess.run([python, "-c", "import poseydon; print(poseydon.__file__)"], cwd=tmp_path, env=env,
+                           capture_output=True, text=True, check=True).stdout
+    assert str(tmp_path) in where, f"poseydon was imported from {where.strip()}, not from the wheel"
+    for lazy in ('import sys, poseydon; assert "torch" not in sys.modules',
+                 'import sys; from poseydon import MotionPipeline; assert "lightning" not in sys.modules'):
+        probe = subprocess.run([python, "-c", lazy], cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+        assert probe.returncode == 0, f"`{lazy}` from the wheel: {probe.stderr[-500:]}"
+
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    with monkeypatch.context() as here:
+        here.chdir(scratch)
+        synthetic.write_raw()
+    for rig in synthetic.RIGS:
+        empty = tmp_path / rig.name
+        folder = empty / "character"
+        folder.mkdir(parents=True)
+        for path in (scratch / synthetic.RAW / "source" / rig.name).glob("*.bvh"):
+            shutil.copy(path, folder)
+        shutil.copy(scratch / synthetic.ROOT / "rigs" / rig.name / "manifest.yaml", folder)
+        # Every synthetic clip starts at the origin, so a restored clip that lost its start would not show.
+        walk = BVH.read(folder / "walk.bvh")
+        moved = walk.translations.copy()
+        for axis in {0, 1, 2} - {rig.up}:
+            moved[:, walk.names.index(rig.mover), axis] += 25.0
+        dataclasses.replace(walk, translations=moved).write(folder / "walk.bvh")
+        shutil.copy(anytop_run, empty / "model.ckpt")
+        shutil.copy(modiffae_run, empty / "autoencoder.ckpt")
+        second = next(r.name for r in synthetic.RIGS if r.name != rig.name)
+        (empty / "other").mkdir()
+        for path in (scratch / synthetic.RAW / "source" / second).glob("*.bvh"):
+            shutil.copy(path, empty / "other")
+        shutil.copy(scratch / synthetic.ROOT / "rigs" / second / "manifest.yaml", empty / "other")
+        saved = {what: str(tmp_path / f"{rig.name}_{what}.{kind}")
+                 for what, kind in (("motion", "anim.npz"), ("clip", "anim.npz"), ("template", "npz"))}
+        operated = {what: str(tmp_path / f"{rig.name}_operated_{what}.{kind}")
+                    for what, kind in (("between", "anim.npz"), ("blended", "anim.npz"), ("retargeted", "anim.npz"),
+                                       ("clip", "anim.npz"), ("template", "npz"))}
+        for number, block in enumerate(blocks, 1):
+            code = block
+            if block in generating:
+                code += CHECK_PIPELINE.format(**saved)
+            elif block in operating:
+                code += CHECK_OPERATIONS.format(**operated)
+            before = {p for p in empty.rglob("*") if p.is_file()}
+            run = subprocess.run([python, "-c", code], cwd=empty, env=env, capture_output=True, text=True, check=False)
+            assert run.returncode == 0, f"snippet {number} on {rig.name}: {run.stderr[-500:]}"
+            if block in generating or block in operating:
+                new = {p for p in empty.rglob("*") if p.is_file()} ^ before
+                assert not new, f"snippet {number} on {rig.name} wrote or removed {sorted(new)}"
+
+        rest = BVH.read(folder / "rest.bvh")
+        with np.load(saved["template"]) as template:
+            joints = {"motion": (tuple(template["names"]), template["parents"]), "clip": (rest.names, rest.parents)}
+        for what, (names, parents) in joints.items():
+            got = Animation.load(saved[what])
+            told = f"snippet 2 on {rig.name}, `{what}`"
+            assert got.names == tuple(names), f"{told}: joint names differ"
+            np.testing.assert_array_equal(got.parents, parents, f"{told}: hierarchy differs")
+            assert got.n_frames == asked, f"{told}: {got.n_frames} frames, asked for {asked}"
+            assert np.isfinite(got.rotations).all() and np.isfinite(got.translations).all(), f"{told}: not finite"
+
+        lengths = {name: BVH.read(folder / f"{name}.bvh").rotations.shape[0] for name in ("walk", "turn")}
+        far = BVH.read(empty / "other" / "rest.bvh")
+        with np.load(operated["template"]) as template:
+            mine = (tuple(template["names"]), template["parents"])
+            theirs = (tuple(template["second_names"]), template["second_parents"])
+        third = blocks.index(operating[0]) + 1
+        for what, (names, parents), length in (
+            ("between", mine, lengths["walk"]), ("blended", mine, min(lengths.values())),
+            ("retargeted", theirs, lengths["walk"]), ("clip", (far.names, far.parents), lengths["walk"]),
+        ):
+            got = Animation.load(operated[what])
+            told = f"snippet {third} on {rig.name}, `{what}`"
+            assert got.names == tuple(names), f"{told}: joint names differ"
+            np.testing.assert_array_equal(got.parents, parents, f"{told}: hierarchy differs")
+            assert got.n_frames == length, f"{told}: {got.n_frames} frames, the input clip has {length}"
+            assert np.isfinite(got.rotations).all() and np.isfinite(got.translations).all(), f"{told}: not finite"
+
+        source, back = BVH.read(folder / "walk.bvh"), BVH.read(empty / "restored.bvh")
+        what = f"snippet 1 on {rig.name}"
+        assert back.names == source.names, f"{what}: joint names differ from the source clip"
+        assert back.channels == source.channels, f"{what}: CHANNELS layout differs"
+        np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
+        assert back.rotations.shape[0] == source.rotations.shape[0], f"{what}: {back.rotations.shape[0]} frames"
+        # The constant locator above a promoted root is not restored by value (`RigRecord.fixed`).
+        above, root = set(), rig.manifest.get("promote_root")
+        joint = source.names.index(root) if root else 0
+        while source.parents[joint] >= 0:
+            joint = int(source.parents[joint])
+            above.add(joint)
+        keep = [j for j in range(len(source.names)) if j not in above]
+        want = source.to_animation().global_positions()
+        extent = np.ptp(want[0], axis=0).max()
+        np.testing.assert_allclose(back.to_animation().global_positions()[:, keep], want[:, keep], rtol=0,
+                                   atol=TOL * extent, err_msg=f"{what}: joint positions")
+
+    # The training snippet reads a whole corpus, not one character, so it runs once. `conftest.py` builds the corpus
+    # only for its own dataset, so the test builds it here.
+    synthetic.build()
+    empty = tmp_path / "training"
+    shutil.copytree(synthetic.ROOT, empty / "corpus")
+    code = TRAINING_PROLOGUE + training + TRAINING_EPILOGUE
+    run = subprocess.run([python, "-c", code], cwd=empty, env=env, capture_output=True, text=True, check=False)
+    assert run.returncode == 0, f"snippet {loops[0]}: {run.stderr[-500:]}"
+
+    # The user's own parts: the block that defines them is the module `mine`, and the block that imports it runs once.
+    own = tmp_path / "own"
+    shutil.copytree(synthetic.ROOT, own / "corpus")
+    shutil.copy(anytop_run, own / "model.ckpt")
+    (own / "mine.py").write_text(defining + RECORD_PARTS, encoding="utf-8")
+    run = subprocess.run([python, "-c", using + CHECK_PARTS], cwd=own, env=env, capture_output=True, text=True,
+                         check=False)
+    assert run.returncode == 0, f"the snippet that uses the user's parts: {run.stderr[-500:]}"

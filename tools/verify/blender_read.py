@@ -3,12 +3,12 @@
     blender -b --python tools/verify/blender_read.py -- RUN_DIR
 
 Writes ``RUN_DIR/blender/<name>.npz`` for every file in ``case.json`` (the stage files, and the
-vendor clip as ``1_source``): ``<mesh>`` -> ``(F, V, 3)`` at the case's frames, and ``names``. A BVH file gives
+vendor FBX clip as ``1_source``): ``<mesh>`` -> ``(F, V, 3)`` at the case's frames, and ``names``. A BVH file gives
 ``names``, ``positions`` (F, J, 3) of the joint heads and ``frames`` instead (B4).
 Imports nothing from `poseydon`. A stage file's frame ``i`` is the action's first frame plus ``i``; the vendor clip's frames are frame numbers.
 
-Vertex order: Blender's evaluated vertices match the SDK's control points by index (same count and
-order on every file probed), so C6 compares them index to index; no nearest-position matching.
+Vertex order: Blender's evaluated vertices match the SDK's control points, or a GLB's, by index (same count and
+order on every FBX probed), so C6 compares them index to index; no nearest-position matching.
 """
 
 from __future__ import annotations
@@ -24,7 +24,13 @@ import numpy as np
 
 def read(path: str, frames: list[int], absolute: bool) -> dict[str, np.ndarray]:
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.fbx(filepath=path, automatic_bone_orientation=False)
+    if path.lower().endswith(".glb"):
+        render = bpy.context.scene.render
+        # the importer turns key times into frames at the scene's rate
+        render.fps, render.fps_base = 30, 1.0
+        bpy.ops.import_scene.gltf(filepath=path)
+    else:
+        bpy.ops.import_scene.fbx(filepath=path, automatic_bone_orientation=False)
     actions = [a.frame_range[0] for a in bpy.data.actions]
     start = 0 if absolute or not actions else round(min(actions))
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
@@ -45,7 +51,8 @@ def read_bvh(path: str, frames: list[int]) -> dict[str, np.ndarray]:
     """Joint heads in world space at ``frames`` (0-based) from Blender's BVH importer, as ``positions`` (F, J, 3)."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     real = builtins.open
-    builtins.open = lambda f, mode="r", *a, **k: real(f, mode.replace("U", ""), *a, **k)  # the importer opens with "rU", gone in Python 3.11
+    # the importer opens with "rU", gone in Python 3.11
+    builtins.open = lambda f, mode="r", *a, **k: real(f, mode.replace("U", ""), *a, **k)
     try:
         bpy.ops.import_anim.bvh(filepath=path)
     finally:
@@ -62,8 +69,9 @@ def read_bvh(path: str, frames: list[int]) -> dict[str, np.ndarray]:
 def main(run: Path) -> None:
     case = json.loads((run / "case.json").read_text())
     jobs = {**case["files"], "1_source": case["clip_fbx"]}
-    if any(p.endswith(".bvh") for p in case["files"].values()):
-        jobs.pop("1_source")  # a BVH has no mesh to read
+    if any(p.endswith(".bvh") for p in case["files"].values()) or case["clip_fbx"].lower().endswith(".glb"):
+        # a BVH has no mesh to read, a vendor GLB holds every clip of the rig at once
+        jobs.pop("1_source")
     (run / "blender").mkdir(exist_ok=True)
     for name, path in jobs.items():
         frames = case["source_frames"] if name == "1_source" else [0] if name == "5_zero" else case["frames"]
