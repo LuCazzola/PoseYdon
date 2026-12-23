@@ -166,7 +166,7 @@ steps:
     tag: once per character
     tone: lead-1
     only: [Objaverse]
-    text: Removes each joint that moves no part of the mesh and does not move in any clip. It records the rotation and the position of each removed joint in each clip.
+    text: Removes each joint that moves no part of the mesh and does not move in any clip. It records the rotation and the position of each removed joint in each clip. The way back puts them back into the same clip.
     code: src/poseydon/build/cleanup.py
     caption: Measured once for the character, used by all its clips.
     state: source → prepared
@@ -376,6 +376,12 @@ steps:
     state: source
 ```
 
+Preparation can remove the top joint of a character, when that joint moves no part of the mesh. In a
+BVH and in a GLB, the removed top joint comes back with the clip's own motion. An FBX holds it at its
+place in the rest file. The rest file is the user's character file, held in the pose without
+animation. A generated clip has no record of the removed joint. There, a GLB and an FBX hold it at
+its place in the rest file. In a BVH, it follows the body.
+
 FBX files go through the Autodesk SDK, not through Blender. Blender writes each rotation as three
 angles, with less precision. It can write a wrong rotation when two rotation axes line up (gimbal
 lock). On the Flamingo character, the top joint came out 4.76° wrong. Move the bar to compare.
@@ -406,9 +412,12 @@ Some parts do not come back exactly. This is by design. The round-trip test,
 
 - The floor joints above the hips, where preparation moved the top joint up, and their branches.
 - The rotation of the top joint, where the reduction hid a joint into it.
-- The rotation of a joint that preparation removed. Its position is checked when a kept joint is
-  above it. The position is exact when `preproc.npz` holds it. A corpus prepared by an older version
-  does not hold it. There, the test allows a small bound.
+- In a BVH and in an FBX, the rotation of a joint that preparation removed below a kept joint. The
+  test checks its position in the BVH. The position is exact when `preproc.npz` holds it. A corpus
+  prepared by an older version does not hold it. There, the test allows a small bound. It does not
+  check a removed joint with no kept joint above it.
+- In an FBX, a removed joint with no kept joint above it. The FBX holds a removed top joint at its
+  place in the rest file.
 - The rotation of each joint that the reduction hid. A still joint comes back within 0.5°, not
   exactly.
 

@@ -194,7 +194,8 @@ def export(
             anim, space = record.placement(anim, facing_from=facing_from)
         if format == "glb":
             from poseydon.io.gltf import GLB
-            GLB.from_animation(anim, asset, space, record.fixed).write(out)
+            fixed = record.held(anim.n_frames, facing_from) if representation == "source" else record.fixed
+            GLB.from_animation(anim, asset, space, fixed).write(out)
         else:
             from poseydon.io.fbx import FBX
             FBX.from_animation(anim, asset, space, record.fixed).write(out, embed_textures=True)
