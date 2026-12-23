@@ -1,18 +1,11 @@
 """Transport of per-joint feature-space arrays through a structural edit.
 
-A structural augmentation changes which joints exist and in what order. Two
-things live in feature space, indexed by the ORIGINAL joint layout, and must
-follow the same edit: per-skeleton normalization statistics
-(:class:`~poseydon.data.normalize.Normalizer`) and the T-pose rest frame. A
-``JointEdit`` records, for each joint in the NEW layout, which joint in the
-layout it was derived from, so both can be re-derived by a gather rather than
-recomputed.
+Normalization statistics (:class:`~poseydon.data.normalize.Normalizer`) and the T-pose rest frame are
+indexed by the joint layout BEFORE the edit. A ``JointEdit`` records which old joint each new one comes
+from, so both are gathered, not recomputed.
 
-A joint that is INSERTED, rather than kept or moved, has no single source:
-it sits between two joints and is described by neither alone. ``blend_of``
-names its second source, and transport averages the pair -- except where the
-inserted joint's value is known exactly: its own rotation is identity on every
-frame, and ``identity_slots`` names the (block, joint) slots that carry it.
+An INSERTED joint has no single source: transport averages the two joints it sits between (``blend_of``),
+except in the ``identity_slots``, where its own rotation is known to be identity on every frame.
 """
 
 from __future__ import annotations
@@ -39,9 +32,6 @@ class JointEdit:
     #: (`rot6d_joint` stores it at the joint, `rot6d_bone` at its child). Averaging the neighbours' moments there
     #: is wrong when they sit far from identity, as on a bone-relative corpus (Roach's `Bip01_Tail`: 137 sigma).
     identity_slots: tuple[tuple[str, int], ...] = ()
-
-    def _sources(self) -> tuple[tuple[int, ...], tuple[int, ...]]:
-        return self.source_of, self.blend_of or self.source_of
 
     @classmethod
     def identity(cls, n_joints: int) -> JointEdit:
@@ -104,6 +94,9 @@ class JointEdit:
         for block, joint in self._identity_slots_in(spec):
             out[joint, block] = 0.0
         return out
+
+    def _sources(self) -> tuple[tuple[int, ...], tuple[int, ...]]:
+        return self.source_of, self.blend_of or self.source_of
 
     def _identity_slots_in(self, spec: FeatureSpec) -> list[tuple[slice, int]]:
         """The identity slots whose block this spec carries, as channel slices."""

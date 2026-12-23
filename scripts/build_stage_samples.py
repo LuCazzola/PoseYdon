@@ -1,20 +1,12 @@
 """One clip per rig at every stage of the round trip, as BVH and as the rig's own format (FBX or GLB).
 
-    <out>/<Rig>/1_source.{bvh,fbx|glb}      the source clip as read (BVH), the vendor file it was read from
-    <out>/<Rig>/2_prepared.{bvh,fbx|glb}    canonical, every joint
-    <out>/<Rig>/3_model.{bvh,fbx|glb}       what the model sees, reduced (FBX, GLB: expanded to drive the mesh)
-    <out>/<Rig>/4_roundtrip.{bvh,fbx|glb}   back on the user's rig
-
-Every FBX or GLB but 1_ is written onto the rig's rest asset (`RigRecord.asset`), whose
-suffix they carry: the same character and mesh, held in the rest pose; 2_ and 3_ show it in
-canonical space (`RigRecord.placement`). The clip is the first of the rig's
-training clips that has a vendor file in the dataset's clip index, so 1_source
-is an independent reference: open it and 4_ side by side and they should agree
-up to the losses the round trip makes by design
-(docs/parallax/pages/user-guide/round-trip.md). A vendor GLB is copied whole, with every clip it
-holds. An FBX rig needs the Autodesk FBX SDK, a GLB rig needs nothing:
-
     uv run scripts/build_stage_samples.py [--data truebones] [--rigs Camel Flamingo]
+
+Writes into ``<out>/<Rig>/``: ``1_source`` (the clip as read, beside a copy of its vendor file), ``2_prepared``
+(canonical, every joint), ``3_model`` (reduced; expanded in an FBX or GLB, to drive the mesh) and ``4_roundtrip``
+(back on the user's rig). Every FBX or GLB but ``1_source`` is written onto the rig's rest asset (`RigRecord.asset`).
+
+The clip is the first training clip with a vendor file in the clip index. An FBX rig needs the FBX SDK.
 """
 
 from __future__ import annotations

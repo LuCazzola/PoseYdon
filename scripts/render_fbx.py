@@ -1,32 +1,12 @@
-"""An FBX -> an MP4 of the character performing it.
+"""An FBX -> an MP4 of the character performing it, in Blender: a skinned character, a bare armature or any asset.
 
-The skinned counterpart to `poseydon.io.render.render_skeleton`, which draws a
-stick figure with matplotlib. This one builds a Blender scene around whatever
-the file contains -- a skinned character from `scripts/anim_2_fbx.py --skin`, a
-bare armature from the same script without it, or any asset of your own -- and
-renders it.
+    third_party/blender/blender -b --python scripts/render_fbx.py -- clip.fbx --out clip.mp4
 
-    third_party/blender/blender -b --python scripts/render_fbx.py -- \\
-        out/Flamingo_onelegbent__to__Scorpion_skinned.fbx --out out/scorpion.mp4
+`poseydon.io.framing.camera` places the camera, as it does for `poseydon.io.render.render_skeleton`, so `--zoom`,
+`--elev` and `--azim` mean the same in both renderers.
 
-It takes an FBX rather than a generated `.npz` on purpose: the two scripts then
-compose, and this one is useful on files PoseYdon never produced.
-
-**The shot is the same shot.** Camera placement comes from
-`poseydon.io.framing.camera` -- the very function the stick-figure renderer
-uses, which is why that module exists -- so `--zoom`, `--elev` and `--azim` mean
-here exactly what they mean there, and the two renders of one clip are directly
-comparable. The camera FOLLOWS the character at a fixed reach rather than
-framing the whole trajectory, and the floor is a checkerboard laid out in world
-space so travel is visible; both are that module's decisions, not this one's.
-
-**EEVEE, always.** This is a verification tool -- its job is to show that a
-mesh follows its skeleton coherently -- and a path tracer is the wrong price for
-that. EEVEE rasterizes instead, which needs an EGL context (`libEGL.so.1`, on the
-GPU or on Mesa's llvmpipe): without one Blender aborts the whole process with
-`Couldn't open libEGL.so.1` before drawing a frame. There is deliberately no Cycles fallback -- an engine
-that silently swaps itself for a path tracer when something is missing is how a
-preview ends up eating every core on the machine.
+It always renders with EEVEE, which needs an EGL context (`libEGL.so.1`). Without one Blender aborts: there is no
+Cycles fallback.
 """
 
 from __future__ import annotations

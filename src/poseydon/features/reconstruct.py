@@ -1,27 +1,11 @@
 """How to turn generated features back into a skeleton.
 
-The 13-dim representation is redundant: it carries rotations AND positions, and
-a generated clip need not keep them consistent. On real data they agree to 1e-9;
-on model output they can differ by more than three bone lengths. So "the
-skeleton" is not one thing, and which reconstruction you pick is a real choice:
+The representation carries rotations AND positions, and a generated clip need not keep them consistent. So
+the caller picks the reconstruction:
 
-``fk``            forward kinematics from the rotation channels. Rigid by
-                  construction, exact, needs no solver, and is the only path
-                  that costs nothing.
-``positions``     the position channels as they are. Tracks the intended pose
-                  most closely -- it IS the prediction -- but does not respect
-                  bone lengths, so limbs stretch. Cannot produce a BVH, because
-                  a BVH stores rotations.
-``positions_ik``  the position channels projected back onto a rigid skeleton by
-                  inverse kinematics. Follows the prediction closely while
-                  staying rigid, at the cost of a solve. This is what the
-                  reference writes to BVH.
-
-The solve is approximate by nature, not by implementation: rotation about a
-bone's own axis does not move its children, so twist is invisible to a solver
-fitting joint positions. It converges to a plateau -- on the Truebones clips the
-mean error settles near 1% of a bone length with the worst joint around 15% --
-rather than to zero.
+``fk``            the rotations through forward kinematics: rigid, exact, no solver.
+``positions``     the positions as predicted: bones stretch, and a BVH cannot hold the result.
+``positions_ik``  the positions fitted onto a rigid skeleton by inverse kinematics: rigid, close, approximate.
 """
 
 from __future__ import annotations
@@ -98,6 +82,20 @@ class SolvedPositions(Reconstructor):
         self.learning_rate = learning_rate
         self.smoothness = smoothness
 
+    def positions(self, features, spec, template) -> np.ndarray:
+        return self._solve(features, spec, template)[1]
+
+    def anim(self, features, spec, template) -> RigidBodyAnimation:
+        quaternions, _, root = self._solve(features, spec, template)
+        return RigidBodyAnimation.from_root_motion(
+            rotations=quaternions,
+            root_pos=root.astype(np.float64),
+            offsets=template.offsets,
+            parents=template.parents,
+            names=template.names,
+            fps=template.fps,
+        )
+
     def _solve(self, features, spec, template):
         import torch
 
@@ -121,20 +119,6 @@ class SolvedPositions(Reconstructor):
             rotations, targets[:, 0], skeleton.offsets, skeleton.parents
         )
         return matrix_to_quat(rotations.numpy()), solved.numpy(), targets[:, 0].numpy()
-
-    def positions(self, features, spec, template) -> np.ndarray:
-        return self._solve(features, spec, template)[1]
-
-    def anim(self, features, spec, template) -> RigidBodyAnimation:
-        quaternions, _, root = self._solve(features, spec, template)
-        return RigidBodyAnimation.from_root_motion(
-            rotations=quaternions,
-            root_pos=root.astype(np.float64),
-            offsets=template.offsets,
-            parents=template.parents,
-            names=template.names,
-            fps=template.fps,
-        )
 
 
 def reconstruct(

@@ -156,9 +156,6 @@ class MotionBatch:
                 f"x ({batch}, {joints})"
             )
 
-    def __len__(self) -> int:
-        return int(self.x.shape[0])
-
     @property
     def n_joints(self) -> int:
         return int(self.x.shape[1])
@@ -166,6 +163,9 @@ class MotionBatch:
     @property
     def n_frames(self) -> int:
         return int(self.x.shape[3])
+
+    def __len__(self) -> int:
+        return int(self.x.shape[0])
 
     def block(self, name: str) -> torch.Tensor:
         """(B, J, width, T) for one named feature block."""

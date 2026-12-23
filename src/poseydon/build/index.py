@@ -67,23 +67,6 @@ class ClipRecord:
 class CorpusIndex:
     records: list[ClipRecord] = field(default_factory=list)
 
-    def __len__(self) -> int:
-        return len(self.records)
-
-    def add(self, record: ClipRecord) -> None:
-        if any(existing.clip_id == record.clip_id for existing in self.records):
-            raise ValueError(f"duplicate clip_id `{record.clip_id}`")
-        self.records.append(record)
-
-    def save(self, path: str | Path) -> None:
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("w") as handle:
-            for record in self.records:
-                payload = asdict(record)
-                payload["tags"] = list(record.tags)
-                handle.write(json.dumps(payload, sort_keys=True) + "\n")
-
     @classmethod
     def load(cls, path: str | Path) -> CorpusIndex:
         index = cls()
@@ -100,6 +83,23 @@ class CorpusIndex:
                 known["tags"] = tuple(known["tags"])
             index.add(ClipRecord(**known))
         return index
+
+    def __len__(self) -> int:
+        return len(self.records)
+
+    def add(self, record: ClipRecord) -> None:
+        if any(existing.clip_id == record.clip_id for existing in self.records):
+            raise ValueError(f"duplicate clip_id `{record.clip_id}`")
+        self.records.append(record)
+
+    def save(self, path: str | Path) -> None:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w") as handle:
+            for record in self.records:
+                payload = asdict(record)
+                payload["tags"] = list(record.tags)
+                handle.write(json.dumps(payload, sort_keys=True) + "\n")
 
     def query(
         self,

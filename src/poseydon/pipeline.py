@@ -1,32 +1,36 @@
 """A trained model to motion in Python, in memory.
 
-A `MotionPipeline` is built from a checkpoint alone: the checkpoint's recipe names the features, the model, the
-process, the conditioning and how a character is prepared. It reads no config file and writes no file.
+A `MotionPipeline` is built from a checkpoint alone, whose recipe names the features, the model, the process, the
+conditioning and how a character is prepared, or from a decoded config, as the commands do. It reads no config file and
+writes no file. `run_operation` is the one place of the library that samples.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 import draccus
 import numpy as np
 import torch
 
-from poseydon.api import _load_weights
+from poseydon.api import _checkpoint_recipe, _load_weights
 from poseydon.build.prepare import PREPARE
 from poseydon.conditioners.base import CONDITIONERS, Conditioner
 from poseydon.conditioners.skeleton import JointNames
-from poseydon.config import Contact, FeaturesConfig
+from poseydon.config import Contact, FeaturesConfig, SampleConfig
 from poseydon.core.animation import Animation, RigidBodyAnimation
 from poseydon.core.batch import Cond, Masks, MotionBatch, WindowInfo
 from poseydon.core.registry import entry_of
 from poseydon.core.skeleton import resolve
 from poseydon.data.dataset import ClipView
+from poseydon.data.normalize import Normalizer
 from poseydon.features.base import FEATURES
-from poseydon.features.reconstruct import RECONSTRUCTORS
+from poseydon.features.reconstruct import RECONSTRUCTORS, Reconstructor
 from poseydon.features.reduce import DEFAULT_RULES, REDUCE
 from poseydon.models.base import CLEAN_MOTION, MODELS, Denoiser
 from poseydon.ops.base import Operation
@@ -37,12 +41,12 @@ from poseydon.ops.retarget import Retarget
 from poseydon.process.base import PROCESSES, Process
 from poseydon.process.flow import FlowMatching
 from poseydon.rig import DEFAULT_CONTACT, PreparedClip, Rig
-from poseydon.sampling.base import Control, Sampler
+from poseydon.sampling.base import SAMPLERS, Control, Sampler
 from poseydon.sampling.diffusion import DDIM
 from poseydon.sampling.flow import Euler
-from poseydon.training.recipe import ABSENT, _select, reconstruct_of, recipe_from_checkpoint
+from poseydon.training.recipe import ABSENT, DEFAULT_RECONSTRUCT, _select, reconstruct_of, recipe_from_checkpoint
 
-__all__ = ["MotionPipeline"]
+__all__ = ["MotionPipeline", "Sampled", "Subject", "run_operation"]
 
 
 @dataclass(kw_only=True)
@@ -84,6 +88,92 @@ def _width(blocks: Sequence[str]) -> int:
     return sum(FEATURES.get(name).width for name in blocks)
 
 
+def _tile(value, times: int):
+    """Repeat one skeleton's conditioning across a batch of samples."""
+    if isinstance(value, dict):
+        return {k: _tile(v, times) for k, v in value.items()}
+    return value[:1].repeat(times, *([1] * (value.ndim - 1)))
+
+
+@dataclass(frozen=True)
+class Subject:
+    """The character a clip is sampled on, as the model reads it."""
+
+    #: The reduced skeleton; the result takes its ``fps``.
+    template: RigidBodyAnimation
+    #: Its ``spec`` is the feature spec.
+    normalizer: Normalizer
+    #: A batch of ONE.
+    cond: Cond
+
+
+@dataclass(frozen=True)
+class Sampled:
+    """One sample, before anyone decides what to write.
+
+    ``positions`` and ``anim`` are lazy because `positions_ik` solves once for each: `poseydon.api.sample` needs both,
+    and a retarget needs only ``anim``.
+    """
+
+    #: Denormalized float64 ``(F, J, D)``.
+    features: np.ndarray
+    subject: Subject
+    reconstructor: Reconstructor
+
+    @cached_property
+    def positions(self) -> np.ndarray:
+        """``(F, J, 3)`` global joint positions."""
+        return self.reconstructor.positions(self.features, self.subject.normalizer.spec, self.subject.template)
+
+    @cached_property
+    def anim(self) -> RigidBodyAnimation | None:
+        """The motion, or None when the reconstruction yields no rotations."""
+        if not self.reconstructor.produces_rotations:
+            return None
+        return self.reconstructor.anim(self.features, self.subject.normalizer.spec, self.subject.template)
+
+
+def run_operation(
+    operation: Operation,
+    subject: Subject,
+    *,
+    model: Denoiser,
+    process: Process,
+    sampler: Sampler,
+    reconstruct: str | Mapping | RECONSTRUCTORS.Config,
+    frames: int,
+    samples: int = 1,
+    device: torch.device | str = "cpu",
+    generator: torch.Generator | None = None,
+    controls: Sequence[Control] = (),
+) -> list[Sampled]:
+    """``samples`` samples of ``operation`` on ``subject``, each ``frames`` frames long.
+
+    The one place that samples. ``model`` is on ``device`` already. It seeds nothing: `MotionPipeline.run` does.
+    ``controls`` are the caller's own, and run at each step after the operation's.
+    """
+    reconstructor = RECONSTRUCTORS.build(reconstruct)
+    # One sample takes the conditioning as it is: a user's conditioner may give a payload `_tile` cannot repeat.
+    cond = subject.cond if samples == 1 else Cond({k: _tile(v, samples) for k, v in subject.cond.payloads.items()})
+    joints = len(subject.template.names)
+    masks = Masks(
+        frames=torch.ones(samples, frames, dtype=torch.bool), joints=torch.ones(samples, joints, dtype=torch.bool),
+    )
+    with torch.no_grad():
+        out = operation.run(
+            model=model, process=process, sampler=sampler,
+            shape=(samples, joints, subject.normalizer.spec.dim, frames), cond=cond.to(device), device=device,
+            generator=generator, masks=masks.to(device), controls=controls,
+        )
+    return [
+        Sampled(
+            features=subject.normalizer.denormalize(out[i].permute(2, 0, 1).cpu().numpy().astype("float64")),
+            subject=subject, reconstructor=reconstructor,
+        )
+        for i in range(samples)
+    ]
+
+
 class MotionPipeline:
     """A trained model with what turns its output into motion.
 
@@ -99,7 +189,7 @@ class MotionPipeline:
     process: Process
     sampler: Sampler
     conditioners: list[Conditioner]
-    reconstruct: str | Mapping
+    reconstruct: str | Mapping | RECONSTRUCTORS.Config
     blocks: tuple[str, ...]
     prepare: tuple[dict, ...]
 
@@ -111,7 +201,7 @@ class MotionPipeline:
         process: Process,
         sampler: Sampler,
         conditioners: list[Conditioner],
-        reconstruct: str | Mapping,
+        reconstruct: str | Mapping | RECONSTRUCTORS.Config,
         prepare: Sequence[dict],
     ) -> None:
         self._recipe = recipe
@@ -162,6 +252,50 @@ class MotionPipeline:
             recipe=recipe, model=model, process=process, sampler=sampler, conditioners=conditioners,
             reconstruct=reconstruct_of(None, recorded), prepare=given if chain is None else chain,
         )
+
+    @classmethod
+    def from_config(
+        cls, config: SampleConfig, checkpoint: str | Path | None = None, *, sampler: str | Mapping | None = None,
+    ) -> MotionPipeline:
+        """The pipeline of a decoded config: what `poseydon sample` and `poseydon retarget` call.
+
+        With no ``checkpoint`` the model is untrained, its weights drawn from ``config.seed``. A checkpoint must agree
+        with the config: `ValueError` when its recorded recipe does not. ``sampler`` is a registered name or entry that
+        replaces ``config.sampler``. ``prepare`` is the chain the checkpoint records, else the config's.
+        """
+        # First: a `features:` that disagrees with the checkpoint's would otherwise sample silent garbage.
+        state, recorded = _checkpoint_recipe(config, checkpoint)
+        recipe = _Recipe(
+            features=config.features, model=config.model, process=config.process, conditioners=config.conditioners,
+            prepare=config.data.prepare, reduce=config.data.reduce, contact=config.data.labels.contact,
+        )
+        with torch.random.fork_rng(devices=[]):
+            torch.default_generator.manual_seed(config.seed)
+            model = recipe.model.build(feature_dim=_width(config.features.blocks)).eval()
+        if state is not None:
+            _load_weights(model, state)
+        if config.reconstruct is None and recorded is not None and "reconstruct" not in recorded:
+            print(
+                f"{checkpoint}'s recipe records no reconstruction; "
+                f"falling back to `{DEFAULT_RECONSTRUCT}`",
+                file=sys.stderr,
+            )
+        # Not decoded: the commands never compare the chain, so one that no longer decodes must not stop them.
+        chain = _select(recorded or {}, "data.prepare")
+        if chain is None:
+            chain = recipe.prepare
+        return cls(
+            recipe=recipe, model=model, process=recipe.process.build(),
+            sampler=SAMPLERS.build(config.sampler if sampler is None else sampler),
+            conditioners=[c.build() for c in recipe.conditioners],
+            reconstruct=reconstruct_of(config.reconstruct, recorded), prepare=[entry_of(stage) for stage in chain],
+        )
+
+    @property
+    def device(self) -> torch.device:
+        """Where the model's parameters are; the CPU for a model with none."""
+        first = next(self.model.parameters(), None)
+        return torch.device("cpu") if first is None else first.device
 
     def rig(self, rest: str | Path | Animation, clips: Iterable[str | Path | Animation], manifest: str | Path) -> Rig:
         """A `Rig` from a character's files (`Rig.from_files`), prepared as the checkpoint's corpus was.
@@ -252,9 +386,37 @@ class MotionPipeline:
         self._check(rig)
         batch = self._batch(content_rig, content, keep_last)
         # `poseydon retarget` draws its noise from a generator of its own.
-        generator = torch.Generator().manual_seed(seed)
+        generator = torch.Generator(device=self.device).manual_seed(seed)
         return self._run(Retarget(batch.x, batch.cond), rig, batch.n_frames, seed, fps=content.anim.fps,
                          generator=generator, controls=controls)
+
+    def run(
+        self, operation: Operation, subject: Subject, *, frames: int, samples: int = 1, seed: int = 0,
+        generator: torch.Generator | None = None, controls: Sequence[Control] = (),
+    ) -> list[Sampled]:
+        """``samples`` samples of any `Operation` on ``subject``, one built from a config included; the same ``seed``
+        gives the same samples, and torch's random state is left as it was.
+
+        It does not check how the subject was prepared: `generate`, `inbetween`, `blend` and `retarget` are the checked
+        calls for a `Rig`. The conditioning comes from the subject, so ``pipe.conditioners`` has no effect here.
+        ``generator`` draws the sampler's noise in place of the seeded default one. ``controls`` run at each step after
+        the operation's own.
+        """
+        device = self.device
+        cuda = device.type == "cuda"
+        with torch.random.fork_rng(devices=[device] if cuda else []):
+            torch.default_generator.manual_seed(seed)
+            if cuda:
+                # A control such as `Inbetween` draws from the device's default generator.
+                with torch.cuda.device(device):
+                    torch.cuda.manual_seed(seed)
+            # `poseydon sample` draws a model's initial weights before its noise: draw them too, for the same clip.
+            self._recipe.model.build(feature_dim=_width(self.blocks))
+            return run_operation(
+                operation, subject, model=self.model, process=self.process, sampler=self.sampler,
+                reconstruct=self.reconstruct, frames=frames, samples=samples, device=device, generator=generator,
+                controls=controls,
+            )
 
     def _refuse_autoencoder(self, cannot: str) -> None:
         """Refuse a model that needs a clip's own latent; ``cannot`` ends the sentence that says why."""
@@ -296,22 +458,14 @@ class MotionPipeline:
         if not reconstructor.produces_rotations:
             raise ValueError(f"`{reconstructor.name}` yields no rotations, so no clip: use `fk` or `positions_ik`")
 
-        joints, dim = len(rig.template.names), _width(self.blocks)
         cond = self._cond(rig)
         # No conditioner gives CLEAN_MOTION: `_refuse_autoencoder` judges it, and `blend` and `retarget` do without it.
         self.model.check_conditioners(set(cond.payloads) | {CLEAN_MOTION})
-        masks = Masks(frames=torch.ones(1, frames, dtype=torch.bool), joints=torch.ones(1, joints, dtype=torch.bool))
-        with torch.random.fork_rng(devices=[]), torch.no_grad():
-            torch.default_generator.manual_seed(seed)
-            # `poseydon sample` draws a model's initial weights before its noise: draw them too, for the same clip.
-            self._recipe.model.build(feature_dim=dim)
-            out = operation.run(
-                model=self.model, process=self.process, sampler=self.sampler,
-                shape=(1, joints, dim, frames), cond=cond, masks=masks, generator=generator, controls=controls,
-            )
-        features = rig.normalizer.denormalize(out[0].permute(2, 0, 1).cpu().numpy().astype("float64"))
         template = rig.template if fps is None else dataclasses.replace(rig.template, fps=fps)
-        return reconstructor.anim(features, rig.normalizer.spec, template)
+        subject = Subject(template=template, normalizer=rig.normalizer, cond=cond)
+        return self.run(
+            operation, subject, frames=frames, seed=seed, generator=generator, controls=controls,
+        )[0].anim
 
     def _rules(self, otherwise: Sequence = ()) -> Sequence:
         """The reduce rules the recipe holds, else ``otherwise``."""

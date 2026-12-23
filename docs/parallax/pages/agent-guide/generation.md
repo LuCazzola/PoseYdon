@@ -17,7 +17,7 @@ PoseYdon splits them into separate concepts, each with its own registry.
 | Model (`src/poseydon/models`) | the denoiser, and its own latent if it has one | how a trajectory is solved |
 | Sampler (`src/poseydon/sampling`) | solving the reverse trajectory | what is being edited |
 | Control (`src/poseydon/sampling/controls`) | changing state or conditioning at each step | the user-facing task |
-| Operation (`src/poseydon/ops`) | the verb: assembling inputs, picking controls, running a sampler | the network's internals, though it touches the model: `Operation.wrap_model` wraps it in a `GuidedDenoiser` when `guidance_scale` is not 1, and `Retarget.run` and `BlendClips.run` call `model.encode`, a `TypeError` on a model without one (`src/poseydon/ops/retarget.py`, `src/poseydon/ops/blend.py`) |
+| Operation (`src/poseydon/ops`) | the verb: assembling inputs, picking controls, running a sampler | the network's internals, though it touches the model: `Operation.wrap_model` wraps it in a `GuidedDenoiser` when `guidance_scale` is not 1, and `Retarget.run` and `BlendClips.run` call `model.encode` through `semantic_latent` (`src/poseydon/ops/base.py`), a `TypeError` on a model without one (`src/poseydon/ops/retarget.py`, `src/poseydon/ops/blend.py`) |
 
 The last column is checked as imports: no layer imports a module that stands for what it knows nothing about
 (`test_layers_know_nothing_of_what_they_ignore` in `tests/test_rules.py`; the map is in
@@ -45,15 +45,17 @@ own axis. `Blend`, like `Retarget`, raises a `TypeError` on a model with no `enc
 (AnyTop): nothing there reads the mixed latent, so sampling would return unblended motion.
 
 `Operation.run` takes the caller's own controls as `controls=`, and they run after the
-operation's (`src/poseydon/ops/base.py`). `MotionPipeline`'s four methods pass theirs through
-it. An operation that overrides `run` must pass them on. Before it samples, the pipeline calls
-the model's `check_conditioners`, so a replaced model that needs a conditioner the recipe has
-not is a `ValueError`.
+operation's (`src/poseydon/ops/base.py`). `MotionPipeline`'s four methods and
+`MotionPipeline.run` take `controls=` and pass them on to it. An operation that overrides `run`
+must pass them on. Before they sample, the four methods for a `Rig` call the model's
+`check_conditioners`, so a replaced model that needs a conditioner the recipe has not is a
+`ValueError`. `MotionPipeline.run`, which the commands call, does not call it.
 
 ## A config names clips, Python passes tensors
 
-`poseydon sample` builds `operation:` from the config (`src/poseydon/api.py`), and a config
-cannot hold a tensor. So `inbetween` and `blend` are registered as thin operations that name
+`poseydon sample` builds `operation:` from the config (`src/poseydon/api.py`) and hands it to
+`MotionPipeline.run` (`src/poseydon/pipeline.py`), on a pipeline built by `MotionPipeline.from_config`.
+A config cannot hold a tensor. So `inbetween` and `blend` are registered as thin operations that name
 clips as `<rig>/<action>` and build the tensor-taking `Inbetween` and `Blend` at `run`
 (`src/poseydon/ops/inbetween.py`, `src/poseydon/ops/blend.py`):
 
@@ -82,6 +84,23 @@ encoder reaches the decoder as conditioning (`src/poseydon/models/modiffae.py`).
 autoencoding, and a single `MotionTask` (`src/poseydon/training/task.py`) trains every
 combination of model, process and loss.
 
+`Retarget` and `BlendClips` read the latent through one function, `semantic_latent`
+(`src/poseydon/ops/base.py`). So a `LatentDenoiser` works there as MoDiffAE does. This is what they need of a model:
+
+- `encode(x, cond)` returns the latent as one tensor, or as a tuple with that tensor first (MoDiffAE adds its KL terms).
+- Anything else is a `TypeError` that names the class.
+- The first axis of the latent is the frames.
+- A blend with another `frame_dim` reads that axis. `MotionPipeline.blend` has no such argument.
+- An `encode` with an argument named `masks`, with a default, gets the clip's masks from a blend.
+- A retarget passes no masks.
+- `forward` gets a `z_t` in feature space, `(B, J, D, T)`.
+- `forward` must read the latent at `cond["z_sem"]`.
+- `decode` is not called.
+- A model that ignores `z_sem` ignores the input clips. The operations cannot detect that.
+
+The inherited `prepare` of a `LatentDenoiser` hands the result of `encode` to the process. The process wants the batch
+on the first axis, and the operations want the frames there. A model for both overrides `prepare`.
+
 ## Losses always see a clean sample, checked against the spec
 
 Whatever the network predicts (x0, epsilon, v or a velocity field), `Process.to_z0`
@@ -97,23 +116,28 @@ before the check does. The space is not checked there, so a raw-space need witho
 
 ## Conditioning is declared
 
-A conditioner owns its data path: `extract` reads a clip's payload and `collate` batches
-them, with an optional default `encoder`. Moving to device is not the conditioner's: `Cond.to`
-(`src/poseydon/core/batch.py`) moves every payload, nested ones included. The module docstring
-still says a conditioner moves to device. Only
-the conditioners listed under `conditioners:` are loaded. How a condition is injected is
-left to the model, because injection is genuinely model-specific: AnyTop adds the T-pose
-as an extra frame (`src/poseydon/conditioners/base.py`). The batch contract
+A conditioner owns its data path: `extract` reads a clip's payload and `collate` batches them, with
+an optional default `encoder`. Moving to device is not the conditioner's: `Cond.to`
+(`src/poseydon/core/batch.py`) moves every payload, nested ones included. Only the conditioners
+listed under `conditioners:` are loaded. How a condition is injected is left to the model, because
+injection is genuinely model-specific: AnyTop adds the T-pose as an extra frame and the joint-name
+embeddings to each joint's token (`src/poseydon/models/anytop.py`). The batch contract
 (`src/poseydon/core/batch.py`) mandates only motion, layout, masks and window origin.
+
+Two maskers hide conditioning from MoDiffAE in training (`src/poseydon/models/modules/masking.py`). `MotionMasker`
+hides parts of the clean clip, so the latent cannot carry a copy of its input. `ConditionMasker` hides the latent
+itself, for classifier-free guidance. They are siblings, not a base and a subclass. One replaces input tokens and
+needs the skeleton; the other replaces a pooled vector and knows nothing about skeletons. So guidance stays out of the
+module that embeds the input.
 
 ## What is watched in training is what ships
 
-`poseydon retarget` and the training-time `RetargetValidation` callback both call the
-single function in `src/poseydon/ops/retarget_run.py`. Its docstring gives the reason:
-what a multi-day run reports on has to be the code path that ships, or nobody can
-reproduce the report afterwards. Both pass the recipe's `reconstruct` (the CLI's own
-`--reconstruct` wins when given); they differ in guidance: the CLI passes one
-`--guidance-scale`, the callback loops over `validation.guidance_scales`.
+`poseydon retarget` and the training-time `RetargetValidation` callback both end in `write_retarget`
+(`src/poseydon/ops/retarget_run.py`). What a multi-day run reports on has to be the code path that
+ships, or nobody can reproduce the report afterwards. Every sample of the library is drawn in
+`run_operation` (`src/poseydon/pipeline.py`), those of the pipeline's methods included. Both pass
+the recipe's `reconstruct` (the CLI's own `--reconstruct` wins when given); they differ in guidance:
+the CLI passes one `--guidance-scale`, the callback loops over `validation.guidance_scales`.
 
 A checkpoint carries the recipe it was trained with (`src/poseydon/training/recipe.py`).
 Sampling loads its config from `configs/sample.yaml`, and the recipe turns a
@@ -124,3 +148,24 @@ one in force when it trained. A recorded block that no longer decodes (an argume
 removed, a block without its `type:`) is reported as a mismatch.
 The recipe also holds the `prepare` chain and the contact thresholds, which `check_recipe`
 does not compare. `MotionPipeline.from_checkpoint` (`src/poseydon/pipeline.py`) builds from the recipe alone.
+`MotionPipeline.from_config` builds from the config, and refuses a checkpoint whose recipe disagrees.
+`poseydon sample` and `poseydon retarget` still do not compare the `prepare` chain.
+
+The training callback samples with DDPM. A retarget has no transition zone to anchor, so the inversion of DDIM gains
+nothing. The sampler is still an argument, because the choice is the caller's.
+
+The callback logs seven scalars for each pair and guidance scale (`src/poseydon/training/metrics.py`). Six are in units
+of the rig's mean bone length, so a scorpion and a flamingo share one axis. The seventh, `root_trajectory_error`, is in
+the units the two rigs were authored in.
+
+| Scalar | What it measures |
+|---|---|
+| `foot_skate` | the horizontal move of a foot while its contact flag is set, on the solved positions |
+| `bone_length_drift` | the distance of a joint to its parent against its bone length, on the raw predicted positions |
+| `ik_residual_mean`, `ik_residual_max` | the distance between the predicted and the solved positions |
+| `root_trajectory_error` | the root's XZ velocity against the content clip's, each divided by its rig's `scale_factor` |
+| `rec_error` | the content decoded onto its own rig, against the content |
+| `rec_cycle_error` | the retarget decoded back onto the content's rig, against the content |
+
+Drift and residual separate two faults. A large drift says that the model predicts bad bone lengths. A large residual
+says that the solver had to move joints a long way.

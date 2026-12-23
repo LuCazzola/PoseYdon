@@ -1,19 +1,11 @@
 """Writes ``data/objaverse/clips.csv``: UniMate's Objaverse-XL clips mapped onto the raw GLB files.
 
-One row per clip of UniMate's ``clip_frames.json``: ``rig`` (the asset), ``action`` (UniMate's clip
-name), ``file`` (under ``data/_raw/objaverse/source``) and ``animation`` (the GLB animation indices
-that make the clip, space-separated). UniMate named its clips after Blender's actions, which a GLB does
-not hold, so each clip is matched to one of the file's takes (`GLB.takes`):
-
-1. by name;
-2. by name plus ``_<node or skin name>``, the object Blender attached the action to;
-3. the only take of an asset with one clip;
-4. by length: the unused take with the closest frame count not below the clip's (UniMate removed
-   rest-pose frames, so its clip is never longer).
-
-A clip no rule places is listed in ``unmatched.txt`` beside the index and left out.
-
     uv run tools/write_objaverse_index.py
+
+One row per clip of UniMate's ``clip_frames.json``: ``rig``, ``action`` (UniMate's clip name), ``file`` (under
+``data/_raw/objaverse/source``) and ``animation`` (the GLB animation indices that make the clip, space-separated).
+A clip is matched to one of the file's takes (`GLB.takes`) by name, by name plus ``_<node or skin name>``, as the
+only take, or by length. One that no rule places is left out and listed in ``unmatched.txt`` beside the index.
 """
 
 from __future__ import annotations

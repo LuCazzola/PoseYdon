@@ -236,7 +236,8 @@ def _pruned_off(record: RigRecord, action: str, source, positions: np.ndarray, p
         elif (record.rig, names[j]) in PRUNED_SKIP:
             continue
         miss = np.linalg.norm((positions[:, j] - positions[:, k]) - (want[:, j] - want[:, k]), axis=-1).max()
-        if miss > bound + POS_TOL * extent:
+        # A NaN is off too: `>` is False for it.
+        if not miss <= bound + POS_TOL * extent:
             off.append(f"`{names[j]}` {miss:.2e} from `{names[k]}`'s frame (bound {bound:.2e})")
     return off
 

@@ -2,13 +2,12 @@
 
     blender -b --python tools/verify/blender_read.py -- RUN_DIR
 
-Writes ``RUN_DIR/blender/<name>.npz`` for every file in ``case.json`` (the stage files, and the
-vendor FBX clip as ``1_source``): ``<mesh>`` -> ``(F, V, 3)`` at the case's frames, and ``names``. A BVH file gives
-``names``, ``positions`` (F, J, 3) of the joint heads and ``frames`` instead (B4).
-Imports nothing from `poseydon`. A stage file's frame ``i`` is the action's first frame plus ``i``; the vendor clip's frames are frame numbers.
+Writes ``RUN_DIR/blender/<name>.npz`` for every file in ``case.json``: ``<mesh>`` -> ``(F, V, 3)`` at the case's
+frames, and ``names``. A BVH gives ``names``, ``positions`` (F, J, 3) of the joint heads and ``frames`` (B4).
+Frame ``i`` of a stage file is the action's first frame plus ``i``; a vendor clip's frames are frame numbers.
 
-Vertex order: Blender's evaluated vertices match the SDK's control points, or a GLB's, by index (same count and
-order on every FBX probed), so C6 compares them index to index; no nearest-position matching.
+Imports nothing from `poseydon`. Blender's vertices match the SDK's control points, or a GLB's, by index, so C6
+compares them index to index.
 """
 
 from __future__ import annotations

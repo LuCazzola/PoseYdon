@@ -1,16 +1,12 @@
 """Judge the FBX or GLB files the pipeline returns against the user's vendor rig.
 
-    build  --data D --rig R [--clip C] [--smoke] [--all-frames] [--floor] [--out DIR]   write the stage files of a round trip
-    file   FILE.fbx|FILE.glb|FILE.bvh (--reference REF | --rig R --data D [--clip C.npz]) [--out DIR]
-                                                                              one file with no source: an FBX or a GLB gets C1, C2a, C5, C6 (C5 needs --rig);
-                                                                              a BVH gets B1, B2, B4; it also judges (the shell script runs Blender in between)
-    judge  DIR                                                                run the checks, write report.json / report.txt
+    build --data D --rig R [--clip C] [--smoke] [--all-frames] [--floor] [--out DIR]           write the stage files of a round trip
+    file  FILE.fbx|FILE.glb|FILE.bvh (--reference REF | --rig R --data D [--clip C.npz]) [--out DIR]   judge a file with no source
+    judge DIR                                                             run the checks, write report.json / report.txt
 
-An FBX needs the FBX SDK (`uv sync --group fbx`), a GLB needs nothing; the run directory is `<out>/<Rig>__<clip>/`, `--out` defaults to
-`tmp/verify`. Exit status is non-zero unless every check is PASS or ALLOWED
-(docs/parallax/pages/user-guide/verification.md).
-
-    uv run scripts/verify_motion.py build --data truebones --rig Camel
+`file` gives an FBX or a GLB C1, C2a, C5 (with --rig) and C6, a BVH B1, B2 and B4. An FBX needs the FBX SDK.
+The run directory is `<out>/<Rig>__<clip>/`; `--out` defaults to `tmp/verify`. Exit status is non-zero unless
+every check is PASS or ALLOWED (docs/parallax/pages/user-guide/verification.md).
 """
 
 from __future__ import annotations
@@ -20,12 +16,14 @@ import hashlib
 import json
 import os
 import shutil
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
 import numpy as np
 import yaml
 
+from poseydon.build.corpus import cache_dir
 from poseydon.config import load_data
 from poseydon.build.sources import SOURCES
 from poseydon.core.skeleton import SkeletonManifest
@@ -274,6 +272,13 @@ def file_case(file: Path, reference: Path | None, out: Path, data_name: str = ""
     return run
 
 
+def missing_folder(data_name: str) -> Path | None:
+    """The first folder that shows a dataset's corpus is not on this machine: the vendor files, then what is derived
+    from them. Git holds neither. A corpus that is there but broken has both, and its rigs still fail."""
+    paths = load_data(data_name).paths
+    return next((folder for folder in (Path(paths.raw), cache_dir(paths.root)) if not folder.is_dir()), None)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -281,7 +286,7 @@ def main() -> None:
     b.add_argument("--data")
     b.add_argument("--rig")
     b.add_argument("--clip")
-    b.add_argument("--smoke", action="store_true", help="the rigs of configs/verify/verify.yaml (of --data only, if given)")
+    b.add_argument("--smoke", action="store_true", help="the smoke set of configs/verify/verify.yaml: every dataset under `smoke:`, or --data only")
     b.add_argument("--all-frames", action="store_true")
     b.add_argument("--floor", action="store_true", help="the source clip alone on the rest asset, to measure the float floor")
     b.add_argument("--out", type=Path, default=Path("tmp/verify"))
@@ -300,16 +305,33 @@ def main() -> None:
     if args.command == "build":
         if not (args.smoke or args.rig):
             parser.error("build needs --rig R or --smoke")
-        smoke = load_config()["smoke"]
-        jobs = ([(d, r, c) for d in ([args.data] if args.data else ["truebones", "unimate"]) for r in smoke[d] for c in [None, *smoke["extra"].get(r, [])]]
-                if args.smoke else [(args.data or "truebones", args.rig, args.clip)])
-        failed = []
+        wanted, gone = [], {}
+        if args.smoke:
+            smoke = load_config()["smoke"]
+            # what is left is dataset -> rigs
+            extra = smoke.pop("extra", {})
+            if args.data and args.data not in smoke:
+                parser.error(f"--smoke: no dataset {args.data} under `smoke:` in {CONFIG / 'verify.yaml'} (it has {', '.join(smoke)})")
+            wanted = [args.data] if args.data else list(smoke)
+            gone = {d: folder for d in wanted if (folder := missing_folder(d))}
+            jobs = [(d, r, c) for d in wanted if d not in gone for r in smoke[d] for c in [None, *extra.get(r, [])]]
+        else:
+            jobs = [(args.data or "truebones", args.rig, args.clip)]
+        failed, built = [], Counter()
         for data, rig, clip in jobs:
             try:
                 print(build(data, rig, clip, args.out, args.all_frames, args.floor), flush=True)
+                built[data] += 1
             except Exception as error:  # noqa: BLE001 - one rig must not cost the others
                 failed.append(rig)
                 print(f"{rig}: FAILED {type(error).__name__}: {error}", flush=True)
+        for d in wanted:
+            if d in gone:
+                print(f"smoke: {d} skipped, no folder {gone[d]}", flush=True)
+            else:
+                print(f"smoke: {d}, {built[d]} of {sum(job[0] == d for job in jobs)} runs built", flush=True)
+        if args.smoke and not jobs:
+            raise SystemExit("smoke: nothing to judge, no corpus of the smoke set is on this machine")
         raise SystemExit(f"failed: {', '.join(failed)}" if failed else 0)
     if args.command == "file" and not (args.reference or (args.rig and args.data)):
         parser.error("file needs --reference, or --rig and --data")

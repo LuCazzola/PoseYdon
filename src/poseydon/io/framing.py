@@ -1,19 +1,10 @@
 """How a shot is framed: where the camera goes and where the floor lies.
 
-Split out of :mod:`poseydon.io.render` so it can be used WITHOUT matplotlib.
-The maths here is plain numpy, but `render` imports matplotlib and imageio at
-module scope and raises without them -- and `scripts/render_fbx.py`, the
-Blender renderer of a skinned character, needs neither.
+This module needs only numpy, and :mod:`poseydon.io.render` needs matplotlib and imageio. So the stick-figure
+renderer and a Blender renderer of a skinned character share ONE framing; do not copy it into either.
 
-Copying the framing into that renderer instead was the obvious alternative and
-is exactly what `camera`'s own docstring warns against: the tests used to
-recompute it themselves, and a mutation that reframed the camera on the whole
-trajectory left the entire suite green. One implementation, two renderers.
-
-The vertical axis is the THIRD component throughout. That is matplotlib's
-drawing convention (:func:`to_view` rotates motion coordinates into it) and
-Blender's world convention, which is why one set of functions serves both;
-motion data itself is Y-up and is never in this frame.
+The vertical axis is the THIRD component throughout: matplotlib's drawing convention and Blender's world
+convention. :func:`to_view` rotates the Y-up motion data into it.
 """
 
 from __future__ import annotations

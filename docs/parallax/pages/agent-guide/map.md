@@ -24,14 +24,14 @@ both sits the repo's infrastructure: `.github/`, `.githooks/` and `.skills/`, li
 | Models | `src/poseydon/models` | `Denoiser` / `LatentDenoiser`, AnyTop, MoDiffAE; `modules/` holds graph attention, backbone, masking, embeddings |
 | Processes | `src/poseydon/process` | Gaussian diffusion (`GaussianDiffusion`) and flow matching |
 | Sampling | `src/poseydon/sampling` | DDPM, DDIM and Euler samplers, classifier-free guidance; `controls/` holds inbetween, latent pin and latent mix |
-| Operations | `src/poseydon/ops` | generate, inbetween, blend and retarget; `retarget_run.py` is the shared end-to-end retarget |
-| A model in Python | `src/poseydon/pipeline.py` | `MotionPipeline`: a checkpoint to motion in memory (`generate`, `inbetween`, `blend`, `retarget`), with no config file and no file written |
+| Operations | `src/poseydon/ops` | generate, inbetween, blend and retarget, all sampled by `run_operation` (`src/poseydon/pipeline.py`); `retarget_run.py` is the shared end-to-end retarget, whose `write_retarget` writes the files |
+| A model in Python | `src/poseydon/pipeline.py` | `MotionPipeline`: a checkpoint, or a decoded config (`from_config`), to motion in memory (`generate`, `inbetween`, `blend`, `retarget`); it reads no config file and writes no file. The one sampling path: `run_operation` samples, `MotionPipeline.run` seeds and calls it, and `poseydon sample` and `poseydon retarget` run through it |
 | IK | `src/poseydon/solvers` | gradient IK and its objective terms |
 | Losses | `src/poseydon/losses` | simple (`SimpleLoss`), geodesic (`GeodesicLoss`), foot skate, KL |
 | Training | `src/poseydon/training` | config to objects (`build.py`), `MotionTask`, Lightning wrappers, retarget validation and its metrics, the checkpoint recipe |
 | Export | `src/poseydon/export` | `RigRecord`: moving a clip between model view, prepared and source |
 | Configuration | `src/poseydon/config.py` | the draccus schemas (`DataConfig`, `TrainConfig`, `SampleConfig`, ...) over `configs/`, and the `--key value` overrides; each registered component's config is generated from its constructor (`src/poseydon/core/registry.py`) |
-| Python API | `src/poseydon/api.py` | `prepare`, `train`, `sample`, `export`: the quickstart's four steps as functions of a loaded config, which the commands of those names call; `judge`: every judge's verdict on clip files, with no config; `calibrate`: every judge's threshold, measured on a prepared corpus |
+| Python API | `src/poseydon/api.py` | `prepare`, `train`, `sample`, `export`: the quickstart's four steps as functions of a loaded config, which the commands of those names call (`sample` makes its clips with `MotionPipeline.run`); `judge`: every judge's verdict on clip files, with no config; `calibrate`: every judge's threshold, measured on a prepared corpus |
 | One rig in Python | `src/poseydon/rig.py` | `Rig`: prepare, features, recover and restore for one character, made from files or loaded from a corpus |
 | Judges | `src/poseydon/judge.py` | `JUDGES`: six questions about a clip, answered in bone lengths with no reference clip; `judge_clip` asks them, `stands_in_source` finds the space a clip stands in; `calibrate` sets one judge's threshold from a corpus's values, `read_thresholds` reads the file |
 | CLI | `src/poseydon/cli.py` | `poseydon ingest / prepare / train / sample / retarget / export / judge / list` |

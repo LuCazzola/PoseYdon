@@ -1,23 +1,12 @@
-"""Retargeting, watched during training.
+"""Retargeting, watched during training: the training loss does not say whether one rig's motion lands on another.
 
-Training loss says the model denoises; it says nothing about whether a Flamingo's
-semantics land on a Scorpion. That is the task, and it is only visible by doing
-it. Every `every_n_steps` this decodes three fixed pairs onto their target rigs,
-writes `.npz` + `.bvh` + `.mp4` for each, and logs six scalars per pair.
+Every `every_n_steps` this decodes fixed pairs onto their target rigs, writes `.npz`, `.bvh` and `.mp4` for each,
+and logs their scalars. Four properties must hold:
 
-Four properties are load-bearing, and each has bitten this kind of callback:
-
-* **It never kills the run.** The whole firing is wrapped. Losing one
-  observation is cheap; losing three days to a transient upload error is not.
-* **Its randomness is its own.** A dedicated `torch.Generator` seeded from the
-  step, so validation is reproducible across a resume and never consumes the
-  training RNG stream -- otherwise the training trajectory would depend on
-  whether the run was resumed.
-* **`train()` is restored.** Leaving the model in `eval()` disables dropout for
-  the rest of the run, silently.
-* **The artifact is the point.** A video renders but cannot be diffed or opened
-  in Blender, and a three-day run is one whose step-25000 output you want next
-  week.
+* it never kills the run: a failed pair, or a failed upload, is a warning;
+* its randomness is its own `torch.Generator`, seeded from the step, never the training RNG stream;
+* `train()` is restored, or dropout stays off for the rest of the run;
+* it writes files, not only a video, so the output of a step can be opened and compared later.
 """
 
 from __future__ import annotations
@@ -60,14 +49,6 @@ class RetargetPair:
     content_action: str
     target: str
 
-    @property
-    def content(self) -> str:
-        return f"{self.content_rig}/{self.content_action}"
-
-    @property
-    def slug(self) -> str:
-        return f"{self.content_rig}_{self.content_action}__to__{self.target}"
-
     @classmethod
     def parse(cls, entry: Any) -> RetargetPair:
         """From the config's `{content: {rig, action}, target}` shape.
@@ -82,6 +63,14 @@ class RetargetPair:
             content_action=str(content["action"]),
             target=str(entry["target"]),
         )
+
+    @property
+    def content(self) -> str:
+        return f"{self.content_rig}/{self.content_action}"
+
+    @property
+    def slug(self) -> str:
+        return f"{self.content_rig}_{self.content_action}__to__{self.target}"
 
 
 class RetargetValidation(L.Callback):

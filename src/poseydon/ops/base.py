@@ -7,6 +7,7 @@ Operation, not a new sampling loop.
 
 from __future__ import annotations
 
+import inspect
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 
@@ -22,12 +23,17 @@ from poseydon.sampling.base import Control, Sampler
 class Operation(ABC):
     """What to do with a trained model."""
 
+    #: The rig the operation's clips fix the sample to, or None to leave it to the caller.
+    rig: str | None = None
+
+    #: Classifier-free guidance strength, `uncond + w * (cond - uncond)`: 0 unconditional, 1 the
+    #: default identity (samples the model as trained), (0, 1) weakens, above 1 extrapolates. Declared
+    #: here so `wrap_model` has ONE implementation: operations differ in what they condition on.
+    guidance_scale: float = 1.0
+
     @abstractmethod
     def build_controls(self, cond: Cond) -> Sequence[Control]:
         """The controls that express this operation."""
-
-    #: The rig the operation's clips fix the sample to, or None to leave it to the caller.
-    rig: str | None = None
 
     def bind(self, load: Callable[[str], MotionBatch]) -> None:
         """Take the clips a config names as ``<rig>/<action>``; ``load`` gives each at full length, one row per sample.
@@ -35,11 +41,6 @@ class Operation(ABC):
         `poseydon.api.sample` calls it before `run`. An operation built from tensors names no clip and needs nothing.
         """
         return None
-
-    #: Classifier-free guidance strength, `uncond + w * (cond - uncond)`: 0 unconditional, 1 the
-    #: default identity (samples the model as trained), (0, 1) weakens, above 1 extrapolates. Declared
-    #: here so `wrap_model` has ONE implementation: operations differ in what they condition on.
-    guidance_scale: float = 1.0
 
     def wrap_model(self, model: Denoiser) -> Denoiser:
         """The denoiser this operation actually samples with.
@@ -92,6 +93,33 @@ def first_frames(clip: MotionBatch | None, name: str, frames: int) -> tuple[torc
     if clip.n_frames < frames:
         raise ValueError(f"`{name}` has {clip.n_frames} frames, fewer than the {frames} to sample")
     return clip.x[..., :frames], Masks(frames=clip.masks.frames[:, :frames], joints=clip.masks.joints)
+
+
+def semantic_latent(model: Denoiser, x: torch.Tensor, cond: Cond, masks: Masks | None = None) -> torch.Tensor:
+    """The clip's semantic latent from ``model.encode``; what `blend` and `retarget` need of a model.
+
+    ``encode(x, cond)`` returns the latent as one tensor, as `LatentDenoiser` declares, or a tuple with that tensor
+    first, as `MoDiffAE` does with its KL terms; anything else is a `TypeError`. The latent's first axis is the frames.
+    A blend given another ``frame_dim`` reads that axis; `MotionPipeline.blend` has no such argument. An ``encode``
+    with an argument named ``masks``, with a default, gets the clip's masks from a blend; a retarget passes none.
+
+    ``forward`` gets a ``z_t`` in feature space, ``(B, J, D, T)``, and must read the latent at ``cond["z_sem"]``.
+    ``decode`` is not called. A model that ignores ``z_sem`` ignores the input clips, and nothing here can detect that.
+    """
+    # The caller has already refused a model with no `encode`, each with its own message.
+    encode = model.encode
+    takes_masks = "masks" in inspect.signature(encode).parameters
+    out = encode(x, cond, masks=masks) if masks is not None and takes_masks else encode(x, cond)
+    latent = out[0] if isinstance(out, tuple) and out else out
+    if not isinstance(latent, torch.Tensor):
+        what = type(out).__name__
+        if isinstance(out, tuple):
+            what = f"a tuple that starts with {type(out[0]).__name__}" if out else "an empty tuple"
+        raise TypeError(
+            f"{type(model).__name__}.encode returned {what}: it must return the clip's latent as a tensor, "
+            "or a tuple with that tensor first"
+        )
+    return latent
 
 
 OPERATIONS: Registry[Operation] = Registry("operation")

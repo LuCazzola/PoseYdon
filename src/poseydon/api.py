@@ -1,9 +1,6 @@
 """The quickstart as Python: `prepare`, `train`, `sample` and `export`, the work behind the commands of those names.
 
-Each takes the config its command loads (`poseydon.config.load` with the same ``--key value`` overrides), so::
-
-    from poseydon.api import export, prepare, sample, train
-    from poseydon.config import CorpusConfig, SampleConfig, TrainConfig, load
+Each takes the config its command loads (`poseydon.config.load`, with the same ``--key value`` overrides)::
 
     prepare(load(CorpusConfig, "build", ["--data", "truebones"]))
     run = train(load(TrainConfig, "train", ["--data", "truebones"]))
@@ -96,64 +93,33 @@ def sample(
     import numpy as np
     import torch
 
-    from poseydon.core.batch import Cond, Masks
+    from poseydon.core.registry import entry_of
     from poseydon.data.collate import collate
-    from poseydon.features import reconstruct
     from poseydon.io.bvh import BVH
     from poseydon.ops.base import OPERATIONS
-    from poseydon.ops.retarget_run import _resolve, _whole_clip, find_clip_of_rig
-    from poseydon.sampling.base import SAMPLERS
-    from poseydon.core.registry import entry_of
-    from poseydon.training.build import build_dataset, build_model, build_process
-    from poseydon.training.recipe import reconstruct_of
+    from poseydon.ops.retarget_run import _resolve, _whole_clip, subject_of
+    from poseydon.pipeline import MotionPipeline
+    from poseydon.training.build import build_dataset
 
+    # A user's operation or conditioner may draw from torch when it is built.
     torch.manual_seed(config.seed)
-    # Before anything is built: the config knows nothing of the checkpoint, so a `features:` that disagrees
-    # with the one it was trained under would otherwise sample silent garbage.
-    state, recorded = _checkpoint_recipe(config, checkpoint, "sampling")
-
+    pipe = MotionPipeline.from_config(config, checkpoint)
     dataset = build_dataset(config)
-    n, frames = config.n_samples, config.n_frames
     operation = OPERATIONS.build(config.operation)
     if config.skeleton and operation.rig and config.skeleton != operation.rig:
         raise ValueError(f"the operation samples on {operation.rig} and `skeleton` asks for {config.skeleton}")
-    operation.bind(lambda clip: collate([_whole_clip(dataset, _resolve(dataset, clip))] * n))
+    operation.bind(lambda clip: collate([_whole_clip(dataset, _resolve(dataset, clip))] * config.n_samples))
     skeleton = operation.rig or config.skeleton or dataset.records[0].skeleton
-    record = find_clip_of_rig(dataset, skeleton)
+    subject = subject_of(dataset, skeleton)
+    samples = pipe.run(operation, subject, frames=config.n_frames, samples=config.n_samples, seed=config.seed)
 
-    # The rest clip supplies the skeleton's conditioning and geometry; see `find_clip_of_rig` for why.
-    template = collate([_whole_clip(dataset, record)])
-    process = build_process(config)
-    model = build_model(config, feature_dim=template.spec.dim).eval()
-    if state is not None:
-        _load_weights(model, state)
-
-    cond = Cond({k: _tile(v, n) for k, v in template.cond.payloads.items()})
-    masks = Masks(
-        frames=torch.ones(n, frames, dtype=torch.bool),
-        joints=template.masks.joints[:1].repeat(n, 1),
-    )
-    with torch.no_grad():
-        generated = operation.run(
-            model=model,
-            process=process,
-            sampler=SAMPLERS.build(config.sampler),
-            shape=(n, template.n_joints, template.spec.dim, frames),
-            cond=cond,
-            masks=masks,
-        )
-
-    normalizer = dataset._normalizer(skeleton, template.spec)
-    reference = dataset._anim(record)
-    chosen = reconstruct_of(config.reconstruct, recorded)
-    method = entry_of(chosen)["type"]
+    reference = subject.template
+    method = entry_of(pipe.reconstruct)["type"]
     out_dir = Path(out)
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
-    for i in range(n):
-        features = normalizer.denormalize(generated[i].permute(2, 0, 1).cpu().numpy().astype("float64"))
-        positions, anim = reconstruct(chosen, features, template.spec, reference)
-
+    for i, one in enumerate(samples):
+        positions, anim = one.positions, one.anim
         stem = out_dir / f"{skeleton}__sample_{i:03d}"
         np.save(f"{stem}.positions.npy", positions)
         if anim is None:
@@ -369,7 +335,7 @@ def _rig_of(path: Path, rigs: list[str]) -> str:
     raise ValueError(f"{path}: the file names no rig of the corpus; pass `rig` (`--rig`)")
 
 
-def _checkpoint_recipe(config, checkpoint: str | Path | None, verb: str):
+def _checkpoint_recipe(config, checkpoint: str | Path | None):
     """A checkpoint's weights and the recipe it was trained under.
 
     Sampling and retargeting read their config from a yaml that knows nothing about the checkpoint, so a
@@ -382,7 +348,7 @@ def _checkpoint_recipe(config, checkpoint: str | Path | None, verb: str):
     from poseydon.training.recipe import check_recipe, recipe_from_checkpoint
 
     if not checkpoint:
-        print(f"no checkpoint given: {verb} from an untrained model", file=sys.stderr)
+        print("no checkpoint given: sampling from an untrained model", file=sys.stderr)
         return None, None
 
     state = torch.load(checkpoint, map_location="cpu", weights_only=True)
@@ -405,10 +371,3 @@ def _load_weights(model, state) -> None:
          for k, v in state.get("state_dict", state).items()
          if k.startswith("task.model.")}
     )
-
-
-def _tile(value, times: int):
-    """Repeat one skeleton's conditioning across a batch of samples."""
-    if isinstance(value, dict):
-        return {k: _tile(v, times) for k, v in value.items()}
-    return value[:1].repeat(times, *([1] * (value.ndim - 1)))

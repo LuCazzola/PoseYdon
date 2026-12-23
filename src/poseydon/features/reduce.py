@@ -1,55 +1,12 @@
 """Removing joints that carry nothing learnable, and putting them back.
 
-A zero-length bone is invisible: its child sits exactly on its parent forever,
-so the rotation orienting that bone moves nothing. Truebones rigs carry ten or
-more per character -- every End Site, plus the odd dummy -- and they inflate the
-feature tensor by roughly a fifth with columns that duplicate a neighbour.
+Reduction happens at FEATURE EXTRACTION and never changes the corpus: it is the lens the model looks through.
+`ReduceRule` subclasses say which joints leave: a still subtree (`DropStill`), a zero-length leaf that loses no
+rotation (`DropEndSites`), and a zero-length only child of the root (`FoldIntoRoot`). What loses no rotation
+depends on the layout: `rot6d_joint` stores a joint's own rotation, `rot6d_bone` its parent's.
 
-Reduction is applied at FEATURE EXTRACTION time and never baked into the corpus.
-A generated clip has to come back on the rig the user supplied, so the corpus
-keeps every joint that preparation's rig cleanup (`prune_unskinned`) did not
-remove, and this module is the lens the model looks through.
-
-Two cases, and they are not interchangeable:
-
-* a zero-offset LEAF can be deleted outright when nothing hangs off it and no
-  rotation is lost with it. What that means depends on the feature layout,
-  and the two are not interchangeable:
-
-  - `rot6d_joint` stores each joint's own rotation, so a leaf may go only if
-    that rotation never changes: it is measured still (`still_joints`) and comes
-    back at its constant rotation. Being a leaf says nothing: a BVH End Site
-    has no rotation, but a mesh source's leaf node, or a real joint left a leaf
-    once its End Site is dropped, turns skin (Bear's `NPC_*Arm2_ForearmTwist2`,
-    Scorpion's `Bip01_Neck1`), so it is kept;
-  - `rot6d_bone` stores each joint's rotation in its children's slots, so a
-    leaf that is its parent's only child carries the parent's rotation and is
-    kept. A real joint therefore never becomes a leaf, and never drops;
-* a zero-offset INTERNAL joint swings its subtree, so it can only be folded into
-  its parent -- and that fold turns the parent, hence every OTHER child of the
-  parent too. It is exact only when the joint is its parent's sole child.
-  Otherwise the joint is kept, because displacing its siblings to save one token
-  is not a trade worth making. The fold is world-exact for every joint but the
-  parent, which comes back carrying the product while the joint gets identity:
-  the PARENT's world rotation is lost. So it is done only into the root, whose
-  rotation drives no skin (Truebones' `Hips`: zero weighted vertices, with
-  `Bip01_Pelvis`, the joint folded, carrying the pelvis skin and coming back
-  exact). Anywhere else the joint is kept. The root fold is wanted, not just
-  tolerated: some rigs (the 46 Biped ones on Truebones) carry an extra root,
-  `Hips` above a coincident `Bip01_Pelvis`, and folding it gives every
-  skeleton the same one-joint root (the owner's rationale).
-
-A third case is measured on the data rather than read off the geometry: a
-STILL subtree, a real joint whose rotation never changes over any frame of
-any prepared clip of its rig, with every joint below it (3ds Max `*Nub` tip
-bones, never-animated lips, eyes and muscles, Rat's `Trajectory` ground
-marker, a zero-length leaf that never turns). It is dropped leaf by leaf, whatever its offset, and comes back at its
-constant rotation and its offset, so on the corpus it is exact; a generated
-clip cannot move it, which no clip does either. `still_joints` measures it at
-stage 2, under the manifest's `still_joint_degrees`, and `skeleton.npz`
-records it, since a reduction rebuilt from geometry alone cannot see it.
-Under `rot6d_bone` a still leaf that is a moving parent's only child is kept,
-as above, since its slot holds that parent's rotation.
+`invert_reduction` puts every joint back: a still one at its constant rotation, a folded one at identity, with
+its rotation left in the root. Every other world transform is exact.
 """
 
 from __future__ import annotations
@@ -296,7 +253,7 @@ def build_reduction(
     still = dict(still or {})
     ops: list[RemovalOp] = []
     current = anim
-    # Removal tests the CURRENT hierarchy each iteration: a parent left a zero-offset leaf is droppable by case 1
+    # Removal tests the CURRENT hierarchy each iteration: a parent left a zero-offset leaf is droppable by DropEndSites when it is still
     # though it began internal with siblings (Scorpion/Bip01_Neck1).
     while (op := _next_removal(current, rules, layout, still)) is not None:
         ops.append(op)

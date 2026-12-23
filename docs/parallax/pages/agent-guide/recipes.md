@@ -1,7 +1,8 @@
 # Recipes
 
-How to add each kind of thing this repo grows by. One recipe each; if a step is wrong or
-missing, fix it here.
+How to add each kind of thing this repo grows by. One recipe each; if a step is wrong or missing,
+fix it here. The last three sections hold what the dataset tools decide, how to author a T-pose and
+how to look at a clip.
 
 ## A component in an existing slot
 
@@ -10,7 +11,9 @@ conditioners, augmentations, windows, IK terms and solvers, clip ops, sources, p
 stages, reduce rules and judges.
 
 1. Write one class against the slot's base, in the package that owns the slot (see the
-   [Map](map.md)).
+   [Map](map.md)). Order the class body as every class here: docstring, class attributes and fields,
+   constructors (`__init__`, `__post_init__` and a classmethod that returns the class), properties,
+   public methods (`__call__` and its like among them), private methods.
 2. Register it under a short name:
     - **Prepare stages and reduce rules** register themselves when a subclass declares
       `name` (`PrepareStage.__init_subclass__` in `src/poseydon/build/prepare.py`,
@@ -102,3 +105,132 @@ stages, reduce rules and judges.
    it moves the issue to `ready-for-human`.
 3. Add a row to the [Map](map.md). `docs/parallax/tools/check_docs.py` fails on a missing
    stub.
+
+## What the dataset tools decide
+
+Each tool's `--help` or docstring says how to run it and what it writes. This section holds the choices behind it.
+
+- **`scripts/build_fbx_cache.py`** caches every node; which nodes are bones is decided later. An FBX key range runs from
+  floor(start + 1e-3) to ceil(stop - 1e-3), as in UniMate. A GLB range is in frames at 30 fps, and an index with an
+  `animation` column says which animations make each clip.
+- **KingCobra** is read from repaired copies under `<paths.root>/cache/repaired/`; the raw files never change. All 12
+  clips keep only the `A01` colourway. `walk.fbx` has no geometry, so it gets the mesh and skin of `run.fbx`: that file
+  has the same material order, and the bones of `walk.fbx` plus a `Null` root. The texture repair of Cat and the material repair of
+  KingCobra are left out, because they change neither skeleton nor skin.
+- **`tools/build_rest_fbx.py`** on `truebones` carries the manifest's `rest_pose:`, a BVH, onto the FBX nodes. It does so
+  through one clip that exists as BVH and as FBX (`data/truebones/fbx_clips.csv`). The two are one motion, up to one global
+  similarity and one constant frame change per joint. The tool solves both, checks them on every frame
+  (`CALIBRATION_TOL`), and uses the pair with the smallest residual. A pair needs a skin; one shorter than
+  `MIN_PAIR_FRAMES` is used only when no longer one exists. Run a rig again when its `rest_pose:` changes: the build
+  refuses a rest mesh made for another one. `unimate` takes the source FBX of the rest clip unchanged. `objaverse` takes
+  the source GLB of the rest clip without its other animations.
+- **`tools/build_joint_name_cache.py`** needs `transformers` (the `text` group), which training must never need. The
+  reference trains with name embeddings on every forward pass. A run that declares `joint_names` stops when the cache is
+  missing. A run that does not declare it trains a different model, with no warning: `MoDiffAE` skips the term.
+- **`tools/write_objaverse_index.py`** needs rules because UniMate named its clips after Blender's actions, which a GLB
+  does not hold. A clip goes to the take with its name, or with its name plus `_` and a node or skin name. Then it goes
+  to the only take of a file with one clip. Then it goes to the unused take with the closest frame count that is not
+  below its own: UniMate removed rest-pose frames, so its clip is never longer than the take.
+- **`tools/write_unimate_manifests.py`** gives `extra_yaw_deg` 90 to a rig with `body_axis: true` (Anaconda alone). There
+  UniMate's pair is head and tail, not left and right. UniMate turns that vector by -90 degrees about Y and then onto +Z,
+  so the unturned forward `f` lands on +X. PoseYdon's `facing_quats` sends `f` to `Ry(extra_yaw_deg)` applied to +Z. The two
+  agree at +90. In all 18 Anaconda clips, the head-minus-tail direction of frame 0 then has dot 1.0000 with +Z.
+
+## An authored T-pose
+
+15 Truebones rigs have no usable vendor T-pose. `tools/tpose_author.py` authors a one-frame rest pose for each. It is
+judged on the skinned mesh and on the skeleton:
+
+- +Y up, facing +Z, the rig's right side at -X. Tail, torso and neck straight and parallel to the ground, head forward.
+- Feet flat: every toe pad and the sole on the floor, no claw tip below the pads, no paw crumpled or twisted.
+- Joints plausible, and the stance not overly flexed. The walk and idle clips show the animal's own stance.
+- The skeleton symmetric to the pixel in the front and top views. Pose one side and mirror it. Pose a part per side only
+  where the vendor mesh itself is asymmetric (the front paws of SabreToothTiger), and write that down.
+
+### Steps
+
+1. `uv run tools/tpose_author.py build Rig`, once per rig, with the FBX SDK. It writes the problem and the faces to
+   `tmp/tposes4`.
+2. `uv run tools/tpose_author.py ref OUT Rig __Walk.bvh 0` draws a clip frame: look at the natural stance and paws.
+3. Write the config, `configs/tpose/<Rig>.yaml`, or start from the rig's entry in `RIGS`. Then pose it, and repeat on the
+   renders: `uv run tools/tpose_author.py pose OUT Rig --paws LeftFrontPaw LeftHindPaw`. It writes the BVH, a sheet of the
+   mesh, the paws close up, and the skeleton against its mirror.
+4. Check with `paw` (one paw from four angles), `flips` (the axis flip per twin pair), `belly` (a twisted mesh) and `tree`
+   (where the joints sit).
+5. When the owner approves the pose, `uv run tools/tpose_author.py save OUT Rig` copies the BVH next to the clips. It
+   checks the joint names and channels against a clip.
+
+The saved BVH is the reference. A rig posed with an earlier version of the ops can differ slightly on a rerun.
+
+### Config ops
+
+The tool applies the ops in this order. Name joints on the LEFT side: the twin follows unless the op says otherwise.
+
+| Op | What it does |
+|---|---|
+| `base: rule`, `base: bind` or `base: clip:<file>:<frame>` | The start pose: the rule base, the vendor bind or a clip frame. |
+| `root_from_rule: true` | With a clip base: the root's own turn from the rule base. Without it the body can hang off the midline (Trex: 45 units). |
+| `local_from_rule: [joint]` | A joint's turn on its parent from the rule base; what hangs below keeps its world turn. Check that the skin still hangs the right way. |
+| `clip_local: {clip, frame, joints}` | Subtrees get their clip-frame turn relative to the parent (neck and head). |
+| `sym_skin: [joint]` | A midline subtree yawed and rolled until its twin children, or its midline skin, mirror. |
+| `clip_twist: {clip, frame, joints}` | Midline joints get the clip's twist and keep their bone direction (a lopsided belly). |
+| `roll_to_bind: true` or `roll_to_bind: <clip>:<frame>` | Each midline joint rolled about its own bone until the up axis of its bind, or of a flat clip frame, points up. |
+| `rotate: [[joint, axis, deg]]` | A turn of a subtree about a world axis: `x`, `y` or `z`. |
+| `aim: [[joint, child, [x,y,z], (one)]]` | Points a bone along a world direction; the subtree follows. |
+| `palms_down: [hand]` or `palms_down: [[hand, shoulder, (skin)]]` | The hand, or the arm from the shoulder, rolled about the arm until the fingers lie flat. `skin`: until the hand's skin is flat. |
+| `level: [chain, ^chain, A>B]` | Straightens a chain parallel to the ground. `^` also levels the bone into it. `A>B` stops at B, which keeps its world turn. |
+| `legs_down: [[root, end, (gap)]]` | The leg straight down, splayed only until the feet clear each other by `gap` (default 2% of the extent). |
+| `mirror_skin: [limb]` | Right end joints turned until their skin mirrors the left's. |
+| `stance_leg: {clip, body: [tail end, head end], legs: [root]}` | Each leg as at its own mid-stance frame of a clip, relative to that frame's body heading. An entry `[root, joint]` in `legs` names the joint the paw goes under. |
+| `torso_pca: true` | The body pitched until its long axis is level. |
+| `aim_pca: [[part, [x,y,z]]]` | A part turned whole until its skin's long axis points along a direction. |
+| `level_pca: [limb]` | A limb tilted until its first PCA axis is level (pincers, claws). |
+| `stance: {clip, feet}` | A foot oriented as in its own stance frame of a clip. |
+| `plant: [[foot, axes, (lim), (one)]]` | A foot rocked about `x` or `xz` until most sole vertices touch the floor. |
+| `aim_late` | Like `aim`, after the stance edits. |
+| `clip_paw_body: [tail end, head end]`, `clip_paw: [[clip, frame, paw]]`, `clip_paw_forward: true` | A paw as in a clip frame where it is planted, corrected for heading. `forward`: yawed until its digits point ahead. |
+| `mirror_legs: [limb or A>B]` | Right bones aimed at the mirrored left joints, the twist fitted to the skin. |
+| `mirror_feet: [foot]` | The right foot turned to its skin mirror. |
+| `mirror_rig: true` | Every right joint is the exact mirror of its left twin, `W_r = M W_l S`, with `S` the vendor's axis flip of the pair. Limb roots with offsets that do not mirror are aimed again. |
+| `flat_toes: [paw]` or `flat_toes: [[paw, deg]]` | Each digit's base bone pitched level, or `deg` below level; the claw keeps its curl. |
+| `fit_paw: [{paw, palm, all_phalanges, mirror, reg, digit_deg, pad_q}]` | The paw's turn and each digit's pitch solved on the mesh, until every pad rests on the paw's lowest point. `palm` and `all_phalanges` add those parts. `mirror` copies the result to the twin; without it, list both paws. `pad_q` 0.25: a toe lies along the floor, not on its tip. |
+| `sym_skin_late: [joint]` | Like `sym_skin`, after the level, rotate and mirror edits. |
+| `sym_hips: [[joint, wmid]]` | The joint's own turn solved so its twin children mirror, against `wmid` times its midline children leaving the midline. |
+| `sym_chain: [joint, ...]` | A midline chain, root to tip: each joint yawed and rolled until each segment's skin mirrors itself. |
+| `sym_roll: [joint]` | A midline joint rolled about its own bone onto its skin's mirror; nothing else moves. |
+| `fit: [[upper, lower, axis, (sign), (foot), (back)]]` | A bend that brings this leg's paw to the floor the other legs set. With `foot`, a z-bend that keeps the paw's turn. |
+| `plant_final` | Like `plant`, after the mirror: each side on its own, with a small limit. |
+| `fit_one` | Like `fit`, this side only. |
+| `ground: [limb]` | Legs tilted about their root until they touch the floor; the twin is mirrored. |
+
+### Lessons
+
+Each one cost an iteration with the owner.
+
+- **A copied left rotation is not a mirror.** The 3ds Max Biped flips one local axis on every right joint. `mirror_rig`
+  picks the flip from the child offsets, and from the bind pose when they tie. A wrong flip leaves the skeleton mirrored
+  and twists the mesh by 180 degrees. Run `flips` when a mirrored paw looks different from its twin.
+- **Look at the paws close up.** The sheet hides floating toes and claw spikes. A paw must rest on its true lowest point.
+- **Take paws and fingers from the animal's own clips.** The vendor bind holds fingers 30 to 40 degrees off every clip.
+  Start from a clip frame with all paws flat, then let `fit_paw` ground each digit.
+- **A natural standing clip frame can be the base.** Then centre it (`root_from_rule`, `sym_skin`), level tail, back and
+  neck, and apply `mirror_rig` and `fit_paw`.
+- **Splay the limbs a little** when hands or feet meet at the midline. Keep a slight knee bend when a straight leg looks
+  like a post.
+- **The rolls of a straight chain are arbitrary in the rule base.** A snake looked straight while its mesh was twisted by up
+  to 180 degrees. `belly` shows it, and `roll_to_bind` mends it.
+- **Some vendor bones cross the midline** (the clavicles of Goat, the hip pivots of Trex). Leave them alone and start the leg
+  edits below them.
+- **A dewclaw is not a support.** `fit_paw` skips a digit that starts higher than 30% of the paw.
+- **Some asymmetries cannot be posed away:** the upper-arm helper bones of Goat, the hips of Lion (3.5 units), the
+  clavicles (2.5 units) and front paw meshes of SabreToothTiger. Write them down.
+
+## Look at a clip
+
+- `scripts/build_stage_samples.py` writes one clip per rig at every stage. `1_source` is an independent reference: open it
+  beside `4_roundtrip`. They agree but for what the round trip loses by design
+  ([the round trip](../user-guide/round-trip.md)). A vendor GLB is copied whole, with every clip it holds.
+- `scripts/render_fbx.py` renders any FBX, also one PoseYdon did not write. The camera follows the character at a fixed
+  reach, and the floor is a checkerboard, so travel shows. The framing is the stick-figure renderer's own
+  (`src/poseydon/io/framing.py`), not a copy: a copy could drift with the whole test suite green. It uses EEVEE and never
+  falls back to Cycles, because a path tracer in a preview would use every core of the machine.

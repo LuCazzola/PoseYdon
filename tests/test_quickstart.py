@@ -45,9 +45,9 @@ from poseydon.data.dataset import MotionDataset
 from poseydon.export.rig import RigRecord
 from poseydon.features import reconstruct
 from poseydon.io.bvh import BVH
-from poseydon.models import MODELS
+from poseydon.models import MODELS, LatentDenoiser, Prediction
 from poseydon.ops import Blend
-from poseydon.ops.retarget_run import _whole_clip, find_clip, find_clip_of_rig
+from poseydon.ops.retarget_run import _whole_clip, decode_positions, find_clip, find_clip_of_rig
 from poseydon.sampling.base import SAMPLERS, Control
 from poseydon.sampling.diffusion import DDIM, DDPM
 from poseydon.training.build import build_dataset, build_logger, build_model, build_process
@@ -1029,9 +1029,89 @@ def test_pipeline_operations_match_commands(anytop_run, modiffae_run, tmp_path, 
         if how == "fk":
             assert middle > HELD, f"the middle is {middle:.2e} of extent off the clip: it was copied, not generated"
 
+    # What the training metrics call. A direct call with a method that yields no rotations says so.
+    dataset = build_dataset(load(SampleConfig, "sample", RUN))
+    content = collate([_whole_clip(dataset, find_clip(dataset, one, "walk"))])
+    with pytest.raises(NotImplementedError, match="`positions` does not produce rotations"):
+        decode_positions(
+            modiffae.model, modiffae.process, modiffae.sampler, dataset, content, two, reconstruct="positions",
+        )
+
+
+def test_commands_run_through_the_pipeline(anytop_run, tmp_path, request, capsys):
+    """`MotionPipeline.from_config` samples as `poseydon sample` does: untrained without a checkpoint, several samples at
+    once, without rotations, refusing a checkpoint of another recipe, and holding the chain a checkpoint recorded."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the commands are compared with the pipeline on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
+    from poseydon.core.animation import Animation  # noqa: PLC0415 - only the pipeline's tests read a saved clip
+
+    rig = synthetic.RIGS[1].name
+    asked = [*RUN, *ANYTOP, *MAX_PATH, "--skeleton", rig, "--sampler.steps", "4", "--n_frames", str(FRAMES), "--seed", "3"]
+    trained = ["--checkpoint", str(anytop_run)]
+
+    # No checkpoint, three samples: every file is there, and no two clips are the same.
+    out = tmp_path / "three"
+    capsys.readouterr()
+    assert main(["sample", *asked, "--n_samples", "3", "--out", str(out)]) == 0
+    assert "untrained model" in capsys.readouterr().err
+    stems = [f"{rig}__sample_{i:03d}" for i in range(3)]
+    kinds = (".anim.npz", ".bvh", ".positions.npy")
+    assert sorted(p.name for p in out.iterdir()) == sorted(stem + kind for stem in stems for kind in kinds)
+    places = []
+    for stem in stems:
+        clip = Animation.load(out / f"{stem}.anim.npz")
+        places.append(clip.global_positions())
+        written = (places[-1], BVH.read(out / f"{stem}.bvh").to_animation().global_positions(),
+                   np.load(out / f"{stem}.positions.npy"))
+        for kind, place in zip(kinds, written, strict=True):
+            assert len(place) == FRAMES, f"{stem}{kind}: {len(place)} frames, {FRAMES} asked"
+            assert np.isfinite(place).all(), f"{stem}{kind}: not finite"
+    extent = np.ptp(places[0][0], axis=0).max()
+    for a, b in ((0, 1), (0, 2), (1, 2)):
+        apart = np.abs(places[a] - places[b]).max() / extent
+        assert apart > 100 * SAME, f"samples {a} and {b} are the same clip, {apart:.2e} of extent apart"
+
+    # No checkpoint, one sample: the pipeline of the same config holds the same untrained weights and draws the same noise.
+    assert main(["sample", *asked, "--n_samples", "1", "--out", str(tmp_path / "one")]) == 0
+    place = Animation.load(tmp_path / "one" / f"{rig}__sample_000.anim.npz").global_positions()
+    config = load(SampleConfig, "sample", [*asked, "--n_samples", "1"])
+    loaded, untrained = Rig.load(synthetic.ROOT, rig), MotionPipeline.from_config(config)
+    got = untrained.generate(loaded, frames=FRAMES, seed=3)
+    miss = np.abs(got.global_positions() - place).max() / np.ptp(place[0], axis=0).max()
+    with capsys.disabled():
+        print(f"\nuntrained {rig}: {miss:.2e} of extent off `sample`")
+    assert miss <= SAME, f"untrained: {miss:.2e} of extent off `sample`"
+    torch.manual_seed(3)
+    fresh = build_model(config, feature_dim=loaded.normalizer.spec.dim)
+    held = untrained.model.state_dict()
+    for name, weight in fresh.state_dict().items():
+        assert torch.equal(weight, held[name]), f"untrained weight {name} is not the one the config's seed gives"
+
+    # A reconstruction without rotations writes positions, and no clip.
+    out = tmp_path / "positions"
+    assert main(["sample", *asked, *trained, "--n_samples", "1", "--reconstruct.type", "positions", "--out", str(out)]) == 0
+    assert [p.name for p in out.iterdir()] == [f"{rig}__sample_000.positions.npy"]
+
+    # A checkpoint trained under another recipe is refused by both, with nothing written.
+    out = tmp_path / "refused"
+    other = [*asked, "--process.num_steps", "7"]
+    capsys.readouterr()
+    assert main(["sample", *other, *trained, "--out", str(out)]) == 1
+    with pytest.raises(ValueError) as refusal:
+        MotionPipeline.from_config(load(SampleConfig, "sample", other), anytop_run)
+    for text in (capsys.readouterr().err, str(refusal.value)):
+        assert "trained under a different configuration" in text and "process.num_steps" in text, text
+    assert not list(out.rglob("*")), "a refused checkpoint left files"
+
+    # The chain the checkpoint recorded counts, not the config's.
+    shorter = dataclasses.replace(config, data=dataclasses.replace(config.data, prepare=config.data.prepare[:-1]))
+    pipe = MotionPipeline.from_config(shorter, anytop_run)
+    assert pipe.prepare == MotionPipeline.from_checkpoint(anytop_run).prepare
+
 
 def test_pipeline_operations_refuse(anytop_run, modiffae_run, request):
-    """What `inbetween`, `blend` and `retarget` refuse."""
+    """What `inbetween`, `blend` and `retarget` refuse, and that a model of the user's own with an `encode` runs."""
     if request.config.getoption("--dataset") != synthetic.NAME:
         pytest.skip("the pipeline is probed on the synthetic corpus")
     from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
@@ -1072,6 +1152,50 @@ def test_pipeline_operations_refuse(anytop_run, modiffae_run, request):
         anytop.inbetween(rig, rig.rest, head=0, tail=0, keep_last=False)
     with pytest.raises(ValueError, match="keep_last"):
         modiffae.retarget(rig, rig.rest, rig, keep_last=False)
+
+    class Own(LatentDenoiser):
+        def encode(self, x0, cond):
+            return x0.mean(dim=(1, 2)).T[:, :, None, None]
+
+        def decode(self, z0, cond):
+            return z0
+
+        def forward(self, z_t, t, cond, masks=None):
+            return Prediction(out=0.5 * z_t + cond["z_sem"].permute(1, 2, 3, 0))
+
+    class Ten(Own):
+        def encode(self, x0, cond):
+            return 10 * super().encode(x0, cond)
+
+    class Masked(Own):
+        def encode(self, x0, cond, masks=None):
+            return super().encode(x0, cond) * (1 if masks is None else 10)
+
+    class Dict(Own):
+        def encode(self, x0, cond):
+            return {"latent": super().encode(x0, cond)}
+
+    turn = rig.prepare(BVH.read(synthetic.RAW / "source" / name / "turn.bvh").to_animation())
+
+    def run(model, method: str, *clips) -> np.ndarray:
+        modiffae.model = model().eval()
+        got = getattr(modiffae, method)(rig, *clips)
+        place = got.global_positions()
+        assert got.n_frames == good.anim.n_frames and np.isfinite(place).all(), f"{model.__name__}.{method}"
+        return place
+
+    def off(mine: np.ndarray, theirs: np.ndarray) -> float:
+        return np.abs(mine - theirs).max() / np.ptp(theirs[0], axis=0).max()
+
+    mixed, pinned = run(Own, "blend", good, turn), run(Own, "retarget", good, rig)
+    assert off(mixed, run(Own, "blend", good, good)) > 100 * SAME, "blend ignores the target clip"
+    assert off(run(Ten, "retarget", good, rig), pinned) > 100 * SAME, "retarget ignores the latent"
+    assert off(run(Masked, "blend", good, turn), mixed) > 100 * SAME, "blend gives no masks to an `encode` naming them"
+    np.testing.assert_array_equal(run(Masked, "retarget", good, rig), pinned)
+
+    for method, clips in (("blend", (good, good)), ("retarget", (good, rig))):
+        with pytest.raises(TypeError, match=r"Dict\.encode returned dict"):
+            run(Dict, method, *clips)
 
 
 def test_pipeline_takes_own_parts(anytop_run, modiffae_run, request):
@@ -1218,7 +1342,7 @@ def test_pipeline_refusals(anytop_run, tmp_path, request):
         assert torch.all(row == value), f"corpus {number} got the embeddings of another corpus"
 
 
-GUIDE = Path("docs/parallax/pages/user-guide/index.md")
+GUIDE = Path("docs/parallax/pages/user-guide/python.md")
 SNIPPET_LINES = 15
 # The test's own code around the training snippet: it keeps each total loss and the weights before the first step.
 TRAINING_PROLOGUE = """
@@ -1279,23 +1403,20 @@ assert motion.n_frames == 60 and numpy.isfinite(motion.rotations).all(), "the cl
 
 
 def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
-    """Every Python block of the User Guide's `#own-python` section, run from the built wheel in an empty folder."""
+    """Every Python block of the User Guide's page PoseYdon in Python, run from the built wheel in an empty folder."""
     import dataclasses  # noqa: PLC0415 - only this test edits a parsed BVH
 
     from poseydon.core.animation import Animation  # noqa: PLC0415 - only this test and the pipeline's read a clip
 
     page = GUIDE.read_text(encoding="utf-8")
-    heading = re.search(r"^## .*#own-python.*$", page, re.MULTILINE)
-    assert heading, f"{GUIDE} has no `#own-python` section"
-    section = re.split(r"^## ", page[heading.end():], flags=re.MULTILINE)[0]
-    blocks = re.findall(r"^```python\n(.*?)^```$", section, re.MULTILINE | re.DOTALL)
-    assert blocks, f"{GUIDE}: the `#own-python` section has no Python block"
+    blocks = re.findall(r"^```python\n(.*?)^```$", page, re.MULTILINE | re.DOTALL)
+    assert blocks, f"{GUIDE} has no Python block"
     importing = [block for block in blocks if "from mine import" in block]
-    assert len(importing) == 1, f"{GUIDE}: {len(importing)} blocks of `#own-python` import from `mine`, not one"
+    assert len(importing) == 1, f"{GUIDE}: {len(importing)} blocks import from `mine`, not one"
     using = importing[0]
     names = re.search(r"^from mine import (.+)$", using, re.MULTILINE)[1].split(", ")
     declaring = [block for block in blocks if all(f"class {name}(" in block for name in names)]
-    assert len(declaring) == 1, f"{GUIDE}: {len(declaring)} blocks of `#own-python` define all of {names}, not one"
+    assert len(declaring) == 1, f"{GUIDE}: {len(declaring)} blocks define all of {names}, not one"
     defining = declaring[0]
     for what, block in (("that defines the user's parts", defining), ("that uses them", using)):
         count = sum(1 for line in block.splitlines() if line.strip())
@@ -1304,10 +1425,10 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
             assert barred not in block, f"the snippet {what} holds `{barred}`"
         blocks.remove(block)
     generating = [block for block in blocks if "pipe.generate(" in block]
-    assert len(generating) == 1, f"{GUIDE}: {len(generating)} blocks of `#own-python` call `pipe.generate(`, not one"
+    assert len(generating) == 1, f"{GUIDE}: {len(generating)} blocks call `pipe.generate(`, not one"
     calls = ("pipe.inbetween(", "pipe.blend(", "pipe.retarget(")
     operating = [block for block in blocks if all(call in block for call in calls)]
-    assert len(operating) == 1, f"{GUIDE}: {len(operating)} blocks of `#own-python` call all of {calls}, not one"
+    assert len(operating) == 1, f"{GUIDE}: {len(operating)} blocks call all of {calls}, not one"
     for block in (generating[0], operating[0]):
         assert "poseydon.config" not in block and "yaml" not in block.replace("manifest.yaml", "")
     asked = int(re.search(r"frames=(\d+)", generating[0])[1])
@@ -1315,7 +1436,7 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
         count = sum(1 for line in block.splitlines() if line.strip())
         assert count <= SNIPPET_LINES, f"snippet {number} has {count} lines, {SNIPPET_LINES} at most"
     loops = [number for number, block in enumerate(blocks, 1) if "optimizer.step()" in block]
-    assert len(loops) == 1, f"{GUIDE}: `#own-python` has {len(loops)} blocks that call `optimizer.step()`, not one"
+    assert len(loops) == 1, f"{GUIDE}: {len(loops)} blocks that call `optimizer.step()`, not one"
     training = blocks[loops[0] - 1]
     assert "poseydon.config" not in training and "yaml" not in training, "the training snippet reads a config"
     # It runs on its own, at the end.

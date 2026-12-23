@@ -169,6 +169,16 @@ class Normalizer:
         # `scale: none` blocks are already exactly 1.0 and unaffected.
         return cls(mean=mean, std=_unscale_constants(std), spec=spec)
 
+    @classmethod
+    def load(cls, path: str | Path) -> Normalizer:
+        with np.load(Path(path), allow_pickle=False) as data:
+            blocks = json.loads(str(data["blocks"]))
+            return cls(
+                mean=data["mean"],
+                std=data["std"],
+                spec=FeatureSpec(tuple((name, int(width)) for name, width in blocks)),
+            )
+
     def normalize(self, x: np.ndarray) -> np.ndarray:
         return np.nan_to_num((x - self.mean) / self.std)
 
@@ -184,13 +194,3 @@ class Normalizer:
             std=self.std,
             blocks=np.array(json.dumps(list(self.spec.blocks))),
         )
-
-    @classmethod
-    def load(cls, path: str | Path) -> Normalizer:
-        with np.load(Path(path), allow_pickle=False) as data:
-            blocks = json.loads(str(data["blocks"]))
-            return cls(
-                mean=data["mean"],
-                std=data["std"],
-                spec=FeatureSpec(tuple((name, int(width)) for name, width in blocks)),
-            )

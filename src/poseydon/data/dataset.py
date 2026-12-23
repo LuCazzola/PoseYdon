@@ -149,6 +149,11 @@ class MotionDataset:
             conditioners = [Topology(), TPose(), NormalizationStats()]
         return cls(index, corpus, corpus / "rigs", split=split, conditioners=conditioners, contact=contact, **options)
 
+    @property
+    def spec(self) -> FeatureSpec:
+        _, spec = self._extract(self.records[0])
+        return spec
+
     def __len__(self) -> int:
         return len(self._plan)
 
@@ -163,20 +168,6 @@ class MotionDataset:
         """
         self._rng = np.random.default_rng([self.seed, worker_id])
 
-    @property
-    def spec(self) -> FeatureSpec:
-        _, spec = self._extract(self.records[0])
-        return spec
-
-    def _manifest(self, skeleton: str) -> SkeletonManifest:
-        if skeleton not in self._manifests:
-            # Entity-first layout: `rigs/<Rig>/manifest.yaml`, not the flat
-            # `rigs/<Rig>.yaml` the migration deleted.
-            self._manifests[skeleton] = SkeletonManifest.load(
-                self.manifest_dir / skeleton / "manifest.yaml", contact_defaults(self.contact)
-            )
-        return self._manifests[skeleton]
-
     def rest_action(self, skeleton: str) -> str:
         """The action of the rig's rest clip: the DECLARED one, or `bind_pose`.
 
@@ -189,6 +180,53 @@ class MotionDataset:
             self.manifest_dir / skeleton / "skeleton.npz", allow_pickle=True
         ) as data:
             return str(data["rest_action"])
+
+    def __getitem__(self, index: int) -> Item:
+        clip_index, window_index = self._plan[index]
+        record = self.records[clip_index]
+
+        anim = self._anim(record)
+        resolved = self._resolved(record)
+        anim, resolved, edit = self.augment_pipeline.apply_structural(anim, resolved, self._rng)
+
+        raw, spec = extract_features(anim, resolved, self.features)
+        base_normalizer = self._normalizer(record.skeleton, spec)
+        normalizer = edit.transport(base_normalizer)
+        features = normalizer.normalize(raw)
+        features = self.augment_pipeline.apply_features(features, spec, resolved, self._rng)
+
+        start, length = self.window.bounds(features.shape[0], window_index, self._rng)
+        window = features[start : start + length]
+
+        rest_frame = edit.transport_row(self._rest_frame_of(record.skeleton), spec)
+
+        view = ClipView(
+            record=record,
+            anim=anim,
+            resolved=resolved,
+            normalizer=normalizer,
+            rest_frame=rest_frame,
+            clip=record.clip_id,
+            rig=record.skeleton,
+            root=self.root,
+        )
+        return Item(
+            features=window,
+            spec=spec,
+            start=start,
+            source_length=features.shape[0],
+            cond={c.name: c.extract(view) for c in self.conditioners},
+            rig=record.skeleton,
+        )
+
+    def _manifest(self, skeleton: str) -> SkeletonManifest:
+        if skeleton not in self._manifests:
+            # Entity-first layout: `rigs/<Rig>/manifest.yaml`, not the flat
+            # `rigs/<Rig>.yaml` the migration deleted.
+            self._manifests[skeleton] = SkeletonManifest.load(
+                self.manifest_dir / skeleton / "manifest.yaml", contact_defaults(self.contact)
+            )
+        return self._manifests[skeleton]
 
     def _rest_clip(self, skeleton: str) -> RigidBodyAnimation:
         """The rig's rest clip (declared, or the one-frame `bind_pose`), as a rigid body."""
@@ -307,41 +345,3 @@ class MotionDataset:
         if skeleton not in self._rest_frames:
             self._rest_frames[skeleton] = self._extract_rest(skeleton)
         return self._rest_frames[skeleton]
-
-    def __getitem__(self, index: int) -> Item:
-        clip_index, window_index = self._plan[index]
-        record = self.records[clip_index]
-
-        anim = self._anim(record)
-        resolved = self._resolved(record)
-        anim, resolved, edit = self.augment_pipeline.apply_structural(anim, resolved, self._rng)
-
-        raw, spec = extract_features(anim, resolved, self.features)
-        base_normalizer = self._normalizer(record.skeleton, spec)
-        normalizer = edit.transport(base_normalizer)
-        features = normalizer.normalize(raw)
-        features = self.augment_pipeline.apply_features(features, spec, resolved, self._rng)
-
-        start, length = self.window.bounds(features.shape[0], window_index, self._rng)
-        window = features[start : start + length]
-
-        rest_frame = edit.transport_row(self._rest_frame_of(record.skeleton), spec)
-
-        view = ClipView(
-            record=record,
-            anim=anim,
-            resolved=resolved,
-            normalizer=normalizer,
-            rest_frame=rest_frame,
-            clip=record.clip_id,
-            rig=record.skeleton,
-            root=self.root,
-        )
-        return Item(
-            features=window,
-            spec=spec,
-            start=start,
-            source_length=features.shape[0],
-            cond={c.name: c.extract(view) for c in self.conditioners},
-            rig=record.skeleton,
-        )

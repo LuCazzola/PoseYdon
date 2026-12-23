@@ -78,10 +78,18 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   another seed gives another clip. With the default, each result has its input's frames. The frames `inbetween` holds
   are within `HELD_FK` of the clip's under `fk` and within `HELD` under the recorded reconstruction; the tail is
   compared with each side's root XZ taken off. The middle is new.
+  `decode_positions` refuses a reconstruction without rotations, with the reason.
 - `test_pipeline_operations_refuse`, on `synthetic` only: a model without an encoder, MoDiffAE in-betweening, a rig or
   a clip prepared by another chain, impossible `head` and `tail` counts, and a one-frame clip with `keep_last=False`.
+  A model of the user's own whose `encode` returns one tensor blends and retargets, and one whose `encode` returns a
+  dict is refused.
 - `test_pipeline_refusals`, on `synthetic` only: what a `MotionPipeline` refuses, a checkpoint with no recorded chain,
   and one trained with joint names.
+- `test_commands_run_through_the_pipeline`, on `synthetic` only: with no checkpoint, `poseydon sample` writes three
+  finite and different samples, and `MotionPipeline.from_config` with `generate` gives the clip it writes for one,
+  within `SAME`, and the untrained weights are those the config's seed gives. `--reconstruct.type positions` writes
+  positions only. The command and `from_config` refuse a checkpoint of another recipe, and no file is written.
+  `from_config` keeps the `prepare` chain the checkpoint records.
 - `test_pipeline_takes_own_parts`, on `synthetic` only: a control given to `generate`, `inbetween`, `blend` or
   `retarget` runs at every step, after the operation's own. A model put into the pipeline is refused by a method that
   cannot use it, with the reason.
@@ -95,8 +103,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
 - `test_a_rig_without_a_training_clip_is_refused`: on `synthetic`, a rig whose only clip has one frame gets no
   statistics. Stage 2 fails it and removes the file an earlier build left. `Rig.load` names the missing file, and
   refuses a `stats.npz` with NaN in it, as a corpus built before that check holds.
-- `test_guide_snippets`: every Python block of the User Guide's `#own-python` section, at most 15 lines each, runs from
-  the built wheel in an empty folder, and the clip the first one restores is compared with its source.
+- `test_guide_snippets`: every Python block of [PoseYdon in Python](../user-guide/python.md), at most 15 lines each,
+  runs from the built wheel in an empty folder, and the clip the first one restores is compared with its source.
   The training block runs once, on a copy of the corpus. Each loss of its loop must be finite, the weights must change,
   and it must import neither `lightning` nor `poseydon.config`.
   The block that imports `mine` runs once, beside the block that defines those parts, saved as the module `mine`; the
@@ -123,12 +131,14 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   and with the dependency versions of `uv.lock`. It tests the commit, not the working copy. A commit that is not on
   GitHub fails the case, with a message that says to push it.
 
-`tests/test_gltf.py` holds two tests, and neither needs the FBX SDK:
+`tests/test_gltf.py` holds three tests, and none needs the FBX SDK:
 
 - `test_reader_gives_world_bind_takes_and_skin`: the GLB reader and writer on one file built in the test from known numbers.
 - `test_verifier_judges_a_glb_rig`: the motion verifier on `synthetic_glb`, which the test builds itself in a run on
   another dataset. A built round trip of Critter and of Mirror must be PASS. Then each fault put in Critter's files must
   turn the check that owns it red: a turned joint, a moved bind, a lost skin, slower keys, a file cut in half and a misplaced model view.
+- `test_smoke_runs_what_the_config_names`: `--smoke` builds the datasets that the config names, and skips one that is not
+  on this machine.
 
 `tests/test_sampling.py` needs no corpus: every registered process and sampler runs against the exact
 denoiser of Gaussian data ([Operations](../user-guide/operations.md)), so a broken schedule, `to_z0` or
@@ -268,13 +278,16 @@ One FBX, GLB or BVH, with no source clip (a BVH has no mesh, so only its joints 
 scripts/verify_motion.sh file FILE.bvh --reference SOURCE.bvh        # or --rig Camel --data truebones
 ```
 
-It builds and judges with `uv run` and reads each file a second time in Blender
-(`third_party/blender/blender`, or `$BLENDER`). The run directory goes to
-`tmp/verify` by default (`--out DIR` moves it). Its knobs and smoke set are in `configs/verify/verify.yaml`.
-A rig takes about 4 minutes; the first run on a rig also measures its vendor clips for C5's limits
-(about 20 s a clip), cached under `tmp/verify/limits/`. A run reads the prepared corpus from disk: it does
-not re-run stage 1 or 2, so rebuild the rig first when the change is there.
-See [Verification](../user-guide/verification.md). Agents follow the `verify-motion` skill
+It builds and judges with `uv run` and reads each file a second time in Blender (`third_party/blender/blender`, or
+`$BLENDER`). The run directory goes to `tmp/verify` by default (`--out DIR` moves it). Its knobs are in
+`configs/verify/verify.yaml`, and so is the smoke set: `--smoke` judges every dataset under `smoke:` there, and the
+script names none. To add a rig or a dataset, add it there. A dataset whose vendor files or `cache/` folder are not on
+this machine is skipped with a line that names the missing folder. The last lines name each dataset, built or skipped,
+and count the runs that got a verdict. A smoke run that judges nothing exits with an error. A rig takes about 4 minutes;
+the first run on a rig also measures its vendor clips for C5's limits (about 20 s a clip), cached under
+`tmp/verify/limits/`. The Objaverse rigs of the smoke set take about 10 seconds each. A run reads the prepared corpus
+from disk: it does not re-run stage 1 or 2, so rebuild the rig first when the change is there. See
+[Verification](../user-guide/verification.md). Agents follow the `verify-motion` skill
 (`.claude/skills/verify-motion/SKILL.md`): baseline first, read the sheets, quote the report.
 
 ## All checks at once
