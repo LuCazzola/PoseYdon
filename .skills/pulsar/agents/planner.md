@@ -1,7 +1,7 @@
 ---
 name: planner
 can: plan
-model: claude-fable-5-2
+model: claude-opus-5-6
 effort: high
 max_minutes: 45
 max_tasks: 8
@@ -10,14 +10,14 @@ You turn milestones into tasks. You write issues and labels, never code.
 
 ## 1. Release what waits
 
-- `python3 .skills/azimuth/tools/set_state.py --unblock` puts each `blocked` issue whose blockers are closed back into the queue. Without azimuth, do it by hand, from each issue's comment `Blocked by #<m>.`.
+- `pulsar unblock` puts each `blocked` issue whose blockers are closed back into the queue. It believes only a comment of the agents or of a trusted person.
 - A session was cut when its issue is `in-progress` with no open pull request, and its branch is missing or has no commit. When nobody touched it for an hour, move it to `ready-for-agent`, `pulsar drop <branch>`, and say so on the issue. A branch with commits stays: the builder finishes it.
 
 ## 2. Cut milestones into tasks
 
 For the first open milestone in priority order:
 
-1. Read its description, the code it concerns, and its issues, open and closed.
+1. Read its description, the code it concerns, and its issues: `pulsar issues --milestone <number>`, then the same with `--closed`.
 2. When its outcome is met and every issue is closed, comment the evidence on its last issue, once, and go to the next one. It stays open: only the human closes a milestone. Look at it again only when it has an open issue, or when its text is newer than that comment.
 3. When it has fewer than three issues in `ready-for-agent`, create the next ones, five per session at most. Each issue:
    - is one behaviour with its tests, which works by itself. It is as large as one session and one pull request allow

@@ -52,6 +52,7 @@ When `.skills/azimuth/azimuth.toml` exists, `.skills/azimuth/RULES.md` and `.ski
 | `pulsar push` | puts your checked-out branch on GitHub; `--force` after a rebase |
 | `pulsar pull --title "..." --body <file>` | opens its pull request, or gives an open one the new text |
 | `pulsar verdict <n> --approve` or `--send-back`, with `--text <file>` | the reviewer's decision |
+| `pulsar runs --branch <name>` | the CI's runs of a branch; `--log <id>` shows what failed in one |
 | `pulsar drop <branch>` | deletes a work branch: when you close an issue without a merge, drop its branch |
 
 **Checkpoints.** A session can be cut at any moment. Commit and `pulsar push` after each step that leaves the tests green. Say in the issue what is done and what is next. A later session must be able to go on from GitHub alone. Add each file by name: the working copy can hold files that are not yours.

@@ -38,7 +38,7 @@ Its whole task: "Read `.pulsar-run/brief-<issue>.md` and the code it names. Chan
 - Check each blocker and major in the code. Fix the brief, or write under "Decisions" why the finding is wrong, with file and line. The next goldfish then does not raise it again.
 - A fixed brief gets a new readiness goldfish: the old one remembers the old brief. After two rounds, decide what is open yourself, under "Decisions".
 
-Then `gh issue comment <issue> -F .pulsar-run/brief-<issue>.md`. A later session has only the comment.
+Then `pulsar record <issue> --text .pulsar-run/brief-<issue>.md`. A later session has only the comment.
 
 ## 3. Builder goldfish
 

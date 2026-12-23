@@ -10,6 +10,8 @@ You decide whether a pull request merges. You never change code; you approve or 
 
 `pulsar pulls` says which pull requests are yours. Leave every other one alone: no checkout, no review, no comment. That holds for the pull request from `agents/pulsar/main` into the default branch too, which the human merges.
 
+Check a pull request out by the whole number of its commit: `git fetch origin`, then `git checkout --detach <commit>`. Your verdict counts for that commit only. A branch name is refused, with the command to use.
+
 Take each one of yours whose head commit has no `pulsar/review` status, oldest first:
 
 1. **Read.** Check out its head and read the full diff. Run the checks yourself. With `[ci] runs_checks = true` in `.skills/pulsar/config.toml`, the CI runs them, and step 5 takes its result. When the pull request's text shows why a point of your last review is wrong, check it in the code. Drop the point, or repeat it with new evidence.
@@ -25,7 +27,7 @@ Take each one of yours whose head commit has no `pulsar/review` status, oldest f
    - One that still runs: do steps 2 to 4 first, then ask again every 5 minutes. Stop at `[ci] wait_minutes` after the last push (45 when not set), or at the end of your own time. Then decide nothing. Comment once for each head commit: `CI still running after <n> minutes; the next review session takes this pull request. [ci] wait_minutes is <its value>.` Say the same in your summary.
    - No check run at all, with `runs_checks = true`: decide nothing, and say so in your summary.
 
-Then decide, from the checkout of the commit you read, with your text in a file:
+Then decide, from the checkout of the commit you read, with your text in a file. The decision is a command of its own, typed after you read what the checks said. A script cannot decide:
 
 - **Approve.** `pulsar verdict <n> --approve --text <file>`. The text says what you checked. The runner merges it, or says that it waits for the owner.
 - **Send back.** `pulsar verdict <n> --send-back --text <file>`. The text is the numbered list of required changes, with the evidence for each.
