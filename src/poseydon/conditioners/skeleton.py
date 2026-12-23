@@ -143,20 +143,21 @@ class JointNames(Conditioner):
 
     def __init__(self, cache: str | Path | None = None) -> None:
         self.cache = None if cache is None else Path(cache)
+        self._path: Path | None = None   # the file `_table` was read from
         self._table: dict[str, np.ndarray] | None = None
 
-    def _load(self, root: Path) -> None:
-        path = self.cache or cache_dir(root) / JOINT_NAME_CACHE
+    def _load(self, path: Path, joints: Sequence[str]) -> None:
         if not path.exists():
             raise FileNotFoundError(
-                f"joint-name embeddings are missing at {path}. Build them once for this corpus "
+                f"joint-name embeddings for the joints {', '.join(joints)} are missing at {path}. "
+                f"A `MotionPipeline` takes the file as `joint_names=`. Build them once for this corpus "
                 f"(they need the `text` dependency group), or drop `{JOINT_NAMES}` from "
                 f"`conditioners:` to train without them (which is NOT what the reference does)."
             )
         with np.load(path, allow_pickle=True) as data:
             names = [str(n) for n in data["names"]]
             embeddings = data["embeddings"].astype("float32")
-        self.cache = path
+        self._path = path
         self._table = dict(zip(names, embeddings))
 
     def _row(self, names: Sequence[str], parents: np.ndarray, joint: int) -> np.ndarray:
@@ -183,13 +184,14 @@ class JointNames(Conditioner):
         except KeyError:
             raise KeyError(
                 f"no cached embedding for joint name {name!r}. The cache at "
-                f"{self.cache} predates this rig -- rebuild it."
+                f"{self._path} predates this rig -- rebuild it."
             ) from None
 
     def extract(self, item: Any) -> torch.Tensor:
-        if self._table is None:
-            self._load(item.root)
         names = list(item.anim.names)
+        path = self.cache or cache_dir(item.root) / JOINT_NAME_CACHE
+        if path != self._path:
+            self._load(path, names)
         parents = np.asarray(item.anim.parents)
         rows = [self._row(names, parents, j) for j in range(len(names))]
         return torch.from_numpy(np.stack(rows).astype("float32"))

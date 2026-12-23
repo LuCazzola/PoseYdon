@@ -32,7 +32,7 @@ from poseydon.features.reduce import (
 class ClipView:
     """What a conditioner sees for one item."""
 
-    record: ClipRecord
+    record: ClipRecord | None  # None for a rig with no corpus index behind it (`poseydon.pipeline`)
     anim: RigidBodyAnimation
     resolved: ResolvedSkeleton
     normalizer: Normalizer

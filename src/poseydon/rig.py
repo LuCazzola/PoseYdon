@@ -79,6 +79,8 @@ class Rig:
     normalizer: Normalizer
     #: The reduced rest skeleton.
     template: RigidBodyAnimation
+    #: The rest pose in the standard form, every joint, where the character stands.
+    rest: PreparedClip
     blocks: tuple[str, ...] = DEFAULT_FEATURES
 
     @classmethod
@@ -123,7 +125,8 @@ class Rig:
             prepared, _ = chain.apply(anim, resolve(manifest, anim.names), params)
             return prepared.as_rigid_body(joint_translation="drop")
 
-        standard_rest = standard(rest)
+        rest_clip = PreparedClip(*chain.apply(rest, resolve(manifest, rest.names), params))
+        standard_rest = rest_clip.anim.as_rigid_body(joint_translation="drop")
         standard_clips = [standard(clip) for clip in clips]
         # The arguments of `build_skeleton` (`poseydon.build.pipeline`), so a corpus and a `Rig` reduce alike.
         still = still_joints(
@@ -149,7 +152,7 @@ class Rig:
 
         reduced = _reduced(standard_rest, reduction)
         template = _skeleton(reduced.offsets, reduced.parents, reduced.names, clips[0].fps)
-        return cls(manifest, record, Normalizer.fit(arrays, spec, list(normalize)), template, tuple(blocks))
+        return cls(manifest, record, Normalizer.fit(arrays, spec, list(normalize)), template, rest_clip, tuple(blocks))
 
     @classmethod
     def load(
@@ -184,6 +187,7 @@ class Rig:
             fps = float(data["fps"])
         with np.load(rigs_dir / rig / "skeleton.npz", allow_pickle=True) as data:
             full = _skeleton(data["offsets"], data["parents"], [str(n) for n in data["names"]], fps)
+            rest_action = str(data["rest_action"])
         normalizer = Normalizer.load(stats)
         # A corpus built before stage 2 refused such a rig still holds the file.
         if not (np.isfinite(normalizer.mean).all() and np.isfinite(normalizer.std).all()):
@@ -195,6 +199,7 @@ class Rig:
             record,
             normalizer,
             apply_reduction(full, record.reduction),
+            PreparedClip(Animation.load(folder / f"{rest_action}.npz"), {}),
             tuple(blocks),
         )
 
@@ -226,6 +231,10 @@ class Rig:
                 f"{spec}. Refit the statistics under these `blocks`."
             )
         return self.normalizer.normalize(features)
+
+    def rest_frame(self) -> np.ndarray:
+        """The normalized ``(joints, dim)`` features of the rest pose, which tell a model what the character looks like."""
+        return self.features(self.rest, keep_last=True)[0]
 
     def recover(self, features: np.ndarray, *, like: PreparedClip | None = None) -> RigidBodyAnimation:
         """Features back to motion on the reduced skeleton.

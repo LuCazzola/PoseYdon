@@ -233,8 +233,42 @@ A velocity needs two frames, so features are one frame shorter than the clip. Th
 last pose for one more frame, and the length stays the same.
 
 A rig made from files fits its statistics on the clips it gets. It stands the character on its lowest joint,
-because files alone hold no mesh cache. To use a model trained on a prepared corpus, load the rig from that corpus
-with `Rig.load`.
+because files alone hold no mesh cache. A corpus can stand it on its mesh, at another height. For a model trained on such
+a corpus, load the rig from that corpus with `Rig.load`.
+
+A trained model makes new motion for your character. A checkpoint is the file that training saves. A
+`MotionPipeline` needs only that file and the files of the character.
+
+```python
+from pathlib import Path
+from poseydon import MotionPipeline
+
+folder = Path("character")
+pipe = MotionPipeline.from_checkpoint("model.ckpt")
+rig = pipe.rig(folder / "rest.bvh", sorted(folder.glob("*.bvh")), folder / "manifest.yaml")
+
+motion = pipe.generate(rig, frames=60, seed=0)
+clip = rig.restore(motion)
+```
+
+The checkpoint records how its corpus was prepared. `pipe.rig` prepares the character the same way.
+
+- `motion` stands on the joints the model sees. `rig.restore` brings it onto the source rig.
+- Nothing is written to disk.
+- The same seed gives the same clip.
+- `poseydon sample` gives that clip too. It needs the same sampler and one sample. The rig must hold the statistics of the corpus.
+
+Some characters and checkpoints need more:
+
+- Some preparation chains read the skin of a character, as the chains of UniMate and Objaverse do. Load such a
+  character from its prepared corpus with `Rig.load`.
+- Import a component of your own before you call `from_checkpoint`.
+- A checkpoint from before the chain was recorded needs `prepare=`.
+- A checkpoint that was trained with joint names needs `joint_names=`. It is an `.npz` file with `names` and
+  `embeddings`, one row for each joint. `configs/train.yaml` trains with joint names by default.
+- Contact thresholds decide when a foot touches the ground. When a dataset sets its own, give them to `Rig.load` as
+  `contact=`.
+- AnyTop generates motion. MoDiffAE does not.
 
 ## Follow one clip, chapter by chapter { data-kicker="How to read this guide" }
 

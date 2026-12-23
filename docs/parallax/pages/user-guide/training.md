@@ -133,6 +133,8 @@ reduction. Sampling compares its own config with the recipe and refuses a differ
 recipe would give plausible motion and no error. The figure shows the common case: sampling
 defaults to AnyTop, and training to MoDiffAE. The error names the fix, `--model modiffae`.
 
+The recipe also records the preparation chain and the contact thresholds. Sampling does not compare these two.
+
 ```parallax
 kind: status
 layout: list

@@ -43,11 +43,13 @@ RECORDED: tuple[str, ...] = (
     "data.filter.blacklist",
     "data.paths.root",
     "data.reduce",
+    "data.prepare",
+    "data.labels.contact",
 )
 
-# The subset whose disagreement changes what the tensor MEANS, `data.paths.root` included: one schema over the
-# rest-relative and the bone-relative corpus has one width and two meanings. `losses`, `data.loader.window` and
-# `reconstruct` are record-only, as sampling legitimately sets them differently. On adding a path: `check_recipe`.
+# What changes the tensor's MEANING, `data.paths.root` included: the rest- and bone-relative corpus share a width.
+# Record-only: `losses`, `data.loader.window`, `reconstruct`, as sampling sets them differently, and
+# `data.prepare`, `data.labels.contact`, which `MotionPipeline` builds from. On adding a path: `check_recipe`.
 CHECKED: tuple[str, ...] = (
     "features",
     "conditioners",
