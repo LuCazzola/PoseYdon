@@ -113,6 +113,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
 - `test_judges`, once per judge, on `synthetic` only. `poseydon judge` must pass a clean clip on every judge and exit 0.
   The same clip with the break that `BREAKS` names must fail that judge and exit 1. `BREAKS` also names the other judges
   that may fail on that break. `poseydon.api.judge` must give what the command prints.
+- `test_thresholds_come_from_the_corpus`, on `synthetic` only. `poseydon judge --calibrate` writes one entry per judge,
+  and the corpus's clips must pass each written threshold at its percentile. `--thresholds` must change a verdict.
 - `test_judge_reads_what_sample_and_export_write`: on each rig, a clip of `poseydon sample` and its two BVH exports
   (`source` and `prepared`) must get the same verdicts, with values within 1e-6. A clip that is not finite fails every
   judge. A file that names no rig, holds no motion or has another suffix exits 2, with a line that says why.

@@ -29,9 +29,12 @@ stages, reduce rules and judges.
 5. A loss also declares the feature blocks it needs; a spec without them fails at the
    first training step (`LossTerm.validate` checks the names, not the space).
 6. A judge has no config slot: `poseydon judge` runs every registered one. It is a frozen
-   dataclass over `Judge` (`src/poseydon/judge.py`) with one field, `threshold`, and its
-   value is in bone lengths. Give it a break in `BREAKS`, which `test_judges`
-   (`tests/test_quickstart.py`) reads.
+   dataclass over `Judge` (`src/poseydon/judge.py`) with one field, `threshold`. Set `unit`
+   when its value is not in bone lengths. Set `fails_below` when a value under the threshold
+   fails, also if it overrides `passes`. Give it a break in `BREAKS`, which `test_judges`
+   (`tests/test_quickstart.py`) reads. A new judge needs a new calibration of each file in
+   `configs/judge/<dataset>.yaml`; until then it runs at its default. To write one:
+   `uv run poseydon judge --calibrate --corpus data/<dataset> --out configs/judge/<dataset>.yaml`.
 
 ## A rig in an existing dataset
 
