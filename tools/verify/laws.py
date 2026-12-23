@@ -80,6 +80,14 @@ def _bone(pose: SourcePose, m: np.ndarray) -> np.ndarray:
     return u @ vt
 
 
+def _scaled(turn: np.ndarray, above: np.ndarray, scale: np.ndarray) -> np.ndarray:
+    """The frame ``above @ R @ D``, ``R`` orthogonal and ``D = diag(scale)``, whose polar rotation is ``turn``.
+    With ``above^-1 turn D = R H``, the polar decomposition, that frame is ``turn @ (D H^-1 D)``: a rotation times
+    a symmetric positive matrix."""
+    u, _, vt = np.linalg.svd(np.linalg.solve(np.broadcast_to(above, turn.shape), turn) * scale)
+    return above @ (u @ vt * scale)
+
+
 def _turn(pose: SourcePose, j: int, frame: np.ndarray) -> None:
     pose.world[:, j, :3, :3] = frame if pose.local_scale else frame * _scale(pose.world[:, j])[:, None, :]
 
@@ -214,8 +222,8 @@ def expected_steps(pose: SourcePose, stages: Sequence[str], params: dict) -> lis
     neither a law nor a lossless declaration. ``enforce_rigid`` goes last of the laws (it rebuilds positions
     from the final rotations); the last step, ``node_scale``, gives every joint not held the asset's node
     scale, as the writer does: its world scale, or under ``local_scale`` its local scale, each joint keeping
-    its position and the direction of its frame relative to its parent's; given ``held`` nodes sit at the
-    asset's transform throughout."""
+    its position and its world orientation (the polar rotation of its frame, a mirrored joint's x axis negated
+    first); given ``held`` nodes keep the asset's local transform under their parent throughout."""
     for stage in stages:
         if stage not in LAWS and stage not in LOSSLESS:
             return MissingLaw(stage)
@@ -243,13 +251,17 @@ def expected_steps(pose: SourcePose, stages: Sequence[str], params: dict) -> lis
     for j in sorted(range(len(pose.names)), key=depth.__getitem__):
         p = int(pose.parents[j])
         if pose.names[j] in pose.held:
+            # under a parent this loop gave another scale
+            if pose.local_scale and p >= 0:
+                world[:, j] = world[:, p] @ (np.linalg.inv(at[p]) @ at[j])
             continue
         if not pose.local_scale:
             world[:, j, :3, :3] = _rot(world[:, j]) * _scale(at[j])
             continue
         own, above = (at[j], np.eye(3)) if p < 0 else (np.linalg.inv(at[p]) @ at[j], world[:, p, :3, :3])
-        local = pose.world[:, j, :3, :3] if p < 0 else np.linalg.solve(pose.world[:, p, :3, :3], pose.world[:, j, :3, :3])
-        world[:, j, :3, :3] = above @ (local / _scale(local)[..., None, :] * _scale(own))
+        world[:, j, :3, :3] = _scaled(_bone(pose, world[:, j]), above, _scale(own))
+        # the asset's mirror, by `_bone`'s x-axis convention; not `np.sign`, which is 0 for a joint flat on one axis
+        world[:, j, :3, 0] *= -1.0 if np.linalg.det(at[j, :3, :3]) < 0 else 1.0
     return [*steps, ("node_scale", replace(pose, world=world))]
 
 
