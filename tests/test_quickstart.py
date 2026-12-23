@@ -8,6 +8,7 @@ rebuilt, exported with no clip of their own to borrow a facing from.
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import importlib.util
 import json
@@ -1446,6 +1447,7 @@ def test_pipeline_refusals(anytop_run, tmp_path, request):
 
 
 GUIDE = Path("docs/parallax/pages/user-guide/python.md")
+GETTING_STARTED = Path("docs/parallax/pages/user-guide/getting-started.md")
 SNIPPET_LINES = 15
 # The test's own code around the training snippet: it keeps each total loss and the weights before the first step.
 TRAINING_PROLOGUE = """
@@ -1667,3 +1669,82 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
     run = subprocess.run([python, "-c", using + CHECK_PARTS], cwd=own, env=env, capture_output=True, text=True,
                          check=False)
     assert run.returncode == 0, f"the snippet that uses the user's parts: {run.stderr[-500:]}"
+
+
+def test_getting_started(tmp_path):
+    """Every command and Python block of the User Guide's page Getting started, run in the page's order from the built
+    wheel in an empty folder. Only `pip install` is left out."""
+    page = GETTING_STARTED.read_text(encoding="utf-8")
+    blocks = re.findall(r"^```(bash|python)\n(.*?)^```$", page, re.MULTILINE | re.DOTALL)
+    # Every other fence line opens a block, so that no command stands in a block this test skips.
+    opening = re.findall(r"^[ \t]*(?:```|~~~).*$", page, re.MULTILINE)[::2]
+    assert set(opening) <= {"```bash", "```python", "```parallax"}, f"{GETTING_STARTED} opens a block as {opening}"
+
+    installs = [(number, line) for number, (language, text) in enumerate(blocks) if language == "bash"
+                for line in text.splitlines() if line.startswith("pip install ")]
+    assert len(installs) == 1, f"{GETTING_STARTED}: {len(installs)} `pip install` lines, not one"
+    number, install = installs[0]
+    assert number == 0, f"`{install}` is not in the first block"
+    blocks[0] = ("bash", blocks[0][1].replace(f"{install}\n", "", 1))
+
+    steps = []
+    for language, text in blocks:
+        if language == "python":
+            steps.append("python")
+            continue
+        continued = False
+        for line in filter(str.strip, text.splitlines()):
+            if line.startswith("poseydon "):
+                steps.append(line.split()[1])
+            else:
+                assert continued, f"`{line}` is neither a `poseydon` command nor the rest of one"
+            continued = line.endswith("\\")
+    assert steps == ["list", "python", "prepare", "train", "sample", "export"], steps
+
+    script = next(text for language, text in blocks if language == "python")
+    count = sum(1 for line in script.splitlines() if line.strip())
+    assert count <= 25, f"the Python block has {count} lines, 25 at most"
+
+    # What the page says, read before its blocks run.
+    names = ast.literal_eval(re.search(r"^names = (\(.*\))$", script, re.MULTILINE)[1])
+    frames = int(re.search(r"--n_frames (\d+)", page)[1])
+    out = re.search(r"--out (\S+\.bvh)", page)[1]
+    assert out in page.rsplit("\n```\n", 1)[1], f"the page does not name {out} after its last block"
+    assert f"one clip of {frames} frames" in page, f"the prose does not ask for one clip of {frames} frames"
+
+    python = tmp_path / "venv" / "bin" / "python"
+    for step in (["uv", "build", "--wheel", "-o", str(tmp_path / "dist")],
+                 ["uv", "venv", str(tmp_path / "venv"), "--python", sys.executable]):
+        subprocess.run(step, check=True, capture_output=True)
+    wheel = next((tmp_path / "dist").glob("*.whl"))
+    subprocess.run(["uv", "pip", "install", "--python", str(python), "--no-deps", str(wheel)], check=True,
+                   capture_output=True)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    env = {**os.environ, "PYTHONPATH": str(Path(np.__file__).parents[1]), "WANDB_MODE": "disabled",
+           "PYTHONFAULTHANDLER": "1", "PATH": f"{python.parent}{os.pathsep}{os.environ['PATH']}"}
+    where = subprocess.run([python, "-c", "import poseydon; print(poseydon.__file__)"], cwd=empty, env=env,
+                           capture_output=True, text=True, check=True).stdout
+    assert str(tmp_path) in where, f"poseydon was imported from {where.strip()}, not from the wheel"
+    command = shutil.which("poseydon", path=env["PATH"])
+    assert command is not None and str(tmp_path) in command, f"the blocks would run {command}, not the wheel's"
+
+    for language, text in blocks:
+        run = subprocess.run([python, "-c", text] if language == "python" else ["bash", "-euo", "pipefail", "-c", text],
+                             cwd=empty, env=env, capture_output=True, text=True, check=False)
+        assert run.returncode == 0, f"`{text.splitlines()[0]}`: {_ended(run)}"
+        # `sample` without a checkpoint runs an untrained model and exits 0, so the file must be there after `train`.
+        if "poseydon train " in text:
+            sampling = next(block for _, block in blocks if "poseydon sample " in block)
+            checkpoint = re.search(r"--checkpoint (\S+)", sampling)
+            assert checkpoint is not None, "the `sample` block gives no checkpoint"
+            assert (empty / checkpoint[1]).is_file(), f"`train` did not write {checkpoint[1]}"
+
+    back = BVH.read(empty / out)
+    assert back.names == names
+    assert back.rotations.shape[0] == frames
+    assert np.isfinite(back.rotations).all() and np.isfinite(back.translations).all()
+    rest = BVH.read(empty / "data/_raw/synthetic/source/Walker/rest.bvh")
+    assert np.array_equal(back.parents, rest.parents)
+    np.testing.assert_allclose(back.offsets, rest.offsets, rtol=0, atol=1e-4)
+    assert back.channels == rest.channels
