@@ -8,17 +8,29 @@ Each takes the config its command loads (`poseydon.config.load`, with the same `
     export(clips[0], corpus="data/truebones", rig="Dog", out="dog.bvh", representation="source")
 
 `judge` takes the files `sample` and `export` write, and no config; `calibrate` measures its thresholds on a corpus.
+`judge_checkpoint` generates clips from a checkpoint and judges them, `newest_checkpoint` finds one under a folder, and
+`counts` sums verdicts per judge.
 """
 
 from __future__ import annotations
 
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from poseydon.build.run import prepare
 
-__all__ = ["calibrate", "export", "judge", "prepare", "sample", "train"]
+__all__ = [
+    "calibrate",
+    "counts",
+    "export",
+    "judge",
+    "judge_checkpoint",
+    "newest_checkpoint",
+    "prepare",
+    "sample",
+    "train",
+]
 
 
 def train(config, out: str | Path = "runs", resume: str | Path | None = None, progress_bar: bool = True) -> Path:
@@ -230,7 +242,7 @@ def judge(
     judge it does not name, and every judge without it, keeps its own threshold. Raises `ValueError` for a file that
     cannot be judged, with no verdict on the others: a list with a hole would read as a pass.
     """
-    from poseydon.judge import JUDGES, judge_clip, read_thresholds, stands_in_source
+    from poseydon.judge import stands_in_source
     from poseydon.rig import Rig
 
     if representation not in (None, "prepared", "source"):
@@ -238,9 +250,7 @@ def judge(
     if isinstance(clips, (str, Path)):
         clips = [clips]
     folder = Path(rigs_dir) if rigs_dir is not None else Path(corpus) / "rigs"
-    given = {} if thresholds is None else read_thresholds(thresholds)
-    judges = {name: JUDGES.get(name)(threshold=given[name]) if name in given else JUDGES.build(name)
-              for name in JUDGES.names()}
+    judges = _judges(thresholds)
     rigs: dict[str, Rig] = {}
     if rig is None:
         known = sorted((m.parent.name for m in folder.glob("*/manifest.yaml")), key=len, reverse=True)
@@ -257,14 +267,118 @@ def judge(
                 source = path.suffix.lower() == ".bvh" and stands_in_source(anim, rigs[name])
             else:
                 source = representation == "source"
-            results = judge_clip(anim, rigs[name], judges.values(), source=source)
+            verdicts += _verdicts(str(path), anim, rigs[name], judges, source)
         except ValueError as error:
             raise ValueError(f"{path}: {error}") from error
-        verdicts += [
-            {"clip": str(path), "judge": kind, "value": value, "threshold": one.threshold, "pass": passed}
-            for kind, (one, value, passed) in zip(judges, results)
-        ]
     return verdicts
+
+
+def counts(verdicts: Iterable[Mapping]) -> dict[str, dict[str, int]]:
+    """``{judge: {"clips", "passed", "failed"}}`` over ``verdicts``, for every registered judge, by name."""
+    from poseydon.judge import JUDGES
+
+    totals = {name: {"clips": 0, "passed": 0, "failed": 0} for name in JUDGES.names()}
+    for verdict in verdicts:
+        total = totals[verdict["judge"]]
+        total["clips"] += 1
+        total["passed" if verdict["pass"] else "failed"] += 1
+    return totals
+
+
+def newest_checkpoint(folder: str | Path) -> Path | None:
+    """The ``*.ckpt`` file at any depth under ``folder`` that was modified last, or None when there is none."""
+    found = [path for path in Path(folder).rglob("*.ckpt") if path.is_file()]
+    return max(found, key=lambda path: (path.stat().st_mtime_ns, str(path)), default=None)
+
+
+def judge_checkpoint(
+    checkpoint: str | Path,
+    corpus: str | Path,
+    rigs: Sequence[str] | None = None,
+    *,
+    n_samples: int = 2,
+    rigs_dir: str | Path | None = None,
+    thresholds: str | Path | Mapping | None = None,
+    out: str | Path | None = None,
+) -> dict:
+    """Generate ``n_samples`` clips per rig from the ``checkpoint`` file and judge them.
+
+    Returns ``{"checkpoint", "verdicts", "skipped": {rig: reason}}``; the verdicts are `judge`'s. ``rigs`` defaults to
+    every rig of the corpus's index: one of those that cannot be sampled is skipped, a given one raises `ValueError`.
+    Clip i has the seed i. A model that diverged and gives no motion fails every judge. With ``out``, each clip is
+    saved there as ``<rig>__sample_<i>.anim.npz``. ``rigs_dir`` and ``thresholds`` are `judge`'s.
+    """
+    import numpy as np
+
+    from poseydon.build.index import CorpusIndex
+    from poseydon.core.skeleton import ManifestError
+    from poseydon.pipeline import NEEDS_A_CLIP, MotionPipeline
+    from poseydon.rig import Rig
+
+    if n_samples < 1:
+        raise ValueError(f"n_samples must be at least 1, not {n_samples}")
+    judges = _judges(thresholds)
+    try:
+        pipe = MotionPipeline.from_checkpoint(checkpoint)
+    # Every type: `torch.load` raises nearly any on a file that is no checkpoint.
+    except Exception as error:
+        if isinstance(error, ValueError) and str(error).startswith(f"{checkpoint}:"):
+            raise
+        raise ValueError(f"{checkpoint}: no model can be read from it: {type(error).__name__}: {error}") from error
+    pipe._refuse_autoencoder(NEEDS_A_CLIP)
+
+    if rigs is None:
+        index = Path(corpus) / "index.jsonl"
+        names = sorted({record.skeleton for record in CorpusIndex.load(index).records})
+        if not names:
+            raise ValueError(f"{index}: no clip, so no rig to sample on")
+    else:
+        names = list(dict.fromkeys([rigs] if isinstance(rigs, str) else rigs))
+        if not names:
+            raise ValueError("`rigs` names no rig")
+        folder = Path(rigs_dir) if rigs_dir is not None else Path(corpus) / "rigs"
+        for name in names:
+            if not (folder / name).is_dir():
+                raise ValueError(f"{name}: no such rig in {folder}")
+
+    out = None if out is None else Path(out)
+    verdicts: list[dict] = []
+    skipped: dict[str, str] = {}
+    # One rig at a time, so only one is in memory.
+    for name in names:
+        found, clips = [], {}
+        try:
+            rig = Rig.load(corpus, name, blocks=pipe.blocks, rigs_dir=rigs_dir)
+            for i in range(n_samples):
+                stem = f"{name}__sample_{i:03d}"
+                clip = stem if out is None else str(out / f"{stem}.anim.npz")
+                try:
+                    anim = pipe.generate(rig, seed=i)
+                # A `ValueError` too, but of the model, not of the rig: it diverged and gave no motion.
+                except np.linalg.LinAlgError:
+                    found += [{"clip": clip, "judge": kind, "value": None, "threshold": one.threshold, "pass": False}
+                              for kind, one in judges.items()]
+                    continue
+                found += _verdicts(clip, anim, rig, judges, source=False)
+                clips[clip] = anim
+        except (ValueError, FileNotFoundError, KeyError, ManifestError) as error:
+            text = error.args[0] if isinstance(error, KeyError) and error.args else error
+            reason = str(text).removeprefix(f"{name}: ")
+            if rigs is not None:
+                raise ValueError(f"{name}: {reason}") from error
+            skipped[name] = reason
+            continue
+        verdicts += found
+        if out is not None and clips:
+            out.mkdir(parents=True, exist_ok=True)
+            for clip, anim in clips.items():
+                anim.save(clip)
+
+    if len(skipped) == len(names):
+        name, reason = next(iter(skipped.items()))
+        raise ValueError(
+            f"no rig of {corpus} can be sampled: {len(skipped)} skipped, the first is {name}: {reason}")
+    return {"checkpoint": str(checkpoint), "verdicts": verdicts, "skipped": skipped}
 
 
 def calibrate(corpus: str | Path, *, layout: str = "rot6d_joint", rigs_dir: str | Path | None = None) -> dict:
@@ -299,6 +413,24 @@ def calibrate(corpus: str | Path, *, layout: str = "rot6d_joint", rigs_dir: str 
         except ValueError as error:
             raise ValueError(f"{name}: {error}") from error
     return {"date": date.today().isoformat(), "percentile": PERCENTILE, "judges": entries}
+
+
+def _judges(thresholds: str | Path | Mapping | None) -> dict:
+    """Every registered judge by name, with its threshold from ``thresholds`` when that names it."""
+    from poseydon.judge import JUDGES, read_thresholds
+
+    given = {} if thresholds is None else read_thresholds(thresholds)
+    return {name: JUDGES.get(name)(threshold=given[name]) if name in given else JUDGES.build(name)
+            for name in JUDGES.names()}
+
+
+def _verdicts(clip: str, anim, rig, judges: Mapping, source: bool) -> list[dict]:
+    """The verdict of each of ``judges`` on ``anim``, under the name ``clip``."""
+    from poseydon.judge import judge_clip
+
+    results = judge_clip(anim, rig, judges.values(), source=source)
+    return [{"clip": clip, "judge": kind, "value": value, "threshold": one.threshold, "pass": passed}
+            for kind, (one, value, passed) in zip(judges, results)]
 
 
 def _read_motion(path: Path):

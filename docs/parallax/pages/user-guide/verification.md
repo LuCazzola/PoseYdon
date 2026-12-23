@@ -172,6 +172,26 @@ A measured threshold is a value that 99% of the corpus's own clips pass. To judg
 `--thresholds thresholds.yaml` to the command. Sometimes the measured value of a judge is almost zero.
 That judge then keeps its first threshold, and the file says `source: default`.
 
+To judge a trained model, give the command its checkpoint or its run folder:
+
+```bash
+poseydon judge --checkpoint runs --corpus data/truebones --rig Dog --out judged
+```
+
+The command takes the newest checkpoint under a folder. It generates two clips for each character and judges them.
+`--n-samples` sets another number of clips.
+
+The folder `judged` gets the clips, `verdicts.jsonl` and the file counts.txt. It must be new or empty. Without
+`--out`, the command prints the verdicts and writes no file.
+
+The command counts the verdicts of each judge. One count line is `jitter: 2 clips, 2 passed, 0 failed`.
+The command exits 1 when a clip fails.
+
+A folder with no checkpoint gives a message and exit code 0. A clip takes about 5 seconds to make on a CPU.
+On a large corpus, name the characters with `--rig`.
+
+To judge the written clips again, a model trained with `rot6d_bone` needs `--layout rot6d_bone`.
+
 A clip with rotations from `poseydon sample` has rigid bones. Bone-length drift finds other files,
 such as one whose joints translate.
 

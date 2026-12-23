@@ -940,6 +940,109 @@ def test_pipeline_matches_sample(anytop_run, tmp_path, request, capsys):
             assert other > 100 * SAME, f"{what}: another seed gives the same clip, {other:.2e} of extent off"
 
 
+def test_judge_takes_a_checkpoint(anytop_run, modiffae_run, tmp_path, request, capsys):
+    """`poseydon judge --checkpoint` generates clips from the newest checkpoint of a folder, judges them and counts the
+    verdicts per judge. A model that diverged fails every judge; what cannot be sampled ends in exit code 2."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("a checkpoint is judged on the synthetic corpus")
+    from poseydon import api  # noqa: PLC0415 - only the judge tests call the API in this process
+    from poseydon.core.animation import Animation  # noqa: PLC0415 - only these tests read a saved clip
+    from poseydon.judge import JUDGES  # noqa: PLC0415 - imported here, so a missing module fails these tests alone
+
+    root, rigs = str(synthetic.ROOT), [r.name for r in synthetic.RIGS]
+    old, new = (tmp_path / "runs" / run / "checkpoints" / "last.ckpt" for run in ("old", "new"))
+    for checkpoint, seconds in ((old, 1_000), (new, 2_000)):
+        checkpoint.parent.mkdir(parents=True)
+        shutil.copy(anytop_run, checkpoint)
+        os.utime(checkpoint, (seconds, seconds))
+    strict = tmp_path / "strict.yaml"
+    strict.write_text(json.dumps({"judges": {"jitter": {"threshold": 0.0}}}))
+    out, clip = tmp_path / "judged", synthetic.ROOT / "clips" / rigs[0] / "idle.npz"
+
+    def judge(code: int | tuple[int, ...], *argv) -> tuple[str, str]:
+        capsys.readouterr()
+        got = main(["judge", *map(str, argv), "--corpus", root])
+        printed = capsys.readouterr()
+        assert got in (code if isinstance(code, tuple) else (code,)), f"{argv}: exit code {got}: {printed}"
+        return printed.out, printed.err
+
+    def counted(text: str) -> dict[str, tuple[int, int, int]]:
+        found = re.findall(r"^(\w+): (\d+) clips, (\d+) passed, (\d+) failed$", text, flags=re.MULTILINE)
+        assert [name for name, *_ in found] == JUDGES.names(), f"one count line per judge: {text}"
+        return {name: tuple(map(int, numbers)) for name, *numbers in found}
+
+    whole = ["--checkpoint", tmp_path / "runs", "--n-samples", 2, "--thresholds", strict, "--out", out]
+    stdout, stderr = judge(1, *whole)
+    assert not stdout and f"checkpoint: {new}\n" in stderr, (stdout, stderr)
+    verdicts = [json.loads(line) for line in (out / "verdicts.jsonl").read_text().splitlines()]
+    assert len(verdicts) == 2 * len(rigs) * len(JUDGES.names())
+    assert len({(v["clip"], v["judge"]) for v in verdicts}) == len(verdicts), "each clip and judge once"
+    clips = list(dict.fromkeys(v["clip"] for v in verdicts))
+    assert sorted(clips) == sorted(str(out / f"{rig}__sample_{i:03d}.anim.npz") for rig in rigs for i in (0, 1)), clips
+    for v in verdicts:
+        want = 0.0 if v["judge"] == "jitter" else JUDGES.build(v["judge"]).threshold
+        assert v["threshold"] == want, v
+    for rig in rigs:
+        one, two = (Animation.load(out / f"{rig}__sample_{i:03d}.anim.npz").global_positions() for i in (0, 1))
+        assert not np.array_equal(one, two), f"{rig}: two seeds give one clip"
+
+    counts = counted(stderr)
+    assert counts == counted((out / "counts.txt").read_text())
+    assert f"checkpoint: {new}\n" in (out / "counts.txt").read_text()
+    for name, (total, passed, failed) in counts.items():
+        mine = [v["pass"] for v in verdicts if v["judge"] == name]
+        assert (total, passed, failed) == (len(mine), mine.count(True), mine.count(False)), name
+        assert passed + failed == total, name
+    assert counts["jitter"][1] == 0, counts
+    assert api.judge(clips, root, thresholds=strict) == verdicts, "`judge` on the written clips disagrees"
+
+    os.utime(old, (3_000, 3_000))
+    stdout, stderr = judge((0, 1), "--checkpoint", tmp_path / "runs", "--rig", rigs[0], "--n-samples", 1)
+    assert f"checkpoint: {old}\n" in stderr, stderr
+    assert [json.loads(line)["clip"] for line in stdout.splitlines()] == [f"{rigs[0]}__sample_000"] * len(JUDGES.names())
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    stdout, stderr = judge(0, "--checkpoint", empty)
+    assert not stdout and f"no checkpoint under {empty}" in stderr, (stdout, stderr)
+
+    stdout, stderr = judge(2, "--checkpoint", modiffae_run)
+    assert not stdout and "cannot generate" in stderr and "latent" in stderr, (stdout, stderr)
+
+    for argv, said in (
+        (["--checkpoint", old, clip], "--checkpoint"),
+        (["--checkpoint", old, "--calibrate"], "--checkpoint"),
+        (["--checkpoint", old, "--representation", "source"], "--representation"),
+        (["--n-samples", 1, clip], "--n-samples"),
+        (["--n-samples", 0, clip], "--n-samples"),
+        (["--rig", rigs[0], "--rig", rigs[1], clip], "--rig"),
+        (["--checkpoint", tmp_path / "nowhere"], str(tmp_path / "nowhere")),
+        (whole, str(out)),
+    ):
+        stdout, stderr = judge(2, *argv)
+        assert not stdout and said in stderr and len(stderr.splitlines()) == 1, f"{argv}: {stdout}{stderr}"
+
+    state = torch.load(anytop_run, map_location="cpu", weights_only=True)
+    state["state_dict"] = {key: torch.full_like(value, float("nan")) if value.is_floating_point() else value
+                           for key, value in state["state_dict"].items()}
+    torch.save(state, tmp_path / "diverged.ckpt")
+    stdout, stderr = judge(1, "--checkpoint", tmp_path / "diverged.ckpt", "--rig", rigs[0], "--n-samples", 1)
+    printed = [json.loads(line) for line in stdout.splitlines()]
+    assert [v["judge"] for v in printed] == JUDGES.names(), printed
+    assert all(v["value"] is None and v["pass"] is False for v in printed), printed
+    assert set(counted(stderr).values()) == {(1, 0, 1)}, stderr
+
+    text = tmp_path / "text.ckpt"
+    text.write_text("not a checkpoint\n")
+    stdout, stderr = judge(2, "--checkpoint", text)
+    lines = stderr.splitlines()
+    assert not stdout and len(lines) == 2 and lines[0] == f"checkpoint: {text}" and str(text) in lines[1], stderr
+
+    stdout, stderr = judge(0, clip)
+    assert [json.loads(line)["judge"] for line in stdout.splitlines()] == JUDGES.names(), stdout
+    assert set(counted(stderr).values()) == {(1, 1, 0)}, stderr
+
+
 def test_pipeline_operations_match_commands(anytop_run, modiffae_run, tmp_path, request, capsys):
     """`MotionPipeline.inbetween`, `blend` and `retarget` give the clips `poseydon sample` and `poseydon retarget` write,
     and an in-betweened clip holds the frames it was given."""
