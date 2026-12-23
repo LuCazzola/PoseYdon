@@ -69,7 +69,7 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   `HELD` of the clip's frames, root-relative, as a fraction of its extent. Last the model generates on each rig. Every
   exported file must have the source rig's structure and the frame count asked.
 - `test_pipeline_matches_sample`, on `synthetic` only: `MotionPipeline.generate` gives the clip `poseydon sample`
-  writes, on both rigs, and another seed gives another clip. In `test_guide_snippets`, the block that calls
+  writes, on both rigs, and another seed gives another clip. In `test_guide_snippets`, the first block that calls
   `pipe.generate` must give an `Animation` on the rig and one on the source rig, with the asked frames. The block that
   calls `pipe.inbetween`, `pipe.blend` and `pipe.retarget` gives each result on its rig, with the frames of its input
   clip. Neither block may leave a new file in the folder.
@@ -82,6 +82,9 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   a clip prepared by another chain, impossible `head` and `tail` counts, and a one-frame clip with `keep_last=False`.
 - `test_pipeline_refusals`, on `synthetic` only: what a `MotionPipeline` refuses, a checkpoint with no recorded chain,
   and one trained with joint names.
+- `test_pipeline_takes_own_parts`, on `synthetic` only: a control given to `generate`, `inbetween`, `blend` or
+  `retarget` runs at every step, after the operation's own. A model put into the pipeline is refused by a method that
+  cannot use it, with the reason.
 - `test_rig_matches_the_dataset`: a `Rig` made from the raw files and one loaded from the prepared corpus give the
   features `MotionDataset` gives, on every moving clip of `synthetic`. A loaded one gives them on `synthetic_glb` too,
   whose chain reorders the joints (`bfs_order`), on the clips no `clips:` op cut. There `Rig.restore` must also bring
@@ -96,6 +99,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   the built wheel in an empty folder, and the clip the first one restores is compared with its source.
   The training block runs once, on a copy of the corpus. Each loss of its loop must be finite, the weights must change,
   and it must import neither `lightning` nor `poseydon.config`.
+  The block that imports `mine` runs once, beside the block that defines those parts, saved as the module `mine`; the
+  user's model, sampler, control and loss must each record a call.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
   once per command and through the whole quickstart (prepare, train, sample, export), once as
   commands, once as Python through `poseydon.api`, and once as commands on a model, a prepare stage and a clip op the user

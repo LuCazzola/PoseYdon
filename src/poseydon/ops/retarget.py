@@ -53,6 +53,7 @@ class Retarget(Operation):
         device: torch.device | str = "cpu",
         generator: torch.Generator | None = None,
         masks: Masks | None = None,
+        controls: Sequence[Control] = (),
     ) -> torch.Tensor:
         encode = getattr(model, "encode", None)
         if encode is None:
@@ -67,5 +68,5 @@ class Retarget(Operation):
         # the model; the tests' stub ignores `cond`, so only a real GPU run shows it.
         self._latent, _ = encode(self.content.to(device), self.content_cond.to(device))
         return super().run(
-            model, process, sampler, shape, cond, device, generator, masks
+            model, process, sampler, shape, cond, device, generator, masks, controls
         )

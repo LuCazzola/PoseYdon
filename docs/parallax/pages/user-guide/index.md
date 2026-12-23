@@ -327,8 +327,6 @@ for batch in torch.utils.data.DataLoader(dataset, batch_size=4, shuffle=True, co
 The folder `corpus` is the prepared corpus. It is `paths.root` of the data config that `poseydon prepare` reads.
 The loop goes once through the clips of the split `train`.
 
-Each part is a plain object, so your own model, process or loss takes its place.
-
 The call `task(batch)` gives the total loss, and `task.compute_losses(batch)` gives each term. Before the first
 step, `task.setup_checks(batch)` finds a missing model input or a missing feature block.
 
@@ -343,6 +341,67 @@ This loop differs from `poseydon train`:
 - To drop the characters and clips you name, pass `index=CorpusIndex.load(...).without(...)`.
 - The loop draws each clip once, and `poseydon train` draws each character equally often.
 - The optimizer keeps PyTorch's own weight decay, and `configs/train.yaml` sets it to 0.
+
+Each part can also be your own. This example is the file mine.py. It holds four parts: a model, a sampler, a control
+and a loss.
+
+```python
+from poseydon.losses.base import LossTerm, element_mask, masked_mean
+from poseydon.models import AnyTop
+from poseydon.sampling import DDIM, Control
+
+class MyModel(AnyTop):
+    def __init__(self, feature_dim):
+        super().__init__(feature_dim, n_layers=4)
+
+class MySampler(DDIM):
+    def sample(self, *args, **kwargs):
+        return super().sample(*args, **kwargs).clamp(-4, 4)
+
+class MyControl(Control):
+    def after_step(self, z_t, t, cond):
+        return 0.99 * z_t
+
+class MyLoss(LossTerm):
+    def __call__(self, x0_hat, x0, batch, aux):
+        return masked_mean((x0_hat - x0).abs(), element_mask(batch))
+```
+
+- `MyModel` is a smaller AnyTop. A new network subclasses `Denoiser` and writes its own `forward`.
+- `MySampler` keeps each normalized number of the result between -4 and 4. A new solver subclasses `Sampler`.
+- `MyControl` pulls the clip a little toward the mean pose after each step.
+- `MyLoss` is the absolute error, summed over the features of a joint. It is the mean over real joints and frames.
+
+The next example uses the four parts. It needs no registration and no config.
+
+```python
+from mine import MyControl, MyLoss, MyModel, MySampler
+from poseydon import MotionPipeline, Rig
+from poseydon.data.collate import collate
+from poseydon.data.dataset import MotionDataset
+from poseydon.training.task import MotionTask
+
+dataset = MotionDataset.from_corpus("corpus")
+pipe = MotionPipeline.from_checkpoint("model.ckpt")
+task = MotionTask(MyModel(dataset.spec.dim), pipe.process, [("mine", 1.0, MyLoss())])
+loss = task(collate([dataset[0], dataset[1]]))
+
+pipe.model, pipe.sampler = task.model.eval(), MySampler(steps=20)
+rig = Rig.load("corpus", dataset[0].rig)
+motion = pipe.generate(rig, frames=60, controls=[MyControl()])
+```
+
+- The model here has random weights, so its motion means nothing. Train `task` first, with the loop above.
+- `corpus` must be prepared as the corpus of the checkpoint was. If not, `generate` stops with an error.
+- A sampler must fit the noise process: DDIM and DDPM work with gaussian diffusion only.
+- `eval()` turns dropout off. Call it on each model that you put into the pipeline.
+- `inbetween`, `blend` and `retarget` take `controls=` too. Your controls run after the controls of the operation.
+- The pipeline gives your model the inputs that the checkpoint was trained with. When your model requires another
+  one, the method stops with an error that names it.
+- `blend` and `retarget` need a model with a method `encode(x, cond, masks=None)`. It returns two values: the summary
+  of the clip, with its frames on the first axis, and a dictionary. Its `forward` must read the summary from
+  `cond["z_sem"]`. A model that does not read it gives a clip that ignores the input clips.
+- A registration is needed only to name a part in a config.
 
 ## Follow one clip, chapter by chapter { data-kicker="How to read this guide" }
 
