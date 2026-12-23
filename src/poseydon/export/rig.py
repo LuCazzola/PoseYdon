@@ -126,10 +126,11 @@ class RigRecord:
         """Joints a restored clip holds by structure, not by value: the chain
         above a promoted root and its dead branches (`PromoteRoot`), and the
         roots rig cleanup removed above the real one (`prune_unskinned`). A BVH
-        has to give them the motion `restore` puts on them, which follows the
-        body; an FBX leaves them at the asset's own rest transform
+        has to give them the motion `restore` puts on them: the source's own for
+        a removed root that a clip's record replays, else one that follows the
+        body. An FBX leaves them at the asset's own rest transform
         (`FBX.from_animation`'s ``fixed``), where a static locator really is,
-        and drives the body's root absolutely."""
+        and drives the body's root absolutely. A restored GLB holds only `held`."""
         promote = self.params.get("promote_root", {})
         prune = self.params.get("prune_unskinned", {})
         roots = [n for n, kind in zip(prune.get("removed", ()), prune.get("kind", ())) if kind == "root"]
@@ -151,6 +152,19 @@ class RigRecord:
         raise ArtifactUnavailableError(
             "corpus", self.rig, "source", "fbx", f"{folder / REST_FBX} (or {REST_GLB}) is missing (build the rig's rest asset)"
         )
+
+    def held(self, n_frames: int, facing_from: str | None = None) -> tuple[str, ...]:
+        """`fixed` without the removed roots that `restore` replays for a clip of ``n_frames`` restored with ``facing_from``'s
+        record: a GLB drives those (`GLB.from_animation`'s ``fixed``). An FBX still holds every one of `fixed`, and so does a
+        clip that `placement` returns, which replays no translation."""
+        if facing_from is None:
+            return self.fixed
+        prune = self.params_for(facing_from).get("prune_unskinned", {})
+        translations = prune.get("translations")
+        if translations is None or len(translations) != n_frames:
+            return self.fixed
+        roots = {str(n) for n, kind in zip(prune["removed"], prune["kind"]) if kind == "root"}
+        return tuple(n for n in self.fixed if n not in roots)
 
     def expand(self, anim: Animation) -> Animation:
         """The model view -> the prepared clip, every joint, still canonical."""

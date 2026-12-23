@@ -128,12 +128,12 @@ def _all_removed_above(pose: SourcePose, params: dict) -> list[bool]:
 
 def _replayed(pose: SourcePose, params: dict) -> frozenset[str]:
     """The removed joints that come back exactly, by `prune_unskinned`'s ``params``: where its ``replayed`` is
-    true, each one that is not a root and has a kept joint above it."""
+    true, each one, but no root (``kind`` ``root``) under its ``roots_held``."""
     if not params.get("replayed"):
         return frozenset()
     kind = dict(zip(params.get("removed", ()), params.get("kind", ())))
-    above = _all_removed_above(pose, params)
-    return frozenset(n for j, n in enumerate(pose.names) if kind.get(n, "root") != "root" and not above[j])
+    held = params.get("roots_held", True)
+    return frozenset(n for n in pose.names if n in kind and not (held and kind[n] == "root"))
 
 
 def enforce_rigid(pose: SourcePose, params: dict) -> SourcePose:
@@ -144,7 +144,8 @@ def enforce_rigid(pose: SourcePose, params: dict) -> SourcePose:
     ``replayed`` (a clip restored with its own record) gives every joint not ``removed`` (by rig cleanup)
     its own offset instead, frame by frame: from its nearest ancestor not removed, ``a``, as ``source`` (the
     clip before any law) has it in ``a``'s frame. A removed joint in ``back`` (those `prune_unskinned` replays)
-    takes its own offset too, but from its direct parent, removed or not. Without ``replayed``, ``back`` is
+    takes its own offset too, but from its direct parent, removed or not; with no driven parent, as a replayed
+    root or a joint under a held one, it keeps its position. Without ``replayed``, ``back`` is
     ignored. ``params``: ``replayed``, ``source``, ``removed``, ``back``."""
     world = pose.world.copy()
     source = params["source"] if params.get("replayed") else None
@@ -168,16 +169,18 @@ def prune_unskinned(pose: SourcePose, params: dict) -> SourcePose:
     has in the source relative to its parent, recorded per clip; one above a kept joint comes back at
     its bind, its rest rotation relative to its parent. With ``replayed`` (the clip's own record holds the
     removed joints' translations) every joint with a kept joint above it keeps its source rotation relative
-    to its parent, one above a kept joint included. A removed root (``kind`` ``root``) is held at the
-    asset's transform instead. A removed joint with only removed joints above it has no driven parent to
-    hang on: it rides the kept root, at its rest offset from that root, and turns on the removed roots'
-    rest rotation, not the asset's. ``params``: ``removed``, ``kind``, ``replayed`` (optional), ``source_names``
-    (optional: the skeleton; a node outside it is not a parent, so the removed roots end where the skeleton
-    ends)."""
+    to its parent, one above a kept joint included, and one with only removed joints above it keeps its source
+    world transform. Without it, such a joint has no driven parent to hang on: it rides the kept root, at its
+    rest offset from that root, and turns on the removed roots' rest rotation, not the asset's. A removed root
+    (``kind`` ``root``) is held at the asset's transform, unless it is replayed and ``roots_held`` (default
+    true: an FBX holds the removed roots) is false, as for a GLB, whose writer drives them: it then keeps its
+    source world transform. ``params``: ``removed``, ``kind``, ``replayed`` and ``roots_held`` (optional),
+    ``source_names`` (optional: the skeleton; a node outside it is not a parent, so the removed roots end where
+    the skeleton ends)."""
     kind = dict(zip(params["removed"], params["kind"]))
     skeleton = {str(n) for n in params["source_names"]} if "source_names" in params else set(pose.names)
-    out = _hold(pose, [n for n, k in kind.items() if k == "root"])
     above, back = _all_removed_above(pose, params), _replayed(pose, params)
+    out = _hold(pose, [n for n, k in kind.items() if k == "root" and n not in back])
     kept_below = [False] * len(pose.names)
     for j, name in enumerate(pose.names):
         a = int(pose.parents[j]) if name not in kind and name in skeleton else -1
@@ -187,7 +190,10 @@ def prune_unskinned(pose: SourcePose, params: dict) -> SourcePose:
             and int(pose.parents[j]) >= 0 and pose.names[int(pose.parents[j])] in skeleton]
     riding = {j: _frame(pose, pose.rest[j]) for j, name in enumerate(pose.names) if kind.get(name) == "root"}
     for j, name in enumerate(pose.names):
-        if kind.get(name, "root") != "root":
+        if name in back and above[j]:
+            # whole: under a held root its frame relative to its parent is not the source's
+            out.world[:, j] = pose.world[:, j]
+        elif kind.get(name, "root") != "root":
             p = int(pose.parents[j])
             local = _rest_bind(pose, j, p)
             if p >= 0 and (name in back or not kept_below[j]):

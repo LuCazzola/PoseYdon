@@ -157,44 +157,116 @@ def _export(args: argparse.Namespace) -> int:
     return 0
 
 
-def _judge(args: argparse.Namespace) -> int:
+def _judge_refusal(args: argparse.Namespace) -> str | None:
+    """Why `judge`'s arguments cannot go together, or None."""
+    if args.calibrate:
+        given = {"clips": args.clips, "--rig": args.rig, "--representation": args.representation,
+                 "--thresholds": args.thresholds, "--checkpoint": args.checkpoint is not None,
+                 "--n-samples": args.n_samples is not None}
+        extra = [name for name, value in given.items() if value]
+        if extra:
+            return f"--calibrate measures every clip of the corpus and takes no {', '.join(extra)}"
+        return None
+    if args.checkpoint is not None:
+        given = {"clips": args.clips, "--representation": args.representation}
+        extra = [name for name, value in given.items() if value]
+        if extra:
+            return f"--checkpoint judges the clips it generates and takes no {', '.join(extra)}"
+        if not args.checkpoint or not Path(args.checkpoint).exists():
+            return f"--checkpoint: no such file or folder: {args.checkpoint}"
+        return None
+    if args.n_samples is not None:
+        return "--n-samples counts the clips to generate: it needs --checkpoint"
+    if not args.clips:
+        return "no clip to judge: name clips, or pass --checkpoint or --calibrate"
+    if args.rig and len(args.rig) > 1:
+        return "--rig is given once for clip files; more than once only with --checkpoint"
+    return None
+
+
+def _verdict_lines(verdicts: list[dict]) -> str:
     import json
 
+    return "".join(json.dumps(v) + "\n" for v in verdicts)
+
+
+def _count_lines(verdicts: list[dict]) -> list[str]:
+    from poseydon.api import counts
+
+    return [f"{judge}: {n['clips']} clips, {n['passed']} passed, {n['failed']} failed"
+            for judge, n in counts(verdicts).items()]
+
+
+def _write(lines: str, out: str | Path | None) -> None:
+    """``lines`` into the file ``out``, or onto standard output."""
+    if out is None:
+        sys.stdout.write(lines)
+        return
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text(lines, encoding="utf-8")
+
+
+def _judge_checkpoint(args: argparse.Namespace) -> int:
+    """`poseydon judge --checkpoint`: verdicts on standard output, all else on standard error; all of it in `--out`."""
+    from poseydon.api import judge_checkpoint, newest_checkpoint
+
+    checkpoint = Path(args.checkpoint)
+    if checkpoint.is_dir():
+        checkpoint = newest_checkpoint(checkpoint)
+        if checkpoint is None:
+            print(f"no checkpoint under {args.checkpoint}", file=sys.stderr)
+            return 0
+    out = None if args.out is None else Path(args.out)
+    if out is not None and out.exists() and not (out.is_dir() and not any(out.iterdir())):
+        print(f"{args.out} is not an empty folder: name a new one, so no older clip or verdict is read as this run's",
+              file=sys.stderr)
+        return 2
+    head = f"checkpoint: {checkpoint}"
+    print(head, file=sys.stderr, flush=True)
+    result = judge_checkpoint(
+        checkpoint, args.corpus, args.rig, n_samples=2 if args.n_samples is None else args.n_samples,
+        rigs_dir=args.rigs_dir, thresholds=args.thresholds, out=out,
+    )
+    verdicts = result["verdicts"]
+    report = [f"skipped {rig}: {' '.join(reason.splitlines())}" for rig, reason in result["skipped"].items()]
+    report += _count_lines(verdicts)
+    if out is None:
+        _write(_verdict_lines(verdicts), None)
+    else:
+        _write(_verdict_lines(verdicts), out / "verdicts.jsonl")
+        _write("".join(f"{line}\n" for line in [head, *report]), out / "counts.txt")
+    for line in report:
+        print(line, file=sys.stderr)
+    return 0 if all(v["pass"] for v in verdicts) else 1
+
+
+def _judge(args: argparse.Namespace) -> int:
     import yaml
 
     from poseydon.api import calibrate, judge
     from poseydon.core.registry import import_custom
     from poseydon.core.skeleton import ManifestError
 
-    refused = None
-    if args.calibrate:
-        given = {"clips": args.clips, "--rig": args.rig, "--representation": args.representation,
-                 "--thresholds": args.thresholds}
-        extra = [name for name, value in given.items() if value]
-        if extra:
-            refused = f"--calibrate measures every clip of the corpus and takes no {', '.join(extra)}"
-    elif not args.clips:
-        refused = "no clip to judge: name clips, or pass --calibrate"
+    refused = _judge_refusal(args)
     if refused:
         print(refused, file=sys.stderr)
         return 2
     import_custom(args.custom_imports)
     try:
+        if args.checkpoint is not None:
+            return _judge_checkpoint(args)
         if args.calibrate:
-            verdicts = []
             written = calibrate(args.corpus, layout=args.layout, rigs_dir=args.rigs_dir)
-            lines = yaml.safe_dump(written, sort_keys=False)
-        else:
-            verdicts = judge(args.clips, args.corpus, args.rig, layout=args.layout,
-                             representation=args.representation, rigs_dir=args.rigs_dir, thresholds=args.thresholds)
-            lines = "".join(json.dumps(v) + "\n" for v in verdicts)
-        if args.out is None:
-            sys.stdout.write(lines)
-        else:
-            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-            Path(args.out).write_text(lines, encoding="utf-8")
+            _write(yaml.safe_dump(written, sort_keys=False), args.out)
+            return 0
+        verdicts = judge(args.clips, args.corpus, args.rig[0] if args.rig else None, layout=args.layout,
+                         representation=args.representation, rigs_dir=args.rigs_dir, thresholds=args.thresholds)
+        _write(_verdict_lines(verdicts), args.out)
+        for line in _count_lines(verdicts):
+            print(line, file=sys.stderr)
     except (LookupError, ValueError, OSError, ManifestError) as error:
-        print(str(error), file=sys.stderr)
+        # One line: what `torch.load` says of a file that is no checkpoint runs over many.
+        print(" ".join(str(error).splitlines()) if args.checkpoint is not None else error, file=sys.stderr)
         return 2
     return 0 if all(v["pass"] for v in verdicts) else 1
 
@@ -363,20 +435,29 @@ def main(argv: list[str] | None = None) -> int:
                    help="a module to import first, so the components it registers are known (repeatable)")
     export.set_defaults(func=_export)
 
-    judge = sub.add_parser("judge", help="say whether generated clips are acceptable, with no reference clip, "
-                                         "or measure the thresholds on a corpus")
+    judge = sub.add_parser("judge", help="say whether generated clips are acceptable, with no reference clip: clip "
+                                         "files, or clips it makes from a checkpoint; or measure the thresholds on a "
+                                         "corpus")
     judge.add_argument("clips", nargs="*", help="`.anim.npz` files of `sample` or `retarget`, or BVH files of `export`")
     judge.add_argument("--corpus", required=True, help="the prepared corpus the rig is in (a data config's paths.root)")
     judge.add_argument("--rigs-dir", default=None,
                        help="the folder of the rig records (a data config's paths.rigs); default <corpus>/rigs")
-    judge.add_argument("--rig", default=None, help="the clips' rig; default: the one each file's name or folder gives")
+    judge.add_argument("--rig", action="append", default=None,
+                       help="the clips' rig; default: the one each file's name or folder gives. With --checkpoint: a rig "
+                            "to generate on, repeatable; default: every rig of the corpus's index, at about 5 seconds "
+                            "a clip on a CPU")
+    judge.add_argument("--checkpoint", default=None, metavar="PATH",
+                       help="a checkpoint, or a folder: the newest one under it. Generate clips with it and judge those")
+    judge.add_argument("--n-samples", type=int, default=None, metavar="N",
+                       help="with --checkpoint: the clips to generate for each rig; default 2")
     judge.add_argument("--representation", choices=("prepared", "source"), default=None,
                        help="the space the clips stand in, as `export` names it; default: found from each file")
     judge.add_argument(
         "--layout",
         choices=("rot6d_joint", "rot6d_bone"),
         default="rot6d_joint",
-        help="the rotation block the model was trained with; it decides which joints its output has",
+        help="the rotation block the model was trained with; it decides which joints its output has; --checkpoint "
+             "ignores it",
     )
     judge.add_argument("--calibrate", action="store_true",
                        help="measure every clip of the corpus and write each judge's threshold as YAML, instead of "
@@ -384,7 +465,8 @@ def main(argv: list[str] | None = None) -> int:
     judge.add_argument("--thresholds", default=None, metavar="FILE",
                        help="a file `--calibrate` wrote; default: each judge's own threshold")
     judge.add_argument("--out", default=None,
-                       help="a file for the verdicts, one JSON line each, or for the thresholds; default: standard output")
+                       help="a file for the verdicts, one JSON line each, or for the thresholds; default: standard output. "
+                            "With --checkpoint: a folder for the clips, `verdicts.jsonl` and `counts.txt`")
     judge.add_argument("--custom_imports", action="append", default=None, metavar="MODULE",
                    help="a module to import first, so the components it registers are known (repeatable)")
     judge.set_defaults(func=_judge)

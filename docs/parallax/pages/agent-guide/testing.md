@@ -109,6 +109,9 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   and it must import neither `lightning` nor `poseydon.config`.
   The block that imports `mine` runs once, beside the block that defines those parts, saved as the module `mine`; the
   user's model, sampler, control and loss must each record a call.
+- `test_getting_started`: every command and Python block of [Getting started](../user-guide/getting-started.md), in
+  the page's order, from the built wheel in an empty folder. Only the `pip install` line is left out. The Python
+  block has at most 25 lines. The exported BVH must have the joint names and the frame count that the page gives.
 - `test_wheel_outside_the_checkout`: the built wheel, installed alone and run from an empty folder,
   once per command and through the whole quickstart (prepare, train, sample, export), once as
   commands, once as Python through `poseydon.api`, and once as commands on a model, a prepare stage and a clip op the user
@@ -121,6 +124,9 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
 - `test_judges`, once per judge, on `synthetic` only. `poseydon judge` must pass a clean clip on every judge and exit 0.
   The same clip with the break that `BREAKS` names must fail that judge and exit 1. `BREAKS` also names the other judges
   that may fail on that break. `poseydon.api.judge` must give what the command prints.
+- `test_judge_takes_a_checkpoint`, on `synthetic` only. `poseydon judge --checkpoint` must judge the clips it generates
+  from the newest checkpoint of a folder, and count them per judge. A model with NaN weights must fail every judge, and
+  a `modiffae` checkpoint or a file that is no checkpoint must exit 2.
 - `test_thresholds_come_from_the_corpus`, on `synthetic` only. `poseydon judge --calibrate` writes one entry per judge,
   and the corpus's clips must pass each written threshold at its percentile. `--thresholds` must change a verdict.
 - `test_judge_reads_what_sample_and_export_write`: on each rig, a clip of `poseydon sample` and its two BVH exports

@@ -89,19 +89,18 @@ class PruneUnskinned(PrepareStage):
 
     `invert` brings each removed joint back with its rest local translation as
     offset. Restored with a clip's record (`record`, per clip in ``preproc.npz``)
-    of the same frame count, a joint takes that clip's own rotation and
-    translation, frame by frame. Two kinds do not: a root, and a joint with no
-    kept ancestor. They stay at their bind, except that a joint with no kept joint
-    below it takes the recorded rotation. The same holds for every joint when the
-    record has ``rotations`` only (a corpus prepared by an older version). With no
+    of the same frame count, every one, a root included, takes that clip's own
+    rotation and translation, frame by frame. When the record has ``rotations``
+    only (a corpus prepared by an older version), a joint with no kept joint below
+    it takes the recorded rotation, and every other one stays at its bind. With no
     record, or one of another frame count, every removed joint stays at its bind:
     so does generated motion, unless it is restored with the record of a clip of
     its length, whose removed joints it then takes.
 
     A merged joint's child takes ``joint⁻¹ · composite``, so it and its subtree
-    land exactly where they were; a folded root is reinserted above its child the
-    same way, taking the child's trajectory. A source with no skin (a BVH) cannot
-    be fitted.
+    land exactly where they were. A folded root that is not replayed is reinserted
+    above its child the same way, taking the child's trajectory. A source with no
+    skin (a BVH) cannot be fitted.
     """
 
     offset_eps: float = 1e-3
@@ -248,18 +247,9 @@ class PruneUnskinned(PrepareStage):
             # another clip's record
             recorded = moved = None
         kinds = dict(zip(removed, (str(k) for k in params["kind"])))
-        below_kept: set[str] = set()
-        # parents precede children
-        for n in source:
-            p = parent[n]
-            if p is not None and (p not in kinds or p in below_kept):
-                below_kept.add(n)
-        # The joints whose recorded rotation and translation both come back. A root, or
-        # a joint with only removed joints above it, has no kept joint to hang on.
-        replayed: set[str] = set()
-        if recorded is not None and moved is not None:
-            replayed = {n for n in removed if kinds[n] != "root" and n in below_kept}
-        # Any other removed joint above a kept one stays at its bind: its turn is in that
+        # The joints whose recorded rotation and translation both come back: all of them, roots included, or none.
+        replayed = set(removed) if recorded is not None and moved is not None else set()
+        # Not replayed, a removed joint above a kept one stays at its bind: its turn is in that
         # joint's offset, which a rigid clip holds as the bind composed it.
         above_kept = set()
         for n in set(source) - set(removed):
@@ -298,7 +288,7 @@ class PruneUnskinned(PrepareStage):
                 if n == kid:
                     rot[:, k] = quat_mul(quat_inverse(held), anim.rotations[:, s])
                     off[k] = quat_apply(inv, anim.offsets[s] - t_b)
-                    if kinds[name] == "root":
+                    if kinds[name] == "root" and name not in replayed:
                         # the child is the root and holds the trajectory; the
                         # folded root above it follows, the child stays at its offset
                         tr[:, names.index(name)] = anim.translations[:, s] - (anim.offsets[s] - t_b)
