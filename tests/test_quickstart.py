@@ -712,7 +712,7 @@ def test_rig_matches_the_dataset(request):
         assert back.names == raw.names, f"{what}, the way back: joints {back.names}, the source has {raw.names}"
         np.testing.assert_array_equal(back.parents, raw.parents, err_msg=f"{what}, the way back: parents")
         assert back.n_frames == raw.n_frames, f"{what}, the way back: {back.n_frames} frames of {raw.n_frames}"
-        # A joint `prune_unskinned` removed comes back at its bind; `test_roundtrip.py` judges it (`_pruned_tolerance`).
+        # A joint `prune_unskinned` removed comes back from the clip's record; `test_roundtrip.py` judges it (`_pruned_off`).
         kept = [j for j, name in enumerate(raw.names) if name not in synthetic_glb.REMOVED]
         place = raw.global_positions()
         extent = np.ptp(place[0], axis=0).max()
