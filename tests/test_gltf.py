@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 import numpy as np
+import pytest
 import synthetic_glb
 from scipy.spatial.transform import Rotation
 from synthetic_glb import write_glb
@@ -14,6 +16,7 @@ from poseydon.core.animation import Animation, RigidBodyAnimation
 from poseydon.export import RigRecord
 from poseydon.features.reduce import apply_reduction
 from poseydon.io.gltf import GLB
+from scripts import verify_motion
 from scripts.verify_motion import build, file_case, judge, load_config
 from tools.verify.bvh import bvh_checks
 from tools.verify.case import load_case
@@ -218,3 +221,56 @@ def test_verifier_judges_a_glb_rig(tmp_path, request):
     GLB.from_animation(placed, record.asset, off @ space, record.fixed).write(run / "3_model.glb")
     report = judge(run, accept_changed=True, sheets=False)
     assert _status(report, "C3-placement", "3_model") == FAIL and _status(report, "C3-shape", "3_model") == PASS, report.summary()
+
+
+def test_smoke_runs_what_the_config_names(tmp_path, monkeypatch, capsys):
+    """`--smoke` takes every dataset under `smoke:`, `--data` one of them, and a corpus that is not here is skipped by name."""
+    real = verify_motion.load_data
+
+    def load_data(name):
+        data = real("synthetic_glb")
+        paths = dataclasses.replace(data.paths, raw=str(tmp_path / name / "raw"), root=str(tmp_path / name))
+        return dataclasses.replace(data, paths=paths)
+
+    built = []
+
+    def build(data, rig, clip, *args):
+        built.append((data, rig, clip))
+        return tmp_path
+
+    monkeypatch.setattr(verify_motion, "load_data", load_data)
+    monkeypatch.setattr(verify_motion, "load_config",
+                        lambda: {"smoke": {"one": ["A", "B"], "gone": ["C"], "extra": {"B": ["walk"]}}})
+    monkeypatch.setattr(verify_motion, "build", build)
+    (tmp_path / "one" / "raw").mkdir(parents=True)
+    (tmp_path / "one" / "cache").mkdir()
+
+    def run(*argv):
+        built.clear()
+        monkeypatch.setattr("sys.argv", ["verify_motion", "build", "--smoke", *argv])
+        with pytest.raises(SystemExit) as stop:
+            verify_motion.main()
+        return stop.value.code, capsys.readouterr().out
+
+    one = [("one", "A", None), ("one", "B", None), ("one", "B", "walk")]
+    code, out = run()
+    assert built == one and code == 0 and "FAILED" not in out, out
+    assert out.splitlines()[-2:] == ["smoke: one, 3 of 3 runs built", f"smoke: gone skipped, no folder {tmp_path}/gone/raw"]
+    code, out = run("--data", "one")
+    assert built == one and code == 0 and "gone" not in out, out
+    code, out = run("--data", "gone")
+    assert not built and code not in (0, None) and f"smoke: gone skipped, no folder {tmp_path}/gone/raw" in out, out
+    assert run("--data", "other")[0] == 2
+
+    def fail_on_a(data, rig, clip, *args):
+        if rig == "A":
+            raise ValueError("broken rig")
+        return build(data, rig, clip)
+
+    monkeypatch.setattr(verify_motion, "build", fail_on_a)
+    code, out = run("--data", "one")
+    assert code not in (0, None) and "A: FAILED" in out and "smoke: one, 2 of 3 runs built" in out, out
+
+    (tmp_path / "one" / "cache").rmdir()
+    _, out = run("--data", "one")
+    assert not built and f"{tmp_path}/one/cache" in out, out

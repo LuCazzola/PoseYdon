@@ -131,12 +131,14 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   and with the dependency versions of `uv.lock`. It tests the commit, not the working copy. A commit that is not on
   GitHub fails the case, with a message that says to push it.
 
-`tests/test_gltf.py` holds two tests, and neither needs the FBX SDK:
+`tests/test_gltf.py` holds three tests, and none needs the FBX SDK:
 
 - `test_reader_gives_world_bind_takes_and_skin`: the GLB reader and writer on one file built in the test from known numbers.
 - `test_verifier_judges_a_glb_rig`: the motion verifier on `synthetic_glb`, which the test builds itself in a run on
   another dataset. A built round trip of Critter and of Mirror must be PASS. Then each fault put in Critter's files must
   turn the check that owns it red: a turned joint, a moved bind, a lost skin, slower keys, a file cut in half and a misplaced model view.
+- `test_smoke_runs_what_the_config_names`: `--smoke` builds the datasets that the config names, and skips one that is not
+  on this machine.
 
 `tests/test_sampling.py` needs no corpus: every registered process and sampler runs against the exact
 denoiser of Gaussian data ([Operations](../user-guide/operations.md)), so a broken schedule, `to_z0` or
@@ -275,13 +277,16 @@ One FBX, GLB or BVH, with no source clip (a BVH has no mesh, so only its joints 
 scripts/verify_motion.sh file FILE.bvh --reference SOURCE.bvh        # or --rig Camel --data truebones
 ```
 
-It builds and judges with `uv run` and reads each file a second time in Blender
-(`third_party/blender/blender`, or `$BLENDER`). The run directory goes to
-`tmp/verify` by default (`--out DIR` moves it). Its knobs and smoke set are in `configs/verify/verify.yaml`.
-A rig takes about 4 minutes; the first run on a rig also measures its vendor clips for C5's limits
-(about 20 s a clip), cached under `tmp/verify/limits/`. A run reads the prepared corpus from disk: it does
-not re-run stage 1 or 2, so rebuild the rig first when the change is there.
-See [Verification](../user-guide/verification.md). Agents follow the `verify-motion` skill
+It builds and judges with `uv run` and reads each file a second time in Blender (`third_party/blender/blender`, or
+`$BLENDER`). The run directory goes to `tmp/verify` by default (`--out DIR` moves it). Its knobs are in
+`configs/verify/verify.yaml`, and so is the smoke set: `--smoke` judges every dataset under `smoke:` there, and the
+script names none. To add a rig or a dataset, add it there. A dataset whose vendor files or `cache/` folder are not on
+this machine is skipped with a line that names the missing folder. The last lines name each dataset, built or skipped,
+and count the runs that got a verdict. A smoke run that judges nothing exits with an error. A rig takes about 4 minutes;
+the first run on a rig also measures its vendor clips for C5's limits (about 20 s a clip), cached under
+`tmp/verify/limits/`. The Objaverse rigs of the smoke set take about 10 seconds each. A run reads the prepared corpus
+from disk: it does not re-run stage 1 or 2, so rebuild the rig first when the change is there. See
+[Verification](../user-guide/verification.md). Agents follow the `verify-motion` skill
 (`.claude/skills/verify-motion/SKILL.md`): baseline first, read the sheets, quote the report.
 
 ## All checks at once
