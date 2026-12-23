@@ -177,15 +177,34 @@ def _export(args: argparse.Namespace) -> int:
 def _judge(args: argparse.Namespace) -> int:
     import json
 
-    from poseydon.api import judge
+    import yaml
+
+    from poseydon.api import calibrate, judge
     from poseydon.core.registry import import_custom
     from poseydon.core.skeleton import ManifestError
 
+    refused = None
+    if args.calibrate:
+        given = {"clips": args.clips, "--rig": args.rig, "--representation": args.representation,
+                 "--thresholds": args.thresholds}
+        extra = [name for name, value in given.items() if value]
+        if extra:
+            refused = f"--calibrate measures every clip of the corpus and takes no {', '.join(extra)}"
+    elif not args.clips:
+        refused = "no clip to judge: name clips, or pass --calibrate"
+    if refused:
+        print(refused, file=sys.stderr)
+        return 2
     import_custom(args.custom_imports)
     try:
-        verdicts = judge(args.clips, args.corpus, args.rig, layout=args.layout, representation=args.representation,
-                         rigs_dir=args.rigs_dir)
-        lines = "".join(json.dumps(v) + "\n" for v in verdicts)
+        if args.calibrate:
+            verdicts = []
+            written = calibrate(args.corpus, layout=args.layout, rigs_dir=args.rigs_dir)
+            lines = yaml.safe_dump(written, sort_keys=False)
+        else:
+            verdicts = judge(args.clips, args.corpus, args.rig, layout=args.layout,
+                             representation=args.representation, rigs_dir=args.rigs_dir, thresholds=args.thresholds)
+            lines = "".join(json.dumps(v) + "\n" for v in verdicts)
         if args.out is None:
             sys.stdout.write(lines)
         else:
@@ -361,8 +380,9 @@ def main(argv: list[str] | None = None) -> int:
                    help="a module to import first, so the components it registers are known (repeatable)")
     export.set_defaults(func=_export)
 
-    judge = sub.add_parser("judge", help="say whether generated clips are acceptable, with no reference clip")
-    judge.add_argument("clips", nargs="+", help="`.anim.npz` files of `sample` or `retarget`, or BVH files of `export`")
+    judge = sub.add_parser("judge", help="say whether generated clips are acceptable, with no reference clip, "
+                                         "or measure the thresholds on a corpus")
+    judge.add_argument("clips", nargs="*", help="`.anim.npz` files of `sample` or `retarget`, or BVH files of `export`")
     judge.add_argument("--corpus", required=True, help="the prepared corpus the rig is in (a data config's paths.root)")
     judge.add_argument("--rigs-dir", default=None,
                        help="the folder of the rig records (a data config's paths.rigs); default <corpus>/rigs")
@@ -375,7 +395,13 @@ def main(argv: list[str] | None = None) -> int:
         default="rot6d_joint",
         help="the rotation block the model was trained with; it decides which joints its output has",
     )
-    judge.add_argument("--out", default=None, help="a file for the verdicts, one JSON line each; default: standard output")
+    judge.add_argument("--calibrate", action="store_true",
+                       help="measure every clip of the corpus and write each judge's threshold as YAML, instead of "
+                            "judging clips")
+    judge.add_argument("--thresholds", default=None, metavar="FILE",
+                       help="a file `--calibrate` wrote; default: each judge's own threshold")
+    judge.add_argument("--out", default=None,
+                       help="a file for the verdicts, one JSON line each, or for the thresholds; default: standard output")
     judge.add_argument("--custom_imports", action="append", default=None, metavar="MODULE",
                    help="a module to import first, so the components it registers are known (repeatable)")
     judge.set_defaults(func=_judge)

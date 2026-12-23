@@ -613,6 +613,61 @@ def test_judges(judge: str, tmp_path, request, capsys):
     assert failed <= {judge} | others, f"{judge}'s break also fails {sorted(failed - {judge} - others)}: {printed}"
 
 
+def test_thresholds_come_from_the_corpus(tmp_path, request, capsys):
+    """`poseydon judge --calibrate` writes a threshold per judge that the corpus's own clips pass at its percentile, and
+    `--thresholds` judges with it."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the judges are tried on the synthetic corpus")
+    import yaml  # noqa: PLC0415 - only this test reads a thresholds file
+    from poseydon import api  # noqa: PLC0415 - only the judge tests call the API in this process
+    from poseydon.judge import JUDGES  # noqa: PLC0415 - imported here, so a missing module fails these tests alone
+
+    root, file = str(synthetic.ROOT), tmp_path / "out" / "thresholds.yaml"
+    corpus = ["--corpus", root]
+    assert main(["judge", "--calibrate", *corpus, "--out", str(file)]) == 0, capsys.readouterr()
+    written = yaml.safe_load(file.read_text())
+    entries = written["judges"]
+    assert written["percentile"] == 99, written
+    assert list(entries) == JUDGES.names(), "one entry per judge"
+    for name, entry in entries.items():
+        assert isinstance(entry["unit"], str) and entry["unit"] and entry["clips"] == 8, f"{name}: {entry}"
+
+    def verdicts(clips: list, code: int, *more: str) -> list[dict]:
+        capsys.readouterr()
+        assert main(["judge", *map(str, clips), *corpus, *more]) == code, capsys.readouterr()
+        return [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+
+    clips = [synthetic.ROOT / r.path for r in CorpusIndex.load(synthetic.ROOT / "index.jsonl").records]
+    printed = verdicts(clips, 0, "--thresholds", str(file))
+    for name, entry in entries.items():
+        mine = [v for v in printed if v["judge"] == name]
+        assert len(mine) == len(clips) == 8 and all(v["threshold"] == entry["threshold"] for v in mine), f"{name}: {mine}"
+        assert sum(v["pass"] for v in mine) / len(mine) >= written["percentile"] / 100, f"{name}: {mine}"
+        if name == "bone_length_drift":
+            assert entry["source"] == "default" and entry["threshold"] == 0.01, f"{name}: {entry}"
+        else:
+            extreme = (min if name == "frozen_motion" else max)(v["value"] for v in mine)
+            assert entry["source"] == "corpus", f"{name}: {entry}"
+            assert entry["threshold"] == pytest.approx(extreme, rel=1e-3), f"{name}: looser or tighter than the corpus"
+
+    clip = synthetic.ROOT / "clips" / "Biped" / "idle.npz"
+    calibrated = verdicts([clip], 0, "--thresholds", str(file))
+    strict = tmp_path / "strict.yaml"
+    strict.write_text(yaml.safe_dump({"judges": {"jitter": {"threshold": 0.0}}}))
+    failed = [v["judge"] for v in verdicts([clip], 1, "--thresholds", str(strict)) if not v["pass"]]
+    assert failed == ["jitter"], f"only jitter's threshold changed: {failed}"
+    assert api.judge(clip, root, thresholds=api.calibrate(root)) == calibrated, "the API and the command disagree"
+
+    unknown = tmp_path / "unknown.yaml"
+    unknown.write_text(yaml.safe_dump({"judges": {"no_such_judge": {"threshold": 1.0}}}))
+    for argv, said in (([str(clip), "--thresholds", str(unknown)], "no_such_judge"),
+                       (["--calibrate", str(clip)], "--calibrate"), ([], "no clip")):
+        capsys.readouterr()
+        assert main(["judge", *argv, *corpus]) == 2, f"{said}: not refused"
+        refused = capsys.readouterr()
+        assert said in refused.err and not refused.out, f"{said}: {refused}"
+
+
 def test_judge_reads_what_sample_and_export_write(tmp_path, request, capsys):
     """A generated clip gets the same verdicts from its `.anim.npz` and from its two BVH exports, whichever space they
     stand in, and values within 1e-6. A clip that is not finite fails every judge; a file that cannot be judged ends in
