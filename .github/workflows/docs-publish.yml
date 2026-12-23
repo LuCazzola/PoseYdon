@@ -1,0 +1,36 @@
+# Publishes the built site to the public repository named under [publish] in parallax.toml.
+# `python3 docs/parallax/tools/publish.py` on your own computer does the same and costs no Actions
+# minutes: use one of the two. This workflow is one job, and it starts only for a change to the site.
+name: docs-publish
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "docs/parallax/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-publish
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 docs/parallax/tools/check_docs.py
+      - run: python3 docs/parallax/tools/serve.py --build -d "$RUNNER_TEMP/site"
+      # Checks the site for leaks, then pushes it. Only this step has the key.
+      - run: python3 docs/parallax/tools/publish.py --site "$RUNNER_TEMP/site"
+        env:
+          PARALLAX_PUBLISH_KEY: ${{ secrets.PARALLAX_PUBLISH_KEY }}

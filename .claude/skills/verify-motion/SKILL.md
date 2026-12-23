@@ -1,11 +1,11 @@
 ---
 name: verify-motion
-description: Judge an FBX or BVH file against the user's rig with the motion verifier. Use before changing, and before calling done, any work on src/poseydon/io, build, export or reduction, rest poses, rig manifests or tools/build_rest_fbx.py; and before any claim that a pose, mesh, skin, reference frame or the round trip is right.
+description: Judge an FBX, GLB or BVH file against the user's rig with the motion verifier. Use before changing, and before calling done, any work on src/poseydon/io, build, export or reduction, rest poses, rig manifests or tools/build_rest_fbx.py; and before any claim that a pose, mesh, skin, reference frame or the round trip is right.
 ---
 
 # Verify motion
 
-The returned FBX or BVH file is the contract. The verifier reads it as a user's tool would and compares it
+The returned FBX, GLB or BVH file is the contract. The verifier reads it as a user's tool would and compares it
 with the user's rig, the source of truth. Its report is the only evidence a claim about motion or a mesh rests on.
 
 ## Steps
@@ -31,6 +31,7 @@ They run the SDK side with `uv run` (`uv sync --group fbx` first) and Blender fr
 
 ```bash
 scripts/verify_motion.sh --rig Camel [--clip bite] [--data truebones] [--out DIR]   # build, read in Blender, judge
+scripts/verify_motion.sh --rig 32b24ee2dcc94671afadca8760492cef --data objaverse   # a GLB rig, without the SDK
 scripts/verify_motion.sh --smoke [--data unimate]                       # the smoke set in configs/verify/verify.yaml (--data: that dataset's rigs only)
 scripts/verify_motion.sh file OUT.fbx --rig Camel --data truebones --clip GEN.npz    # a file with no source (generated motion)
 scripts/verify_motion.sh file OUT.bvh --reference USER.bvh             # a BVH, with or without a mesh
@@ -57,8 +58,8 @@ writers and readers.
 | stage 1 (`src/poseydon/build`, a `prepare:` chain, a manifest) or which joints stage 2 keeps | **no: the old corpus on disk is judged, and passes** | rebuild that rig's stage 1 and 2 (`docs/parallax/pages/agent-guide/recipes.md`); that rewrites the live corpus, so ask the owner first |
 | a rest pose, `tools/build_rest_fbx.py` | only after the asset is rebuilt | `uv run tools/build_rest_fbx.py --data D Rig`, then stage 1 and 2 as above |
 
-**GLB rigs (objaverse) are not covered:** the verifier reads FBX and BVH only. Until it reads GLB, their
-evidence is `test_round_trip_mesh` (`--dataset objaverse`); say so when you report on one.
+**GLB rigs (objaverse) are judged too**, and need no FBX SDK: `--data objaverse --rig <rig>`. The GLB writer uses the
+same reader, so only C6 can show an error common to both. C6 can also be red on a correct GLB file.
 
 **A rig needs a rest asset that names its vendor file.** `<Rig>: FAILED LookupError: ... records no source_fbx`
 means the asset predates that record. Rebuilding it adds the record and has left every other array identical on

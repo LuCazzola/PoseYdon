@@ -21,7 +21,7 @@ dependencies = [
 
 [project.urls]
 Repository = "https://github.com/LuCazzola/PoseYdon"
-Documentation = "https://lucazzola.github.io/PoseYdon/"
+Documentation = "https://lucazzola-docs.github.io/PoseYdon/"
 
 [project.scripts]
 poseydon = "poseydon.cli:main"

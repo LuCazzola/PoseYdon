@@ -1,6 +1,4 @@
 site_name: PoseYdon
-repo_url: https://github.com/LuCazzola/PoseYdon
-repo_name: LuCazzola/PoseYdon
 edit_uri: ""
 
 docs_dir: pages
@@ -90,6 +88,8 @@ nav:
       - Operations: user-guide/operations.md
       - Configuration: user-guide/configuration.md
       - Verification: user-guide/verification.md
+      - Getting started: user-guide/getting-started.md
+      - PoseYdon in Python: user-guide/python.md
   - Ideas: ideas.md
   - Agent Guide:
       - Overview: agent-guide/index.md
