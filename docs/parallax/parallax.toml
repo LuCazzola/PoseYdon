@@ -1,6 +1,6 @@
 # How the User Guide is written. "ste100": short sentences in the manner of ASD-STE100 (the rules
 # are in parallax:sync, "Writing the User Guide"). "free": no sentence rules.
-version = "0.1.8"  # the plugin version that set up or last updated these docs
+version = "0.1.9"  # the plugin version that set up or last updated these docs
 user_guide_style = "ste100"
 # Pages not yet rewritten in that style, from docs/parallax/pages/, e.g. ["user-guide/cache.md"].
 # `check_docs.py --style` skips them; take a page off the list when you rewrite it.
@@ -11,11 +11,3 @@ ignore = ["*.log", "*.lock"]         # generated files: these do not count as co
 # The site goes to its own public repository; the pages stay here, beside the code.
 [publish]
 repository = "LuCazzola-Docs/PoseYdon"
-
-[[publish.allow]]
-match = "poseydon.io.gltf.GLB.local"
-reason = "an attribute in the API pages, not a host"
-
-[[publish.allow]]
-match = "n@MODELS.register"
-reason = "a decorator in a code example, not an e-mail address"

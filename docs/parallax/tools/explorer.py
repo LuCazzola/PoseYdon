@@ -37,7 +37,6 @@ For what code does not say (decisions, measured facts, recipes, how to test), re
 {END}
 """
 TABLE = re.compile(r"(?m)^\[explorer\][^\n]*\n?(?:[ \t]*[\w-]+[ \t]*=[^\n]*\n?|[ \t]*\n)*")  # up to a comment or a table
-INSTEAD = "Search the code yourself for now."
 
 
 class Refused(Exception):
@@ -60,128 +59,108 @@ def connector(name):
 def settings(repo):
     """The [explorer] table, or None when it is off."""
     try:
-        with (repo / MARKER).open("rb") as f:
-            return tomllib.load(f).get("explorer")
+        return tomllib.loads((repo / MARKER).read_text()).get("explorer")
     except (OSError, tomllib.TOMLDecodeError) as e:
         raise Refused(f"parallax.toml: cannot read it: {e}")
 
 
 class Explorer:
     def __init__(self, repo, cfg):
-        unknown = set(cfg) - {"tool", "version"}
-        if unknown:
-            raise Refused(f"parallax.toml: [explorer] unknown key `{sorted(unknown)[0]}` (known: tool, version)")
+        for key in set(cfg) - {"tool", "version"}:
+            raise Refused(f"parallax.toml: [explorer] unknown key `{key}` (known: tool, version)")
         self.repo, self.tool = repo, connector(cfg.get("tool"))
         self.version = cfg.get("version", self.tool.VERSION)
         if not re.fullmatch(r"\d+(\.\d+)+", str(self.version)):
             raise Refused("parallax.toml: [explorer] `version` must be one exact version, such as "
                           f"\"{self.tool.VERSION}\": a range would change under you")
-        self.install = self.tool.INSTALL.format(version=self.version)
+        self.index = repo / self.tool.INDEX
 
     def run(self, args, show=False):
         """The tool, always with telemetry switched off in its environment."""
+        pipes = {} if show else {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
         try:
             return subprocess.run([self.tool.COMMAND, *args], cwd=self.repo, env={**os.environ, **self.tool.ENV},
-                                  stdin=subprocess.DEVNULL, stdout=None if show else subprocess.PIPE,
-                                  stderr=None if show else subprocess.STDOUT, text=True, errors="replace")
+                                  stdin=subprocess.DEVNULL, text=True, errors="replace", **pipes)
         except OSError as e:
             raise Refused(f"cannot run {self.tool.COMMAND}: {e}")
 
-    def installed(self):
-        """The version on this computer, or None."""
-        if not shutil.which(self.tool.COMMAND):
-            return None
-        found = re.search(r"\d+(\.\d+)+", self.run(self.tool.VERSION_ARGS).stdout)
-        return found.group(0) if found else "unknown"
-
     def require(self):
         """Stops unless the pinned version is there and says itself that it sends nothing."""
-        have = self.installed()
-        if have is None:
-            raise Refused(f"{self.tool.COMMAND} is not installed. A person can install it with:\n  {self.install}")
+        command, install = self.tool.COMMAND, self.tool.INSTALL.format(version=self.version)
+        if not shutil.which(command):
+            raise Refused(f"{command} is not installed. A person can install it with:\n  {install}")
+        found = re.search(r"\d+(\.\d+)+", self.run(self.tool.VERSION_ARGS).stdout)
+        have = found.group(0) if found else "unknown"
         if have != self.version:
-            raise Refused(f"{self.tool.COMMAND} is version {have}, and this repository pins {self.version}. "
-                          f"A person can change it with:\n  {self.install}")
+            raise Refused(f"{command} is version {have}, and this repository pins {self.version}. "
+                          f"A person can change it with:\n  {install}")
         if not self.tool.telemetry_is_off(self.run(self.tool.TELEMETRY_ARGS).stdout):
-            raise Refused(f"{self.tool.COMMAND} does not report its telemetry as off, so it is not started")
+            raise Refused(f"{command} does not report its telemetry as off, so it is not started")
 
-    def has_index(self):
-        return (self.repo / self.tool.INDEX).is_dir()
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.repo), *args], capture_output=True, text=True)
 
-    def ignored(self):
-        """False only when git would take a file of the index, or holds one already."""
-        inside = f"{self.tool.INDEX}/x"
-        code = subprocess.run(["git", "-C", str(self.repo), "check-ignore", "-q", inside], capture_output=True).returncode
-        held = subprocess.run(["git", "-C", str(self.repo), "ls-files", "--", self.tool.INDEX], capture_output=True, text=True)
-        return code != 1 and not held.stdout.strip()
+    def held(self):
+        """What to do about an index that git holds, or None."""
+        if self.git("ls-files", "--", self.tool.INDEX).stdout:
+            return f"git holds the explorer's index. Take it out: git rm -r -q --cached {self.tool.INDEX}"
 
     def refresh(self):
         return self.run(self.tool.REFRESH_ARGS).returncode == 0
 
-    def build(self):
-        out = self.run(self.tool.BUILD_ARGS)
-        if out.returncode or not self.has_index():
-            raise Refused(f"{self.tool.COMMAND} could not build its index:\n{out.stdout.strip()[-800:]}")
-
     def ask(self, question):
         self.require()
-        if not self.has_index():
-            self.build()
+        if self.held():
+            raise Refused(self.held())
+        if not self.index.is_dir():
+            out = self.run(self.tool.BUILD_ARGS)
+            if out.returncode or not self.index.is_dir():
+                raise Refused(f"{self.tool.COMMAND} could not build its index:\n{out.stdout.strip()[-800:]}")
         elif not self.refresh():
             print("explorer: the index could not be brought up to date: a recent edit can be missing.", file=sys.stderr)
-        if not self.ignored():
-            ignore = self.repo / self.tool.INDEX / ".gitignore"
-            ignore.write_text("*\n")
-            if not self.ignored():
-                raise Refused(f"git holds files of {self.tool.INDEX}/. Take them out: git rm -r -q --cached {self.tool.INDEX}")
-        sys.stdout.flush()
+        if self.git("check-ignore", "-q", f"{self.tool.INDEX}/x").returncode == 1:
+            (self.index / ".gitignore").write_text("*\n")
         return self.run(self.tool.ask_args(question), show=True).returncode
 
 
 def pointer_of(repo):
-    """The block in CLAUDE.md, or None."""
+    """The text of CLAUDE.md, and the block in it or None."""
     path = repo / "CLAUDE.md"
     text = path.read_text() if path.is_file() else ""
-    return text[text.index(START):text.index(END) + len(END)] + "\n" if START in text and END in text else None
+    return text, text[text.index(START):text.index(END) + len(END)] + "\n" if START in text and END in text else None
 
 
 def problems(repo):
     """For check_docs.py: what the repository's own files have wrong. It needs no tool installed,
     so it says the same on every computer and in CI."""
-    cfg = settings(repo)
-    if cfg is None:
-        return []
     try:
+        cfg = settings(repo)
+        if cfg is None:
+            return []
         explorer = Explorer(repo, cfg)
     except Refused as e:
         return [str(e)]
     found = explorer.tool.problems(repo)
-    if pointer_of(repo) != POINTER:
+    if pointer_of(repo)[1] != POINTER:
         found.append("CLAUDE.md: the pointer to the explorer is missing or changed: run "
                      "`python3 docs/parallax/tools/explorer.py --setup`")
-    held = subprocess.run(["git", "-C", str(repo), "ls-files", "--", explorer.tool.INDEX], capture_output=True, text=True).stdout
-    if held.strip():
-        found.append(f"{explorer.tool.INDEX}: git holds the explorer's index: git rm -r -q --cached {explorer.tool.INDEX}")
-    return found
+    return found + [text for text in [explorer.held()] if text]
 
 
 def setup(repo, name):
-    config = repo / MARKER
-    cfg = settings(repo)
+    config, cfg = repo / MARKER, settings(repo)
     if cfg is None:
         if not name and len(connectors()) != 1:
             raise Refused(f"name the tool: --setup {' or '.join(connectors())}")
         cfg = {"tool": name or connectors()[0]}
-        cfg["version"] = connector(cfg["tool"]).VERSION
-        table = f"\n[explorer]\ntool = \"{cfg['tool']}\"\nversion = \"{cfg['version']}\"   # the pin; a question refuses another version\n"
-        config.write_text(config.read_text().rstrip("\n") + "\n" + table)
+        config.write_text(f"{config.read_text().rstrip()}\n\n[explorer]\ntool = \"{cfg['tool']}\"\n"
+                          f"version = \"{connector(cfg['tool']).VERSION}\"   # the pin; a question refuses another version\n")
     elif name and name != cfg.get("tool"):
         raise Refused(f"parallax.toml has [explorer] with tool \"{cfg.get('tool')}\": run --off first")
     Explorer(repo, cfg)  # refuses a table that cannot work before CLAUDE.md is touched
-    claude, now = repo / "CLAUDE.md", pointer_of(repo)
+    text, now = pointer_of(repo)
     if now != POINTER:
-        text = claude.read_text() if claude.is_file() else ""
-        claude.write_text(text.replace(now, POINTER) if now else (text.rstrip("\n") + "\n\n" if text.strip() else "") + POINTER)
+        (repo / "CLAUDE.md").write_text(text.replace(now, POINTER) if now else f"{text.rstrip()}\n\n{POINTER}".lstrip())
     status(repo)
     if (repo / "docs/parallax/pages/agent-guide/map.md").is_file():
         print("map.md is not required with an explorer. Nothing is deleted: keep it, or take it out with its line in "
@@ -190,13 +169,11 @@ def setup(repo, name):
 
 
 def off(repo):
-    config, claude, now = repo / MARKER, repo / "CLAUDE.md", pointer_of(repo)
-    text = config.read_text()
-    left = TABLE.sub("", text)
-    if left != text:
-        config.write_text(left.rstrip("\n") + "\n")
+    config, (text, now) = repo / MARKER, pointer_of(repo)
+    if settings(repo) is not None:
+        config.write_text(TABLE.sub("", config.read_text()).rstrip() + "\n")
     if now:
-        claude.write_text(claude.read_text().replace(now, "").rstrip("\n") + "\n")
+        (repo / "CLAUDE.md").write_text(text.replace(now, "").rstrip() + "\n")
     print("explorer: off. The tool and its index are still there; parallax did not install the tool.")
     return 0
 
@@ -206,59 +183,53 @@ def status(repo):
     if cfg is None:
         print(f"explorer: off. Known tools: {', '.join(connectors())}. Turn one on: explorer.py --setup <tool>")
         return 0
-    explorer = Explorer(repo, cfg)
-    print(f"explorer:  {explorer.tool.COMMAND}, version {explorer.version} pinned")
+    explorer, wrong = Explorer(repo, cfg), problems(repo)
     try:
         explorer.require()
-        print("installed: yes, the pinned version; it reports its telemetry as off")
-        ready = True
+        ready, said = True, "yes, the pinned version; it reports its telemetry as off"
     except Refused as e:
-        print(f"installed: {e}")
-        ready = False
-    print(f"index:     {'there' if explorer.has_index() else 'not built yet: the first question builds it'}")
-    wrong = problems(repo)
-    for text in wrong:
-        print(f"wrong:     {text}")
+        ready, said = False, e
+    print(f"explorer:  {explorer.tool.COMMAND}, version {explorer.version} pinned\ninstalled: {said}\n"
+          f"index:     {'there' if explorer.index.is_dir() else 'not built yet: the first question builds it'}")
+    print("".join(f"wrong:     {text}\n" for text in wrong), end="")
     return 0 if ready and not wrong else 1
 
 
 def refresh(repo):
     """Quiet, and only for an index that is there: a hook must not start a first build."""
     cfg = settings(repo)
-    if cfg is None:
-        return 0
-    explorer = Explorer(repo, cfg)
-    if not explorer.has_index():
+    explorer = Explorer(repo, cfg) if cfg is not None else None
+    if not explorer or not explorer.index.is_dir():
         return 0
     explorer.require()
     return 0 if explorer.refresh() else 1
+
+
+def ask(repo, question):
+    cfg = settings(repo)
+    if cfg is None:
+        raise Refused("parallax.toml has no [explorer] table, so it is off")
+    return Explorer(repo, cfg).ask(question)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("question", nargs="*")
     parser.add_argument("--setup", nargs="?", const="", metavar="TOOL")
-    parser.add_argument("--off", action="store_true")
-    parser.add_argument("--status", action="store_true")
-    parser.add_argument("--refresh", action="store_true")
+    for flag in ("--off", "--status", "--refresh"):
+        parser.add_argument(flag, action="store_true")
     parser.add_argument("--repo", type=Path, default=TOOLS.parents[2], help=argparse.SUPPRESS)  # for the plugin's hook
     args = parser.parse_args()
     repo = args.repo.resolve()
     try:
         if args.setup is not None:
             return setup(repo, args.setup)
-        if args.off:
-            return off(repo)
-        if args.refresh:
-            return refresh(repo)
-        if args.status or not args.question:
-            return status(repo)
-        cfg = settings(repo)
-        if cfg is None:
-            raise Refused("parallax.toml has no [explorer] table, so it is off")
-        return Explorer(repo, cfg).ask(" ".join(args.question))
+        for wanted, action in ((args.off, off), (args.refresh, refresh), (args.status or not args.question, status)):
+            if wanted:
+                return action(repo)
+        return ask(repo, " ".join(args.question))
     except Refused as e:
-        print(f"explorer: {e}" + ("" if args.setup is not None or args.status else f"\n{INSTEAD}"), file=sys.stderr)
+        print(f"explorer: {e}" + ("\nSearch the code yourself for now." if args.question else ""), file=sys.stderr)
         return 1
 
 
