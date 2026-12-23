@@ -270,7 +270,40 @@ Some characters and checkpoints need more:
   `contact=`.
 - AnyTop generates motion. MoDiffAE does not.
 
-The next example trains a model in your own loop. Unlike the example before it, it reads a prepared corpus.
+The same object also changes clips that you have. In-betweening keeps both ends of a clip and makes a new middle.
+A blend moves from one clip into another. A retarget gives the motion of one character to another character.
+This example reads a second character from the folder `other`.
+
+```python
+from pathlib import Path
+from poseydon import MotionPipeline
+from poseydon.io.bvh import BVH
+
+folder, other = Path("character"), Path("other")
+pipe = MotionPipeline.from_checkpoint("model.ckpt")
+rig = pipe.rig(folder / "rest.bvh", sorted(folder.glob("*.bvh")), folder / "manifest.yaml")
+walk, turn = (rig.prepare(BVH.read(folder / f"{name}.bvh").to_animation()) for name in ("walk", "turn"))
+between = pipe.inbetween(rig, walk, head=10, tail=10)
+
+pipe = MotionPipeline.from_checkpoint("autoencoder.ckpt")
+blended = pipe.blend(rig, walk, turn)
+second = pipe.rig(other / "rest.bvh", sorted(other.glob("*.bvh")), other / "manifest.yaml")
+retargeted = pipe.retarget(second, walk, rig)
+clip = second.restore(retargeted)
+```
+
+- `model.ckpt` is an AnyTop checkpoint, and it in-betweens. `autoencoder.ckpt` is a MoDiffAE checkpoint, and it
+  blends and retargets. The other model refuses each operation with an error.
+- Both checkpoints come from corpora that were prepared the same way. Thus one `Rig` serves both.
+- Each result has as many frames as its input clip. A blend has as many frames as the shorter clip.
+- In-betweening keeps the poses, the facing and the height of both ends.
+- The kept frames can move by a few hundredths of the character's size. Set `pipe.reconstruct = "fk"` to keep them exactly.
+- The path on the ground of the last frames follows the new middle.
+- A blend of a clip from another character needs `reference_rig=` or `target_rig=`.
+- `keep_last=False` gives the clip of `poseydon sample` or `poseydon retarget`, which is one frame shorter.
+- To get that clip, use the same sampler as the command. For `retarget`, this is `DDPM`.
+
+The next example trains a model in your own loop. Unlike the examples before it, it reads a prepared corpus.
 
 ```python
 import torch

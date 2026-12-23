@@ -49,7 +49,7 @@ from poseydon.models import MODELS
 from poseydon.ops import Blend
 from poseydon.ops.retarget_run import _whole_clip, find_clip, find_clip_of_rig
 from poseydon.sampling.base import SAMPLERS
-from poseydon.sampling.diffusion import DDIM
+from poseydon.sampling.diffusion import DDIM, DDPM
 from poseydon.training.build import build_dataset, build_logger, build_model, build_process
 from poseydon.training.recipe import read_recipe
 
@@ -60,8 +60,11 @@ FRAMES = 16
 KEEP = 4
 HELD = 4e-2
 TOL = 1e-5
-# `poseydon sample` against `MotionPipeline.generate`: joint positions, as a fraction of the clip's extent.
+# `poseydon sample` and `poseydon retarget` against `MotionPipeline.generate`, `inbetween`, `blend` and `retarget`:
+# joint positions, as a fraction of the clip's extent.
 SAME = 1e-5
+# Frames `MotionPipeline.inbetween` holds, under `fk`, against the clip given: the same unit, float32 rounding apart.
+HELD_FK = 1e-6
 MAIN = "import sys; from poseydon.cli import main; sys.exit(main(sys.argv[1:]))"
 # The line `train` prints when a wandb key is set and `wandb` is missing.
 UNLOGGED = "training unlogged: a wandb key is set, but wandb is not installed (pip install wandb)"
@@ -272,6 +275,7 @@ def test_quickstart(model: str, tmp_path, request, monkeypatch, capsys):
 WHEEL_RIG = synthetic.RIGS[0].name
 PREPARE = ["prepare", "--data", synthetic.NAME]
 ANYTOP = ["--model", "anytop"]
+MODIFFAE = ["--model", "modiffae"]
 DATA = load_data(synthetic.NAME)
 USER_PREPARE = [*PREPARE, "--custom_imports", "mine",
                 f"--data.prepare={json.dumps([*map(entry_of, DATA.prepare), {'type': 'mine_stage'}])}",
@@ -803,19 +807,40 @@ motion.save({motion!r})
 clip.save({clip!r})
 numpy.savez({template!r}, names=rig.template.names, parents=rig.template.parents)
 """
+# The same after the block that in-betweens, blends and retargets.
+CHECK_OPERATIONS = """
+import numpy
+from poseydon.core.animation import Animation
+assert all(isinstance(motion, Animation) for motion in (between, blended, retargeted, clip))
+between.save({between!r})
+blended.save({blended!r})
+retargeted.save({retargeted!r})
+clip.save({clip!r})
+numpy.savez({template!r}, names=rig.template.names, parents=rig.template.parents,
+            second_names=second.template.names, second_parents=second.template.parents)
+"""
+
+
+def _trained(model: list[str], tmp_path_factory, request) -> Path:
+    """The last checkpoint of a short run of ``model`` on the synthetic corpus, in `<run>/checkpoints/`."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        synthetic.build()
+    folder = tmp_path_factory.mktemp(f"{model[-1]}_run")
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("WANDB_MODE", "disabled")
+        env.delenv("WANDB_API_KEY", raising=False)
+        assert main(["train", *_train(model), "--out", str(folder), "--quiet"]) == 0
+    return next(folder.glob("*/checkpoints/last.ckpt"))
 
 
 @pytest.fixture(scope="module")
 def anytop_run(tmp_path_factory, request):
-    """The last checkpoint of a short AnyTop run on the synthetic corpus, in `<run>/checkpoints/`."""
-    if request.config.getoption("--dataset") != synthetic.NAME:
-        synthetic.build()
-    folder = tmp_path_factory.mktemp("anytop_run")
-    with pytest.MonkeyPatch.context() as env:
-        env.setenv("WANDB_MODE", "disabled")
-        env.delenv("WANDB_API_KEY", raising=False)
-        assert main(["train", *TRAIN, "--out", str(folder), "--quiet"]) == 0
-    return next(folder.glob("*/checkpoints/last.ckpt"))
+    return _trained(ANYTOP, tmp_path_factory, request)
+
+
+@pytest.fixture(scope="module")
+def modiffae_run(tmp_path_factory, request):
+    return _trained(MODIFFAE, tmp_path_factory, request)
 
 
 def _raw(rig: str) -> tuple[Path, list[Path], Path]:
@@ -858,6 +883,140 @@ def test_pipeline_matches_sample(anytop_run, tmp_path, request, capsys):
                 print(f"\n{what}: {miss:.2e} of extent off `sample` at its seed, {other:.2e} at another seed")
             assert miss <= SAME, f"{what}: {miss:.2e} of extent off `sample`"
             assert other > 100 * SAME, f"{what}: another seed gives the same clip, {other:.2e} of extent off"
+
+
+def test_pipeline_operations_match_commands(anytop_run, modiffae_run, tmp_path, request, capsys):
+    """`MotionPipeline.inbetween`, `blend` and `retarget` give the clips `poseydon sample` and `poseydon retarget` write,
+    and an in-betweened clip holds the frames it was given."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the pipeline is compared with the commands on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
+    from poseydon.core.animation import Animation  # noqa: PLC0415 - only the pipeline's tests read a saved clip
+
+    one, two = (r.name for r in synthetic.RIGS)
+    frames = {clip.action: clip.frames for clip in synthetic.CLIPS}
+    rigs = {name: Rig.load(synthetic.ROOT, name) for name in (one, two)}
+
+    def clip(name: str, action: str):
+        return rigs[name].prepare(BVH.read(synthetic.RAW / "source" / name / f"{action}.bvh").to_animation())
+
+    walk, hop = clip(one, "walk"), clip(two, "hop")
+    anytop, modiffae = MotionPipeline.from_checkpoint(anytop_run), MotionPipeline.from_checkpoint(modiffae_run)
+
+    def sample(model: list[str], checkpoint: Path, operation: str, out: Path, *extra: str) -> None:
+        assert main(["sample", *RUN, *model, *MAX_PATH, "--checkpoint", str(checkpoint), "--operation", operation,
+                     "--sampler.steps", "4", "--n_samples", "1", "--seed", "3", "--out", str(out), *extra]) == 0
+
+    held = f"{{type: inbetween, clip: {one}/walk, head: {KEEP}, tail: {KEEP}}}"
+    sample(ANYTOP, anytop_run, held, tmp_path / "inbetween", "--n_frames", str(frames["walk"] - 1))
+    mix = f"{{type: blend, reference: {one}/walk, target: {two}/hop, schedule: linear}}"
+    sample(MODIFFAE, modiffae_run, mix, tmp_path / "blend", "--skeleton", two, "--n_frames", str(frames["hop"] - 1))
+    assert main(["retarget", *RUN, *MODIFFAE, *MAX_PATH, "--checkpoint", str(modiffae_run), "--content", f"{one}/walk",
+                 "--target", two, "--device", "cpu", "--seed", "3", "--out", str(tmp_path / "retarget")]) == 0
+
+    anytop.sampler, modiffae.sampler = DDIM(steps=4), DDIM(steps=4)
+
+    def inbetween(seed: int, **kw):
+        return anytop.inbetween(rigs[one], walk, head=KEEP, tail=KEEP, seed=seed, **kw)
+
+    def blend(seed: int, **kw):
+        return modiffae.blend(rigs[two], walk, hop, reference_rig=rigs[one], schedule="linear", seed=seed, **kw)
+
+    def retarget(seed: int, **kw):
+        modiffae.sampler = DDPM()
+        try:
+            return modiffae.retarget(rigs[two], walk, rigs[one], seed=seed, **kw)
+        finally:
+            modiffae.sampler = DDIM(steps=4)
+
+    cases = (
+        ("inbetween", inbetween, tmp_path / "inbetween" / f"{one}__sample_000.anim.npz", frames["walk"]),
+        ("blend", blend, tmp_path / "blend" / f"{two}__sample_000.anim.npz", frames["hop"]),
+        ("retarget", retarget, tmp_path / "retarget" / f"{one}_walk__to__{two}.anim.npz", frames["walk"]),
+    )
+    for what, method, written, length in cases:
+        want = Animation.load(written)
+        place = want.global_positions()
+        extent = np.ptp(place[0], axis=0).max()
+        state = torch.random.get_rng_state()
+        got = method(3, keep_last=False)
+        assert torch.equal(torch.random.get_rng_state(), state), f"{what}: it changed torch's random state"
+        assert got.names == want.names, f"{what}: joint names differ"
+        np.testing.assert_array_equal(got.parents, want.parents, f"{what}: hierarchy differs")
+        assert got.fps == want.fps, f"{what}: {got.fps} fps, the command wrote {want.fps}"
+        assert got.n_frames == want.n_frames == length - 1, f"{what}: {got.n_frames} frames, {want.n_frames} written"
+        miss = np.abs(got.global_positions() - place).max() / extent
+        other = np.abs(method(4, keep_last=False).global_positions() - place).max() / extent
+        with capsys.disabled():
+            print(f"\n{what}: {miss:.2e} of extent off the command at its seed, {other:.2e} at another seed")
+        assert miss <= SAME, f"{what}: {miss:.2e} of extent off the command"
+        assert other > 100 * SAME, f"{what}: another seed gives the same clip, {other:.2e} of extent off"
+        assert method(3).n_frames == length, f"{what}: not the input clip's frame count"
+
+    def off(got) -> tuple[np.ndarray, np.ndarray]:
+        """Per frame, how far ``got`` is from `walk`, as a fraction of extent: in place, and each side's root XZ taken off."""
+        mine = got.global_positions()
+        theirs = walk.anim.global_positions()[:, [walk.anim.names.index(n) for n in got.names]]
+        extent = np.ptp(theirs[0], axis=0).max()
+        rootless = [p - p[:, :1] * [1, 0, 1] for p in (mine, theirs)]
+        return (np.abs(mine - theirs).max(axis=(1, 2)) / extent,
+                np.abs(rootless[0] - rootless[1]).max(axis=(1, 2)) / extent)
+
+    recorded = anytop.reconstruct
+    for how, limit in (("fk", HELD_FK), (recorded, HELD)):
+        anytop.reconstruct = how
+        placed, posed = off(inbetween(3))
+        head, tail, middle = placed[:KEEP].max(), posed[-KEEP:].max(), posed[KEEP:-KEEP].max()
+        with capsys.disabled():
+            print(f"\ninbetween, {how}: head {head:.2e}, tail {tail:.2e}, middle {middle:.2e} of extent off the clip")
+        assert head <= limit, f"{how}: the head is {head:.2e} of extent off the clip"
+        assert tail <= limit, f"{how}: the tail is {tail:.2e} of extent off the clip"
+        if how == "fk":
+            assert middle > HELD, f"the middle is {middle:.2e} of extent off the clip: it was copied, not generated"
+
+
+def test_pipeline_operations_refuse(anytop_run, modiffae_run, request):
+    """What `inbetween`, `blend` and `retarget` refuse."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the pipeline is probed on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
+
+    name = synthetic.RIGS[0].name
+    raw = BVH.read(synthetic.RAW / "source" / name / "walk.bvh").to_animation()
+    rig, other = Rig.load(synthetic.ROOT, name), Rig.from_files(*_raw(name))
+    good, bad = rig.prepare(raw), other.prepare(raw)
+    anytop, modiffae = MotionPipeline.from_checkpoint(anytop_run), MotionPipeline.from_checkpoint(modiffae_run)
+    anytop.sampler, modiffae.sampler = DDIM(steps=4), DDIM(steps=4)
+
+    with pytest.raises(TypeError, match="no `encode`"):
+        anytop.blend(rig, good, good)
+    with pytest.raises(TypeError, match="no `encode`"):
+        anytop.retarget(rig, good, rig)
+    with pytest.raises(ValueError, match="MoDiffAE cannot in-between"):
+        modiffae.inbetween(rig, good, head=KEEP, tail=KEEP)
+
+    for refused in (
+        lambda: anytop.inbetween(rig, bad, head=KEEP, tail=KEEP),
+        lambda: anytop.inbetween(other, good, head=KEEP, tail=KEEP),
+        lambda: modiffae.blend(rig, bad, good),
+        lambda: modiffae.blend(rig, good, bad),
+        lambda: modiffae.blend(other, good, good, reference_rig=rig, target_rig=rig),
+        lambda: modiffae.blend(rig, good, good, reference_rig=other),
+        lambda: modiffae.blend(rig, good, good, target_rig=other),
+        lambda: modiffae.retarget(rig, bad, rig),
+        lambda: modiffae.retarget(other, good, rig),
+        lambda: modiffae.retarget(rig, good, other),
+    ):
+        with pytest.raises(ValueError, match="`prepare` differs"):
+            refused()
+
+    for head, tail in ((-1, KEEP), (KEEP, -1), (KEEP, good.anim.n_frames - KEEP)):
+        with pytest.raises(ValueError, match="frames"):
+            anytop.inbetween(rig, good, head=head, tail=tail)
+    with pytest.raises(ValueError, match="keep_last"):
+        anytop.inbetween(rig, rig.rest, head=0, tail=0, keep_last=False)
+    with pytest.raises(ValueError, match="keep_last"):
+        modiffae.retarget(rig, rig.rest, rig, keep_last=False)
 
 
 def test_pipeline_refusals(anytop_run, tmp_path, request):
@@ -968,7 +1127,7 @@ assert "poseydon.config" not in sys.modules, "the snippet imported poseydon.conf
 """
 
 
-def test_guide_snippets(tmp_path, monkeypatch, anytop_run):
+def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
     """Every Python block of the User Guide's `#own-python` section, run from the built wheel in an empty folder."""
     import dataclasses  # noqa: PLC0415 - only this test edits a parsed BVH
 
@@ -980,9 +1139,13 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run):
     section = re.split(r"^## ", page[heading.end():], flags=re.MULTILINE)[0]
     blocks = re.findall(r"^```python\n(.*?)^```$", section, re.MULTILINE | re.DOTALL)
     assert blocks, f"{GUIDE}: the `#own-python` section has no Python block"
-    generating = [block for block in blocks if "MotionPipeline" in block]
-    assert len(generating) == 1, f"{GUIDE}: {len(generating)} blocks of `#own-python` use `MotionPipeline`, not one"
-    assert "poseydon.config" not in generating[0] and "yaml" not in generating[0].replace("manifest.yaml", "")
+    generating = [block for block in blocks if "pipe.generate(" in block]
+    assert len(generating) == 1, f"{GUIDE}: {len(generating)} blocks of `#own-python` call `pipe.generate(`, not one"
+    calls = ("pipe.inbetween(", "pipe.blend(", "pipe.retarget(")
+    operating = [block for block in blocks if all(call in block for call in calls)]
+    assert len(operating) == 1, f"{GUIDE}: {len(operating)} blocks of `#own-python` call all of {calls}, not one"
+    for block in (generating[0], operating[0]):
+        assert "poseydon.config" not in block and "yaml" not in block.replace("manifest.yaml", "")
     asked = int(re.search(r"frames=(\d+)", generating[0])[1])
     for number, block in enumerate(blocks, 1):
         count = sum(1 for line in block.splitlines() if line.strip())
@@ -1029,14 +1192,27 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run):
             moved[:, walk.names.index(rig.mover), axis] += 25.0
         dataclasses.replace(walk, translations=moved).write(folder / "walk.bvh")
         shutil.copy(anytop_run, empty / "model.ckpt")
+        shutil.copy(modiffae_run, empty / "autoencoder.ckpt")
+        second = next(r.name for r in synthetic.RIGS if r.name != rig.name)
+        (empty / "other").mkdir()
+        for path in (scratch / synthetic.RAW / "source" / second).glob("*.bvh"):
+            shutil.copy(path, empty / "other")
+        shutil.copy(scratch / synthetic.ROOT / "rigs" / second / "manifest.yaml", empty / "other")
         saved = {what: str(tmp_path / f"{rig.name}_{what}.{kind}")
                  for what, kind in (("motion", "anim.npz"), ("clip", "anim.npz"), ("template", "npz"))}
+        operated = {what: str(tmp_path / f"{rig.name}_operated_{what}.{kind}")
+                    for what, kind in (("between", "anim.npz"), ("blended", "anim.npz"), ("retargeted", "anim.npz"),
+                                       ("clip", "anim.npz"), ("template", "npz"))}
         for number, block in enumerate(blocks, 1):
-            code = block + CHECK_PIPELINE.format(**saved) if block in generating else block
+            code = block
+            if block in generating:
+                code += CHECK_PIPELINE.format(**saved)
+            elif block in operating:
+                code += CHECK_OPERATIONS.format(**operated)
             before = {p for p in empty.rglob("*") if p.is_file()}
             run = subprocess.run([python, "-c", code], cwd=empty, env=env, capture_output=True, text=True, check=False)
             assert run.returncode == 0, f"snippet {number} on {rig.name}: {run.stderr[-500:]}"
-            if block in generating:
+            if block in generating or block in operating:
                 new = {p for p in empty.rglob("*") if p.is_file()} ^ before
                 assert not new, f"snippet {number} on {rig.name} wrote or removed {sorted(new)}"
 
@@ -1049,6 +1225,23 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run):
             assert got.names == tuple(names), f"{told}: joint names differ"
             np.testing.assert_array_equal(got.parents, parents, f"{told}: hierarchy differs")
             assert got.n_frames == asked, f"{told}: {got.n_frames} frames, asked for {asked}"
+            assert np.isfinite(got.rotations).all() and np.isfinite(got.translations).all(), f"{told}: not finite"
+
+        lengths = {name: BVH.read(folder / f"{name}.bvh").rotations.shape[0] for name in ("walk", "turn")}
+        far = BVH.read(empty / "other" / "rest.bvh")
+        with np.load(operated["template"]) as template:
+            mine = (tuple(template["names"]), template["parents"])
+            theirs = (tuple(template["second_names"]), template["second_parents"])
+        third = blocks.index(operating[0]) + 1
+        for what, (names, parents), length in (
+            ("between", mine, lengths["walk"]), ("blended", mine, min(lengths.values())),
+            ("retargeted", theirs, lengths["walk"]), ("clip", (far.names, far.parents), lengths["walk"]),
+        ):
+            got = Animation.load(operated[what])
+            told = f"snippet {third} on {rig.name}, `{what}`"
+            assert got.names == tuple(names), f"{told}: joint names differ"
+            np.testing.assert_array_equal(got.parents, parents, f"{told}: hierarchy differs")
+            assert got.n_frames == length, f"{told}: {got.n_frames} frames, the input clip has {length}"
             assert np.isfinite(got.rotations).all() and np.isfinite(got.translations).all(), f"{told}: not finite"
 
         source, back = BVH.read(folder / "walk.bvh"), BVH.read(empty / "restored.bvh")

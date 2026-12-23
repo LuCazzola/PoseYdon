@@ -38,6 +38,8 @@ class Inbetween(Operation):
         tail: int,
     ) -> Inbetween:
         """Keep the first ``head`` and last ``tail`` frames, generate the rest."""
+        if head < 0 or tail < 0:
+            raise ValueError(f"`head` and `tail` count frames, so neither is negative: got {head} and {tail}")
         n_frames = reference.shape[-1]
         if head + tail >= n_frames:
             raise ValueError(

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from poseydon.build.prepare import RigEvidence
+from poseydon.build.prepare import PrepareChain, RigEvidence
 from poseydon.build.run import chain_for
 from poseydon.core.animation import Animation, RigidBodyAnimation
 from poseydon.core.rotations import QUAT_IDENTITY
@@ -53,6 +53,8 @@ class PreparedClip:
 
     anim: Animation
     params: dict
+    #: The chain that prepared it, or None when that is not known (a clip read from a corpus by hand).
+    chain: PrepareChain | None = None
 
 
 def _skeleton(offsets: np.ndarray, parents: np.ndarray, names: Sequence[str], fps: float) -> RigidBodyAnimation:
@@ -124,7 +126,7 @@ class Rig:
             prepared, _ = chain.apply(anim, resolve(manifest, anim.names), params)
             return prepared.as_rigid_body(joint_translation="drop")
 
-        rest_clip = PreparedClip(*chain.apply(rest, resolve(manifest, rest.names), params))
+        rest_clip = PreparedClip(*chain.apply(rest, resolve(manifest, rest.names), params), chain=chain)
         standard_rest = rest_clip.anim.as_rigid_body(joint_translation="drop")
         standard_clips = [standard(clip) for clip in clips]
         # The arguments of `build_skeleton` (`poseydon.build.pipeline`), so a corpus and a `Rig` reduce alike.
@@ -198,7 +200,7 @@ class Rig:
             record,
             normalizer,
             apply_reduction(full, record.reduction),
-            PreparedClip(Animation.load(folder / f"{rest_action}.npz"), {}),
+            PreparedClip(Animation.load(folder / f"{rest_action}.npz"), {}, chain=record.chain),
             tuple(blocks),
         )
 
@@ -209,7 +211,8 @@ class Rig:
 
     def prepare(self, clip: Animation) -> PreparedClip:
         """A clip of the source rig in the standard form, every joint."""
-        return PreparedClip(*self.record.chain.apply(clip, resolve(self.manifest, clip.names), self.record.params))
+        chain = self.record.chain
+        return PreparedClip(*chain.apply(clip, resolve(self.manifest, clip.names), self.record.params), chain=chain)
 
     def features(self, clip: PreparedClip, *, keep_last: bool = False) -> np.ndarray:
         """The normalized ``(frames, joints, dim)`` features of a prepared clip.
