@@ -177,7 +177,7 @@ def rules(cfg, code):
             ("the name of this computer", computer, always),
             *(("a path of this computer", re.compile(re.escape(p) + r"(?![\w-])"), always) for p in own),
             # The message gives the word's number, so a log never holds it.
-            *((f"forbidden word {n} of [publish]", re.compile(re.escape(word.strip()), re.I), always)
+            *((f"forbidden word {n} of [publish]", re.compile(r"\s+".join(map(re.escape, word.split())), re.I), always)
               for n, word in enumerate(cfg.get("forbidden", []), 1))]
 
 
@@ -217,6 +217,7 @@ def find_leaks(site, cfg):
     for path in sorted(p for p in site.rglob("*") if p.is_symlink() or not p.is_dir()):
         rel, suffix = path.relative_to(site).as_posix(), path.suffix.lower()
         active = rules(cfg, code=suffix in CODE)
+        phrases = [(what, pattern) for what, pattern, _ in active if what.startswith("forbidden") and r"\s" in pattern.pattern]  # may wrap
 
         def search(line):
             return [(what, m.group(0)) for what, pattern, counts in active for m in pattern.finditer(line) if counts(m)]
@@ -238,7 +239,9 @@ def find_leaks(site, cfg):
             found.append((rel, 0, whole, rel))
             continue
         found += [(rel, *hit) for hit in sorted({(number, *hit) for view in views(text, suffix)
-                                                 for number, line in enumerate(view.split("\n"), 1) for hit in search(line)})]
+                                                 for number, line in enumerate(view.split("\n"), 1) for hit in search(line)}
+                                              | {(view.count("\n", 0, m.start()) + 1, what, m.group(0)) for view in views(text, suffix)
+                                                 for what, phrase in phrases for m in phrase.finditer(view)})]
     return found
 
 
