@@ -9,20 +9,18 @@ import torch
 
 from poseydon.core.batch import Cond, Masks, MotionBatch
 from poseydon.models.base import Denoiser
-from poseydon.ops.base import OPERATIONS, Operation, first_frames
+from poseydon.ops.base import OPERATIONS, Operation, first_frames, semantic_latent
 from poseydon.process.base import Process
 from poseydon.sampling.base import Control, Sampler
 from poseydon.sampling.controls.latent_mix import LatentMix, build_schedule
 
 
-def _encoder(model: Denoiser) -> Callable:
-    encode = getattr(model, "encode", None)
-    if encode is None:
+def _refuse_no_encoder(model: Denoiser) -> None:
+    if getattr(model, "encode", None) is None:
         raise TypeError(
             f"{type(model).__name__} has no `encode`, so there is no semantic latent "
             "to blend: the mixed latent would be ignored and the sample unblended."
         )
-    return encode
 
 
 class Blend(Operation):
@@ -61,7 +59,7 @@ class Blend(Operation):
         generator: torch.Generator | None = None,
         masks: Masks | None = None,
     ) -> torch.Tensor:
-        _encoder(model)
+        _refuse_no_encoder(model)
         return super().run(model, process, sampler, shape, cond, device, generator, masks)
 
 
@@ -93,11 +91,11 @@ class BlendClips(Operation):
         generator: torch.Generator | None = None,
         masks: Masks | None = None,
     ) -> torch.Tensor:
-        encode = _encoder(model)
+        _refuse_no_encoder(model)
         latents = []
         for name in (self.reference, self.target):
             x, clip_masks = first_frames(self._loaded.get(name), name, shape[-1])
-            latent, _ = encode(x.to(device), self._loaded[name].cond.to(device), clip_masks.to(device))
+            latent = semantic_latent(model, x.to(device), self._loaded[name].cond.to(device), clip_masks.to(device))
             latents.append(latent)
         operation = Blend(*latents, schedule=self.schedule, frame_dim=self.frame_dim)
         return operation.run(model, process, sampler, shape, cond, device, generator, masks)

@@ -8,7 +8,7 @@ import torch
 
 from poseydon.core.batch import Cond, Masks
 from poseydon.models.base import Denoiser
-from poseydon.ops.base import OPERATIONS, Operation
+from poseydon.ops.base import OPERATIONS, Operation, semantic_latent
 from poseydon.process.base import Process
 from poseydon.sampling.base import Control, Sampler
 from poseydon.sampling.controls.latent_pin import LatentPin
@@ -54,8 +54,7 @@ class Retarget(Operation):
         generator: torch.Generator | None = None,
         masks: Masks | None = None,
     ) -> torch.Tensor:
-        encode = getattr(model, "encode", None)
-        if encode is None:
+        if getattr(model, "encode", None) is None:
             raise TypeError(
                 f"{type(model).__name__} has no `encode`, so there is no semantic "
                 "latent to retarget. Sampling anyway would produce unconditional "
@@ -65,7 +64,7 @@ class Retarget(Operation):
         # ONCE, before the trajectory: the content does not change as the target is denoised. BOTH
         # move to `device`: `Cond` carries tensors, and a CUDA clip against CPU conditioning faults in
         # the model; the tests' stub ignores `cond`, so only a real GPU run shows it.
-        self._latent, _ = encode(self.content.to(device), self.content_cond.to(device))
+        self._latent = semantic_latent(model, self.content.to(device), self.content_cond.to(device))
         return super().run(
             model, process, sampler, shape, cond, device, generator, masks
         )

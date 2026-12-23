@@ -75,7 +75,12 @@ class Denoiser(nn.Module, ABC):
 
 
 class LatentDenoiser(Denoiser, ABC):
-    """Operates in a learned latent space."""
+    """Operates in a learned latent space.
+
+    `Blend` and `Retarget` read `encode` too (`poseydon.ops.base.semantic_latent` states what they need). They want
+    the frames on the first axis, while the inherited `prepare` hands the same result to the process, which wants the
+    batch there: a model for both overrides `prepare`.
+    """
 
     @abstractmethod
     def encode(self, x0: torch.Tensor, cond: Cond) -> torch.Tensor: ...

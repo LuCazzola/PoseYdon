@@ -17,7 +17,7 @@ PoseYdon splits them into separate concepts, each with its own registry.
 | Model (`src/poseydon/models`) | the denoiser, and its own latent if it has one | how a trajectory is solved |
 | Sampler (`src/poseydon/sampling`) | solving the reverse trajectory | what is being edited |
 | Control (`src/poseydon/sampling/controls`) | changing state or conditioning at each step | the user-facing task |
-| Operation (`src/poseydon/ops`) | the verb: assembling inputs, picking controls, running a sampler | the network's internals, though it touches the model: `Operation.wrap_model` wraps it in a `GuidedDenoiser` when `guidance_scale` is not 1, and `Retarget.run` and `BlendClips.run` call `model.encode`, a `TypeError` on a model without one (`src/poseydon/ops/retarget.py`, `src/poseydon/ops/blend.py`) |
+| Operation (`src/poseydon/ops`) | the verb: assembling inputs, picking controls, running a sampler | the network's internals, though it touches the model: `Operation.wrap_model` wraps it in a `GuidedDenoiser` when `guidance_scale` is not 1, and `Retarget.run` and `BlendClips.run` call `model.encode` through `semantic_latent` (`src/poseydon/ops/base.py`), a `TypeError` on a model without one (`src/poseydon/ops/retarget.py`, `src/poseydon/ops/blend.py`) |
 
 The last column is checked as imports: no layer imports a module that stands for what it knows nothing about
 (`test_layers_know_nothing_of_what_they_ignore` in `tests/test_rules.py`; the map is in
@@ -75,6 +75,23 @@ and MoDiffAE are plain `Denoiser`s. MoDiffAE diffuses in feature space, and its 
 encoder reaches the decoder as conditioning (`src/poseydon/models/modiffae.py`). The config never mentions
 autoencoding, and a single `MotionTask` (`src/poseydon/training/task.py`) trains every
 combination of model, process and loss.
+
+`Retarget` and `BlendClips` read the latent through one function, `semantic_latent`
+(`src/poseydon/ops/base.py`). So a `LatentDenoiser` works there as MoDiffAE does. This is what they need of a model:
+
+- `encode(x, cond)` returns the latent as one tensor, or as a tuple with that tensor first (MoDiffAE adds its KL terms).
+- Anything else is a `TypeError` that names the class.
+- The first axis of the latent is the frames.
+- A blend with another `frame_dim` reads that axis. `MotionPipeline.blend` has no such argument.
+- An `encode` with an argument named `masks`, with a default, gets the clip's masks from a blend.
+- A retarget passes no masks.
+- `forward` gets a `z_t` in feature space, `(B, J, D, T)`.
+- `forward` must read the latent at `cond["z_sem"]`.
+- `decode` is not called.
+- A model that ignores `z_sem` ignores the input clips. The operations cannot detect that.
+
+The inherited `prepare` of a `LatentDenoiser` hands the result of `encode` to the process. The process wants the batch
+on the first axis, and the operations want the frames there. A model for both overrides `prepare`.
 
 ## Losses always see a clean sample, checked against the spec
 
