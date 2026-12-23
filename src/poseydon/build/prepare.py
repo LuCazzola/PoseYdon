@@ -148,26 +148,12 @@ class PrepareChain:
         self, rest: Animation, resolved: Any, audit: AuditSink | None = None,
         evidence: RigEvidence = RigEvidence(),
     ) -> dict[str, dict]:
-        """Fit every stage against the rest pose.
+        """Fit every stage against the rest pose, each on the animation as the PRECEDING stages left it.
 
-        Each stage fits against the animation as the PRECEDING stages left it,
-        which is why this applies as it goes: the scale factor is measured on an
-        already-rest-relative skeleton, and the ground height on an already
-        scaled one. ``evidence.clips`` go through the same stages (a clip-scoped
-        one refitted per clip) up to the last stage that ``uses_evidence``, so
-        that stage sees them as it will see a clip.
-
-        CLIP-scoped stages are fitted here too, and their results are kept
-        rather than discarded. A clip refits them anyway -- `apply` overwrites
-        every clip-scoped key -- so keeping them costs nothing there, and it is
-        the only record of what the stage would say about the rig ITSELF. That
-        matters for `face_axis`: a GENERATED clip has no historical yaw to put
-        back, and the rig's own rest-pose facing is the one answer that leaves
-        the restored motion in the same frame as the source-frame constants
-        `PromoteRoot.invert` and `RestRelative.invert` stamp back. Substituting
-        identity there does not merely leave the rig unturned; it lands the
-        body in canonical +Z while those constants stay in the source frame,
-        which displaces the reinserted locator chain by up to 1.7 rig extents.
+        ``evidence.clips`` go through the same stages (a clip-scoped one refitted per clip) up to the last stage that
+        ``uses_evidence``. CLIP-scoped stages are fitted here too. `apply` refits them for each clip, but a GENERATED clip has no
+        yaw of its own to put back: the rest pose's facing keeps it in the frame of the source constants that `PromoteRoot` and
+        `RestRelative` stamp back.
         """
         params: dict[str, dict] = {}
         current = rest
@@ -265,22 +251,11 @@ def _global_binds(local_bind: np.ndarray, parents: np.ndarray) -> np.ndarray:
 
 
 class RestRelative(PrepareStage):
-    """Re-express rotations so zero on every joint reproduces the rest pose.
+    """Re-express rotations so that zero on every joint reproduces the rest pose. Every joint keeps its world path.
 
-    Raw Biped rigs bake a per-joint bind rotation into every clip: a
-    bone-aligned frame (OFFSETs mostly ``(L, 0, 0)``) whose twist is the
-    exporter's own, constant, not motion. Removing it is what makes the rest
-    pose read as identity, which every stage before `BoneRelative` assumes.
-    `BoneRelative` puts a bone-aligned frame back, with a twist chosen by one
-    rule for every rig, when the corpus asks for it.
-
-    Offsets become plain WORLD-SPACE differences of the rest pose's own global
-    positions, not offsets rotated into a joint's local frame: identity rotation
-    applied to a world-space offset reproduces that offset unchanged, which is
-    exactly what makes forward kinematics self-consistent at the rest frame.
-    Pairing identity rotations with parent-local offsets instead is a
-    coordinate-frame mismatch invisible at the rest frame and wrong everywhere
-    else.
+    Offsets become WORLD-SPACE differences of the rest pose's global positions, not vectors in a joint's local frame. An
+    identity rotation leaves such an offset as it is, so forward kinematics agrees with the rest pose. Identity rotations with
+    parent-local offsets would mix two frames. A clip whose joints differ from the rest pose's is refused.
     """
 
     name: ClassVar[str] = "rest_relative"
@@ -392,50 +367,14 @@ def _subtree(parents: np.ndarray, root: int) -> set[int]:
 
 @dataclass(frozen=True)
 class PromoteRoot(PrepareStage):
-    """Move the root from a ground locator onto the first real body joint.
+    """Move the root from a ground locator onto the joint that the manifest's ``promote_root:`` names; without one, do nothing.
 
-    14 of 73 Truebones rigs root the skeleton at a locator sitting at y=0 while
-    the body hangs 0.7-6.5 bone lengths above it. `ric_pos` is root-relative, so
-    those rigs hand the model every joint with a constant vertical bias, and
-    their root-trajectory block is a ground projection where the other 59 give a
-    body trajectory -- two conventions for one feature across 19% of the corpus.
+    `apply` keeps the target and its descendants. The joints above it (the chain) go, and the target takes their motion.
+    Their other children (dead branches, such as mesh holders) go, motion and all.
 
-    ONLY the root can absorb an offset, which is what makes this principled
-    rather than an exception: `EnforceRigid` drops non-root translation, so no
-    other joint has a channel to put one in. That is exactly why the reduction
-    rule's collapse case requires a zero offset.
-
-    Read from FBX, four more rigs (Alligator, Anaconda, Deer, Goat) root at
-    static nodes above the body that their vendor BVH left out, and promote
-    past them the same way.
-
-    The joints above `target` are its ancestors (the chain); promotion keeps
-    `target` and its descendants. Any other child of a chain joint roots a dead
-    branch -- Tukan's `MESH` geometry holders, Crow's FBX `ECR1 -> Skin` --
-    which `fit` records (`dead_names`/`dead_offsets`/`dead_parents`/
-    `dead_indices`) and `apply` drops, motion and all.
-
-    `invert` re-inserts the chain and the dead branches with IDENTITY rotations
-    and their own offsets, the composed product left on the promoted joint.
-    Every joint returns with its name, parent and offset, and `target` and its
-    descendants return to their exact world positions. This stage follows
-    `rest_relative`, where identity is the rest pose, so a chain or dead joint
-    that holds its rest pose (a static locator) comes back exactly; one that
-    moved does not, because the chain's rotations all turn the same subtree
-    and only their product was ever observable. That is the stage's
-    contract: structure and reference frame, not motion values.
-
-    The joint to promote is the manifest's ``promote_root:``; a rig without one
-    is untouched (every method is the identity), as 55 of 73 are. On the rest
-    pose the height fraction (rootY - minY) / (maxY - minY) splits the corpus
-    absolutely: the 14 at f <= 0.005, the other 59 at f >= 0.189. Thirteen
-    targets are the first branching joint along the root's single-child chain;
-    Tukan's is authored, because its root branches straight into the skeleton
-    (N_ALL -> locator) and a dead MESH subtree. The gate is the locator
-    classification, never the presence of an offset: Lynx and BrownBear root
-    correctly on the pelvis with a chain to Bip01_Spine 0.79 and 0.89 bone
-    lengths long, and an offset-keyed rule would promote their root onto the
-    spine.
+    `invert` puts each one back with its name, parent and offset, at IDENTITY rotation, which is the rest pose after
+    `rest_relative`. The target and its descendants return to their exact world positions. A chain or dead joint that moved
+    does not get its motion back: the contract is structure and reference frame, not motion values.
     """
 
     name: ClassVar[str] = "promote_root"
@@ -668,18 +607,10 @@ class FaceRestAxis(PrepareStage):
 class FaceAxis(PrepareStage):
     """Turn each clip so its frame-0 facing direction points along ``axis``.
 
-    Clip-scoped, and that is the whole reason this module exists: the rotation
-    comes from THIS clip's frame 0, so once the prepared file faces +Z the
-    original orientation cannot be recovered from it. It has to be recorded.
+    Clip-scoped: a clip that faces ``axis`` no longer shows which way it faced before, so the rotation is recorded per clip.
 
-    It turns the ROOT only (`rotate_to_face_z`), after `FaceRestAxis` has
-    turned the whole rig to face ``axis``: offsets and every other joint's
-    local rotation stay shared by all clips of the rig, so the same pose has
-    the same rotation features in every clip, and frame 0 faces the way the
-    rest skeleton does. Turning the whole rig per clip instead gives the same
-    world motion but conjugates every local rotation by that clip's own yaw,
-    which put each clip in its own frame (up to 179 degrees apart on
-    Truebones).
+    It turns the ROOT only (`rotate_to_face_z`), after `FaceRestAxis` has turned the whole rig. The offsets and every other
+    joint's local rotation stay shared by all clips of the rig, so the same pose has the same rotation features in every clip.
     """
 
     axis: str = "+Z"
@@ -736,27 +667,12 @@ def _with_root(anim: RigidBodyAnimation, root_pos: np.ndarray) -> RigidBodyAnima
 class EnforceRigid(PrepareStage):
     """Impose the rigid-bone assumption, recording the source channel layout.
 
-    Features, the IK solver and the topology augmentations all assume constant
-    bone lengths, so this is where a corpus that animates per-joint translation
-    stops doing so. The motion discarded is real -- roughly 10% of skeleton size
-    on raw Truebones -- which is why the stage is explicit rather than something
-    the parser does silently.
+    What a clip drops is recorded per clip (``dropped``: each joint's translation minus its offset), and `invert` adds it
+    back to a clip of the same length. Generated motion has no such record and stays rigid.
 
-    What a clip drops is recorded per clip (`record`, ``dropped``: each joint's
-    translation minus its offset), and ``invert`` adds it back to that clip, so
-    a supplied clip restores with its own joint translation. Generated motion,
-    or a clip of another length, has no such record and stays rigid. The FILE's
-    channel declaration is the writer's job:
-    ``BVH.from_animation(anim, channels=params["source_channels"])``.
-
-    ``fit`` infers a channel layout from the observed motion, but that
-    inference is fitted against the rest pose, which is often a single static
-    frame -- so it under-declares (root only) for exactly the files where the
-    real answer matters. A caller with the source file to hand should pass its
-    real ``.channels`` through ``source_channels`` rather than rely on the
-    inference; this is a second, independent copy of the layout rule ``BVH``
-    itself applies on read, and letting a fitted guess silently replace a
-    known-correct answer is the wrong default for a production pipeline.
+    `fit` infers a channel layout from the rest pose, often a single static frame, so it finds position channels on the root
+    only. A caller with the source file passes its real ``.channels`` as ``source_channels``. The writer declares them, not
+    `invert`: ``BVH.from_animation(anim, channels=...)``.
     """
 
     joint_translation: str = "drop"
@@ -983,18 +899,12 @@ def similarity(source: np.ndarray, target: np.ndarray) -> tuple[float, np.ndarra
 
 @dataclass(frozen=True)
 class PutOnGround(PrepareStage):
-    """Translate in Y so the rest pose sits on ``y = 0``, the way ``mode`` says.
+    """Translate in Y so the rest pose sits on ``y = 0``, the way ``mode`` says, once per rig.
 
-    ``mode`` is the dataset's choice; a manifest's ``ground:`` overrides it for its rig.
-    ``joints``: the rest clip's lowest joint over all its frames. ``mesh``: the
-    lowest vertex of the vendor mesh skinned on the rest pose's first frame
-    (`REST_MESH`), carried onto the joints as they stand here by the similarity
-    that best maps the cached rest joints onto them. A rig set to ``mesh`` whose
-    cache is missing, or was made for another rest pose, falls back to
-    ``joints`` and says so with a `UserWarning`.
-
-    Rig-scoped deliberately: fitting per clip would ground a flying creature and
-    flatten the height difference between a crouch and a stand.
+    ``mode`` is the dataset's choice; a manifest's ``ground:`` overrides it for its rig. ``joints``: the rest clip's lowest
+    joint over all its frames. ``mesh``: the lowest vertex of the vendor mesh skinned on the rest pose's first frame
+    (`REST_MESH`), carried onto the joints as they stand here by the similarity that best maps the cached rest joints onto
+    them. ``mesh`` with a cache that is missing or does not fit falls back to ``joints``, with a `UserWarning`.
     """
 
     mode: str = "joints"
@@ -1106,18 +1016,11 @@ def _reframe(anim: Animation, frames: np.ndarray) -> Animation:
 
 @dataclass(frozen=True)
 class BoneRelative(PrepareStage):
-    """Re-express rotations so identity on every joint is a straight chain.
+    """Re-express rotations so identity on every joint is a straight chain: the LAFAN1 / 3ds Max Biped convention.
 
-    The LAFAN1 / 3ds Max Biped convention, kept beside `RestRelative` for
-    ablation: each joint's local +X runs along its bone (`bone_frames`), so a
-    zero rotation means "continue the parent's bone" on every rig, instead of
-    "the rig's own rest clip", and X is twist, Y/Z swing, on every joint.
-    World motion is unchanged; only the local rotations and offsets change.
-
-    Last in the chain because every position-fitting stage before it builds
-    the rest skeleton from offsets under identity rotations. A dataset turns it
-    on by listing it; ``enabled=False`` records identity frames, which makes
-    every method the identity.
+    Each joint's local +X runs along its bone (`bone_frames`). A zero rotation then means "continue the parent's bone" on
+    every rig, X is twist, and Y/Z are swing. World motion is unchanged; only the local rotations and offsets change.
+    ``enabled=False`` records identity frames, which makes every method the identity.
     """
 
     enabled: bool = True
@@ -1147,21 +1050,11 @@ def merge_params(rig: dict[str, dict], clip: dict[str, dict]) -> dict[str, dict]
 
 @dataclass(frozen=True)
 class RigTransform:
-    """Everything the chain fitted for one rig, plus its per-clip parameters.
+    """Everything the chain fitted for one rig, plus its per-clip parameters: what the way back needs, kept in ``preproc.npz``.
 
-    Persisted because the transform is otherwise one-way. The facing rotation in
-    particular is derived from a clip's own frame 0, so a prepared file already
-    facing +Z no longer knows which way it started.
-
-    Stored as a flat npz with ``/``-joined keys -- ``rig/scale/factor``,
-    ``clip/walk/face_axis/rotation``, ``rest/offsets``. A stage whose rig-level fit is empty
-    is recorded by the bare key ``rig/<stage>``, so it loads as ``{}`` and not as a stage the chain never ran.
-    Most fields are plain numeric or
-    fixed-width string arrays and read back with a bare ``np.load``, but a few
-    (``enforce_rigid``'s per-joint channel tuples, which are ragged) are
-    genuinely object arrays, so `load` opens the file with
-    ``allow_pickle=True``. The file is still ``np.load``-inspectable; it is
-    not pickle-free.
+    A flat npz with ``/``-joined keys: ``rig/scale/factor``, ``clip/walk/face_axis/rotation``, ``rest/offsets``. A stage whose
+    rig-level fit is empty is recorded by the bare key ``rig/<stage>``, so it loads as ``{}`` and not as a stage the chain
+    never ran. No stage here gives `save` an object array; `load` still accepts one, for the channel layout of an older file.
     """
 
     rig_params: dict[str, dict]

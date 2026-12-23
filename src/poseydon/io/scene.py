@@ -48,18 +48,15 @@ class SkinData:
 
 @dataclass(frozen=True)
 class Inventory:
-    """What a file holds, read without evaluating any animation: enough to tell
-    two files of one rig apart (a lost mesh, cluster, material or texture).
+    """What a file holds, read without evaluating any animation: enough to tell two files of one rig apart.
 
-    ``meshes`` maps a mesh node to ``(vertices, polygons, skinned)``;
-    ``unweighted`` a skinned mesh to its vertices no cluster weighs;
-    ``clusters`` a skinned mesh to its cluster links. ``unsupported`` names what
-    `SkinData` does not model (one sentence each), so a mesh check
-    can decline rather than compute a wrong number. ``frames`` is the first and last
-    key, not an FBX's time span, which can end a key early on a vendor file.
+    ``meshes`` maps a mesh node to ``(vertices, polygons, skinned)``, ``unweighted`` a skinned mesh to its vertices no cluster
+    weighs, ``clusters`` a skinned mesh to its cluster links. ``unsupported`` names what `SkinData` does not model (one
+    sentence each), so a mesh check can decline rather than compute a wrong number. ``frames`` is the first and last key,
+    not an FBX's time span, which can end a key early on a vendor file.
 
-    glTF fixes or lacks some of these. For a GLB ``unit_cm`` is 100 (metres), ``up_axis`` ``"+Y"``,
-    ``textures`` the image names with their sizes, and ``fps`` the rate the reader samples at.
+    For a GLB ``unit_cm`` is 100 (metres), ``up_axis`` ``"+Y"``, ``textures`` the image names with their sizes, and ``fps``
+    the rate the reader samples at.
     """
 
     nodes: tuple[str, ...]

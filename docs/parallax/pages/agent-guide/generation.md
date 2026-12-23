@@ -114,6 +114,9 @@ before the check does. The space is not checked there, so a raw-space need witho
 `norm_stats` conditioner fails later, when the loss first reads the block
 (`src/poseydon/losses/base.py`).
 
+A constant channel is stored with a spread of 1.0 (`_unscale_constants` in `src/poseydon/data/normalize.py`). The reference
+adds 1e-6 to each spread and has no such guard. Without it, a joint that never rotates once reached the model at about 1e6.
+That was so on 12 of the 73 Truebones rigs, and the `simple` loss was about 1e10. The 6D rotations were not centred then; they are now.
 ## Conditioning is declared
 
 A conditioner owns its data path: `extract` reads a clip's payload and `collate` batches them, with
@@ -130,6 +133,9 @@ itself, for classifier-free guidance. They are siblings, not a base and a subcla
 needs the skeleton; the other replaces a pooled vector and knows nothing about skeletons. So guidance stays out of the
 module that embeds the input.
 
+MoDiffAE adds its latent through a gate per joint (`ConditionAttention` in `src/poseydon/models/modules/graph_backbone.py`), not
+through cross-attention. Attention over one latent always gives it the weight 1.0, so it says nothing. The heads are
+full-width, not slices of the channels: the gate already works per channel, so a slice would only see less.
 ## What is watched in training is what ships
 
 `poseydon retarget` and the training-time `RetargetValidation` callback both end in `write_retarget`

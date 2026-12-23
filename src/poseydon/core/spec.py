@@ -72,20 +72,12 @@ class FeatureSpec:
         )
 
     def take(self, tensor: Any, name: str, axis: int = -1, *, drop: bool = False) -> Any:
-        """The named block of ``tensor``, sliced along ``axis``.
+        """The named block of ``tensor`` (a numpy array or a torch tensor), sliced along ``axis``.
 
-        Works on numpy arrays and torch tensors alike -- it only builds an index.
+        Name ``axis`` when the channels are not last, for the channel axis differs: features are ``(F, J, D)``, a `MotionBatch` is
+        ``(B, J, D, T)`` with channels at 2, and fitted statistics are ``(J, D)`` with channels at 1.
 
-        ``axis`` is explicit and NOT guessed, because the channel axis is not the
-        same everywhere in this repo: features are ``(F, J, D)`` with channels
-        last, a `MotionBatch` is ``(B, J, D, T)`` with channels at 2, and fitted
-        statistics are ``(J, D)`` with channels at 1. A helper that assumed the
-        last axis would silently read frames as channels on the training path.
-
-        ``drop=True`` removes the block axis for a width-1 block, and refuses
-        loudly for any other width. Callers were writing that squeeze by hand as
-        a bare ``[..., 0]``, which is undocumented and wrong the moment a block
-        grows a channel.
+        ``drop=True`` removes the block axis of a width-1 block, and raises `ValueError` for any other width.
         """
         where = self.slice(name)
         index: list[Any] = [slice(None)] * tensor.ndim

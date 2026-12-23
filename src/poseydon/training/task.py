@@ -112,17 +112,12 @@ class MotionTask(nn.Module):
         aux: dict,
         t: torch.Tensor,
     ) -> dict[str, torch.Tensor]:
-        """Each loss split by how noisy the sample it was measured on is.
+        """Each loss split by how noisy its sample is, and per feature block and per sample where the term gives them.
 
-        Diffusion draws an independent noise level per sample, so a batch mean
-        mixes nearly-clean and nearly-pure-noise samples into one number. That
-        number then swings with whichever timesteps happened to be drawn, which
-        reads as instability when it is nothing of the kind. Splitting by
-        quartile separates "the model is not learning" from "this batch drew
-        four samples at 90% noise".
+        A batch draws an independent noise level per sample, so its mean swings with the levels drawn and reads as instability.
+        The quartiles separate "the model is not learning" from "this batch drew four samples at 90% noise".
 
-        Diagnostics only: these never enter `total`, and they are detached, so
-        they cannot affect a gradient.
+        Diagnostics only: these never enter `total`, and they are detached, so they cannot affect a gradient.
         """
         span = float(self.process.num_steps)
         # `t` is an index for a discrete process and already in [0, 1) for a

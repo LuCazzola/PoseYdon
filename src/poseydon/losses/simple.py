@@ -47,22 +47,10 @@ class SimpleLoss(LossTerm):
         batch: MotionBatch,
         aux: dict[str, Any],
     ) -> dict[str, torch.Tensor]:
-        """The same MSE, per feature block.
+        """The same MSE, per feature block, to say WHICH block is hard.
 
-        The total mixes quantities that are not comparable -- a position error
-        and a 6D rotation error land in one number -- so it cannot say WHICH
-        block is hard.
-
-        These SUM to the total, they do not average to it. `element_mask` is
-        `(B, J, 1, T)`, so the divisor counts joints and frames but not
-        channels: `simple` is a sum over channels, meaned over the real
-        (joint, frame) pairs. That makes each block's value its literal
-        contribution to the total, which is the reading worth having -- a
-        wide block is allowed to carry more of the loss than a narrow one, and
-        the numbers say by how much.
-
-        Channels sit on axis 2 of a `(B, J, D, T)` batch, which is why the axis
-        is named rather than assumed.
+        The blocks SUM to the total, they do not average to it: `simple` is a sum over channels, meaned over the real
+        (joint, frame) pairs. Each value is the block's literal contribution, so a wide block may carry more than a narrow one.
         """
         squared = (x0_hat - x0) ** 2
         mask = element_mask(batch)

@@ -124,17 +124,11 @@ def joint_paths(scene) -> np.ndarray:
 def facing_pairs(corpus: Path, scene, rig: str | None = None):
     """The rig's right/left facing pairs, or ``None`` if they cannot be resolved.
 
-    Needed because ``--azim`` has to be measured from the CHARACTER's forward,
-    not from a world axis. A clip exported with `--skin` is aligned onto its
-    source asset's own bind pose, and Truebones assets are authored facing
-    whichever way their exporter chose -- so a fixed world azimuth shows one rig
-    its front and the next one its back.
+    ``--azim`` is measured from the CHARACTER's forward, not from a world axis: vendor assets face whichever way their
+    exporter chose, so one world azimuth shows one rig its front and the next one its back.
 
-    The rig is identified by its facing joints when not named: those are
-    specific enough that a rig whose skeleton carries all of another's is not a
-    thing this corpus contains, and an ambiguous match returns ``None`` rather
-    than guessing. Cheap enough to do over every manifest -- they are small YAML
-    and there are 73.
+    With ``rig``, that rig's pairs. Without it, those of the only rig under ``corpus`` whose facing joints ``scene`` has all;
+    none, or more than one, gives ``None``, and ``--azim`` is then a world angle.
     """
     from poseydon.core.skeleton import SkeletonManifest
 
