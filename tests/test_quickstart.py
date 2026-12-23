@@ -48,7 +48,7 @@ from poseydon.io.bvh import BVH
 from poseydon.models import MODELS
 from poseydon.ops import Blend
 from poseydon.ops.retarget_run import _whole_clip, find_clip, find_clip_of_rig
-from poseydon.sampling.base import SAMPLERS
+from poseydon.sampling.base import SAMPLERS, Control
 from poseydon.sampling.diffusion import DDIM, DDPM
 from poseydon.training.build import build_dataset, build_logger, build_model, build_process
 from poseydon.training.recipe import read_recipe
@@ -1019,6 +1019,72 @@ def test_pipeline_operations_refuse(anytop_run, modiffae_run, request):
         modiffae.retarget(rig, rig.rest, rig, keep_last=False)
 
 
+def test_pipeline_takes_own_parts(anytop_run, modiffae_run, request):
+    """A control given to a method runs at every step, and a model put into the pipeline is judged by each method."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the pipeline is probed on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
+
+    one, two = (Rig.load(synthetic.ROOT, r.name) for r in synthetic.RIGS)
+
+    def clip(rig, action: str):
+        return rig.prepare(BVH.read(synthetic.RAW / "source" / rig.record.rig / f"{action}.bvh").to_animation())
+
+    walk, hop = clip(one, "walk"), clip(two, "hop")
+    anytop, modiffae = MotionPipeline.from_checkpoint(anytop_run), MotionPipeline.from_checkpoint(modiffae_run)
+    for pipe in (anytop, modiffae):
+        pipe.sampler, pipe.reconstruct = DDIM(steps=4), "fk"
+
+    class Still(Control):
+        """Holds the clip at the mean pose, and notes whether the latent was pinned when it saw the conditioning."""
+
+        def __init__(self):
+            self.saw = []
+
+        def before_step(self, z_t, t, cond):
+            self.saw.append("z_sem" in cond)
+            return z_t, cond
+
+        def after_step(self, z_t, t, cond):
+            return torch.zeros_like(z_t)
+
+    def moves(got) -> float:
+        return np.ptp(got.rotations, axis=0).max()
+
+    cases = (
+        ("generate", lambda **kw: anytop.generate(one, frames=FRAMES, seed=3, **kw), False),
+        ("inbetween", lambda **kw: anytop.inbetween(one, walk, head=KEEP, tail=KEEP, seed=3, **kw), False),
+        ("blend", lambda **kw: modiffae.blend(two, walk, hop, reference_rig=one, seed=3, **kw), True),
+        ("retarget", lambda **kw: modiffae.retarget(two, walk, one, seed=3, **kw), True),
+    )
+    for name, method, pins in cases:
+        control = Still()
+        got = method(controls=[control])
+        assert control.saw == [pins] * 4, f"{name}: the control saw a pinned latent at {control.saw}"
+        assert moves(got) <= 1e-6, f"{name}: the control did not have the last word, the pose moves by {moves(got):.2e}"
+        free = moves(method())
+        assert free > 1e-3, f"{name}: with no control the pose moves by {free:.2e} only"
+
+    swapped, plain = modiffae.model, anytop.model
+    anytop.model = swapped
+    with pytest.raises(ValueError, match="MoDiffAE cannot generate"):
+        anytop.generate(one, frames=FRAMES)
+    with pytest.raises(ValueError, match="MoDiffAE cannot in-between"):
+        anytop.inbetween(one, walk, head=KEEP, tail=KEEP)
+    modiffae.model = plain
+    with pytest.raises(TypeError, match="AnyTop has no `encode`"):
+        modiffae.blend(two, walk, hop, reference_rig=one)
+    with pytest.raises(TypeError, match="AnyTop has no `encode`"):
+        modiffae.retarget(two, walk, one)
+
+    class Texted(MODELS.get("anytop")):
+        requires = ("topology", "tpose", "text")
+
+    anytop.model = Texted(feature_dim=one.normalizer.spec.dim).eval()
+    with pytest.raises(ValueError, match=r"Texted requires conditioner\(s\) text"):
+        anytop.generate(one, frames=FRAMES)
+
+
 def test_pipeline_refusals(anytop_run, tmp_path, request):
     """What a `MotionPipeline` refuses, and what it takes in place of what a checkpoint or a corpus lacks."""
     if request.config.getoption("--dataset") != synthetic.NAME:
@@ -1125,6 +1191,36 @@ assert any(not torch.equal(p, q) for p, q in zip(_task.parameters(), _before)), 
 assert "lightning" not in sys.modules, "the snippet imported lightning"
 assert "poseydon.config" not in sys.modules, "the snippet imported poseydon.config"
 """
+# Appended to the module `mine` of the User Guide: each of the user's four parts records that it ran, and whether it
+# ran in training or in sampling, which runs without gradients.
+RECORD_PARTS = """
+import torch
+
+calls = set()
+
+def _record(owner, method, part):
+    run = getattr(owner, method)
+    def recorded(self, *args, **kwargs):
+        calls.add((part, "training" if torch.is_grad_enabled() else "sampling"))
+        return run(self, *args, **kwargs)
+    setattr(owner, method, recorded)
+
+_record(MyModel, "forward", "model")
+_record(MySampler, "sample", "sampler")
+_record(MyControl, "after_step", "control")
+_record(MyLoss, "__call__", "loss")
+"""
+CHECK_PARTS = """
+import math
+
+import mine
+import numpy
+
+assert mine.calls == {("model", "training"), ("loss", "training"), ("model", "sampling"), ("sampler", "sampling"),
+                      ("control", "sampling")}, f"the parts of the user's own that ran: {sorted(mine.calls)}"
+assert math.isfinite(float(loss)), f"the user's loss is {loss}"
+assert motion.n_frames == 60 and numpy.isfinite(motion.rotations).all(), "the clip is not as asked"
+"""
 
 
 def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
@@ -1139,6 +1235,19 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
     section = re.split(r"^## ", page[heading.end():], flags=re.MULTILINE)[0]
     blocks = re.findall(r"^```python\n(.*?)^```$", section, re.MULTILINE | re.DOTALL)
     assert blocks, f"{GUIDE}: the `#own-python` section has no Python block"
+    importing = [block for block in blocks if "from mine import" in block]
+    assert len(importing) == 1, f"{GUIDE}: {len(importing)} blocks of `#own-python` import from `mine`, not one"
+    using = importing[0]
+    names = re.search(r"^from mine import (.+)$", using, re.MULTILINE)[1].split(", ")
+    declaring = [block for block in blocks if all(f"class {name}(" in block for name in names)]
+    assert len(declaring) == 1, f"{GUIDE}: {len(declaring)} blocks of `#own-python` define all of {names}, not one"
+    defining = declaring[0]
+    for what, block in (("that defines the user's parts", defining), ("that uses them", using)):
+        count = sum(1 for line in block.splitlines() if line.strip())
+        assert count <= SNIPPET_LINES, f"the snippet {what} has {count} lines, {SNIPPET_LINES} at most"
+        for barred in ("poseydon.config", "yaml", "register"):
+            assert barred not in block, f"the snippet {what} holds `{barred}`"
+        blocks.remove(block)
     generating = [block for block in blocks if "pipe.generate(" in block]
     assert len(generating) == 1, f"{GUIDE}: {len(generating)} blocks of `#own-python` call `pipe.generate(`, not one"
     calls = ("pipe.inbetween(", "pipe.blend(", "pipe.retarget(")
@@ -1270,3 +1379,12 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
     code = TRAINING_PROLOGUE + training + TRAINING_EPILOGUE
     run = subprocess.run([python, "-c", code], cwd=empty, env=env, capture_output=True, text=True, check=False)
     assert run.returncode == 0, f"snippet {loops[0]}: {run.stderr[-500:]}"
+
+    # The user's own parts: the block that defines them is the module `mine`, and the block that imports it runs once.
+    own = tmp_path / "own"
+    shutil.copytree(synthetic.ROOT, own / "corpus")
+    shutil.copy(anytop_run, own / "model.ckpt")
+    (own / "mine.py").write_text(defining + RECORD_PARTS, encoding="utf-8")
+    run = subprocess.run([python, "-c", using + CHECK_PARTS], cwd=own, env=env, capture_output=True, text=True,
+                         check=False)
+    assert run.returncode == 0, f"the snippet that uses the user's parts: {run.stderr[-500:]}"

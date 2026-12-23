@@ -85,9 +85,10 @@ class InbetweenClip(Operation):
         device: torch.device | str = "cpu",
         generator: torch.Generator | None = None,
         masks: Masks | None = None,
+        controls: Sequence[Control] = (),
     ) -> torch.Tensor:
         reference, _ = first_frames(self._loaded, self.clip, shape[-1])
         if tuple(reference.shape) != tuple(shape):
             raise ValueError(f"`{self.clip}` is {tuple(reference.shape)} and the sample {tuple(shape)}")
         operation = Inbetween.from_endpoints(reference, process, self.head, self.tail)
-        return operation.run(model, process, sampler, shape, cond, device, generator, masks)
+        return operation.run(model, process, sampler, shape, cond, device, generator, masks, controls)

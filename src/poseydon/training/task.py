@@ -27,6 +27,9 @@ BLOCK = "block"
 class MotionTask(nn.Module):
     """Ties a denoiser, a process and weighted loss terms together.
 
+    ``losses`` holds ``(name, weight, term)`` triples. A term of your own subclasses `LossTerm` and needs no
+    registration.
+
     Deliberately a plain ``nn.Module`` for now: everything here is framework
     independent, and wrapping it in a LightningModule adds optimizer and logging
     concerns that belong with the training entry point rather than the objective.
