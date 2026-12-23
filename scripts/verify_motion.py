@@ -1,12 +1,12 @@
-"""Judge the FBX files the pipeline returns against the user's vendor rig.
+"""Judge the FBX or GLB files the pipeline returns against the user's vendor rig.
 
     build  --data D --rig R [--clip C] [--smoke] [--all-frames] [--floor] [--out DIR]   write the stage files of a round trip
-    file   FILE.fbx|FILE.bvh (--reference REF | --rig R --data D [--clip C.npz]) [--out DIR]
-                                                                              one file with no source: an FBX gets C1, C2a, C5, C6 (C5 needs --rig);
+    file   FILE.fbx|FILE.glb|FILE.bvh (--reference REF | --rig R --data D [--clip C.npz]) [--out DIR]
+                                                                              one file with no source: an FBX or a GLB gets C1, C2a, C5, C6 (C5 needs --rig);
                                                                               a BVH gets B1, B2, B4; it also judges (the shell script runs Blender in between)
     judge  DIR                                                                run the checks, write report.json / report.txt
 
-Needs the FBX SDK (`uv sync --group fbx`); the run directory is `<out>/<Rig>__<clip>/`, `--out` defaults to
+An FBX needs the FBX SDK (`uv sync --group fbx`), a GLB needs nothing; the run directory is `<out>/<Rig>__<clip>/`, `--out` defaults to
 `tmp/verify`. Exit status is non-zero unless every check is PASS or ALLOWED
 (docs/parallax/pages/user-guide/verification.md).
 
@@ -27,18 +27,19 @@ import numpy as np
 import yaml
 
 from poseydon.config import load_data
-from poseydon.build.sources import SOURCES, fbx_index
+from poseydon.build.sources import SOURCES
 from poseydon.core.skeleton import SkeletonManifest
 from poseydon.core.animation import RigidBodyAnimation
 from poseydon.export import RigRecord
 from poseydon.io.bvh import BVH
-from poseydon.io.fbx import FBX
+from poseydon.io.gltf import GLB
 from scripts.build_stage_samples import build as build_stages
-from tools.verify.case import Case, rig_skin, commit, load_case, sample_frames, sha256, zero_clip
+from tools.verify.case import Case, index_takes, rig_take, commit, load_case, sample_frames, sha256, zero_clip
 from tools.verify.bvh import bvh_checks
 from tools.verify.checks import ZERO, c1_inventory, c2a_skin, c6_second_reader, c2b_fidelity, c3_canonical, c4_zero, c5_sanity, c5_stability, rig_limits
 from tools.verify.checks import C5
 from tools.verify.report import Check, Report, Status, apply_allowances, not_applicable
+from tools.verify.scene import Take, frame_numbers, is_glb, open_scene, write_scene
 
 CONFIG = Path("configs/verify")
 STAGES = ("2_prepared", "3_model", "4_roundtrip")
@@ -47,7 +48,7 @@ STAGES = ("2_prepared", "3_model", "4_roundtrip")
 def write_zero(record: RigRecord, path: Path) -> None:
     """The rig's zero pose (`tools/verify/case.py:zero_clip`) placed in canonical space."""
     placed, space = record.placement(zero_clip(record))
-    FBX.from_animation(placed, record.asset, space, record.fixed).write(path, embed_textures=True)
+    write_scene(placed, record.asset, path, space, record.fixed)
 
 
 def _write_case(run: Path, case: Case, extra: dict) -> None:
@@ -56,6 +57,7 @@ def _write_case(run: Path, case: Case, extra: dict) -> None:
         "data": case.data_name, "rig": case.rig, "action": case.action,
         "files": {k: str(v) for k, v in case.files.items()},
         "clip_fbx": str(case.clip_fbx), "skin_fbx": str(case.skin_fbx),
+        "clip_animation": case.clip_animation, "skin_animation": case.skin_animation,
         "frames": case.frames.tolist(), "source_frames": case.source_frames.tolist(),
         "window": None if case.window is None else [int(x) for x in case.window], "floor": case.floor,
         "sha256": {k: sha256(v) for k, v in named.items()},
@@ -69,7 +71,7 @@ def build(data_name: str, rig: str, clip: str | None, out: Path, all_frames: boo
     ``floor`` swaps the stages for the source clip alone, written onto the rest asset with no
     preparation: what the writer and reader cost with nothing of the pipeline in between."""
     data = load_data(data_name)
-    skin = rig_skin(data, rig)
+    skin = rig_take(data, rig)
     stage = out / f".stage_{rig}"
     # a failed earlier build leaves one
     shutil.rmtree(stage, ignore_errors=True)
@@ -79,33 +81,35 @@ def build(data_name: str, rig: str, clip: str | None, out: Path, all_frames: boo
     shutil.move(stage / rig, run)
     stage.rmdir()
     record = RigRecord.load(Path(data.paths.root), rig, rigs_dir=Path(data.paths.rigs))
+    suffix = record.asset.suffix
     if floor:
         manifest = SkeletonManifest.load(record.rigs_dir / rig / "manifest.yaml")
         anim = SOURCES.build(data.source).clip(data, manifest, action).anim
-        for stale in (*(run / f"{s}.fbx" for s in STAGES), *run.glob("*.bvh")):
+        for stale in (*(run / f"{s}{suffix}" for s in STAGES), *run.glob("*.bvh")):
             stale.unlink()
-        FBX.from_animation(anim, record.asset, fixed=record.fixed).write(run / "floor.fbx", embed_textures=True)
+        write_scene(anim, record.asset, run / f"floor{suffix}", fixed=record.fixed)
     stages = ("floor",) if floor else STAGES
     if not floor:
-        write_zero(record, run / f"{ZERO}.fbx")
-    scene = FBX.read(run / f"{stages[-1]}.fbx")
+        write_zero(record, run / f"{ZERO}{suffix}")
+    scene = open_scene(run / f"{stages[-1]}{suffix}")
     world = scene.world()
     scene.close()
     frames = np.arange(len(world)) if all_frames else sample_frames(world, load_config()["n_frames"])
-    source = FBX.read(run / "1_source.fbx")
-    # not `frames()`: a vendor file's time span can end one key early
-    first, last = source.key_range()
-    numbers = np.arange(round(first), round(last) + 1)
+    clip_take = Take(run / f"1_source{suffix}", index_takes(data, rig)[action].animation)
+    source = open_scene(clip_take)
+    numbers = frame_numbers(source)
     source.close()
     # The clip's recorded window, in the vendor file's frames; the floor file keeps every frame.
     window = None if floor else record.clip_params.get(action, {}).get("frames", {}).get("window")
+    if floor and is_glb(clip_take.path):  # a written file counts from frame 0, a vendor GLB's keys need not
+        window = (0, len(numbers), 1)
     window = None if window is None else tuple(int(x) for x in window)
     numbers = numbers[slice(*window)] if window is not None else numbers
     if len(numbers) != len(world):
         raise ValueError(f"{rig} {action}: the clip's window holds {len(numbers)} frames, the file {len(world)}")
     files = stages + (() if floor else (ZERO,))
-    case = Case(data_name, rig, action, {s: run / f"{s}.fbx" for s in files}, run / "1_source.fbx", skin,
-                frames, numbers[frames], window, floor)
+    case = Case(data_name, rig, action, {s: run / f"{s}{suffix}" for s in files}, clip_take.path, skin.path,
+                frames, numbers[frames], window, floor, clip_animation=clip_take.animation, skin_animation=skin.animation)
     _write_case(run, case, {})
     return run
 
@@ -134,14 +138,14 @@ def judge(run: Path, accept_changed: bool = False, sheets: bool = True) -> Repor
                      "changed_since_build": changed, "built_by": meta["commit"], "verifier": commit(),
                      "host": os.environ.get("HOSTNAME", "unknown")})
     cfg = load_config() | {"limits": yaml.safe_load((CONFIG / "limits.yaml").read_text()) or {}}
-    # a BVH has no mesh: the joints decide
-    if case.files.get("file", Path()).suffix == ".bvh":
-        report.run["not_applicable"] = ("C1, C2a, C6, C7-sheets: no mesh in this input; B3-mesh: needs a pipeline BVH in the asset's frames (bvh_checks with a case); C5: reads FBX files, not BVH; "
+    if case.files.get("file", Path()).suffix == ".bvh":  # a BVH has no mesh: the joints decide
+        kind = "GLB" if is_glb(case.skin_fbx) else "FBX"
+        report.run["not_applicable"] = ("C1, C2a, C6, C7-sheets: no mesh in this input; B3-mesh: needs a pipeline BVH in the asset's frames (bvh_checks with a case); C5: reads " + kind + " files, not BVH; "
                                         "C2b, C3, C4: a file has no source clip or stages"
-                                        + ("; B1-layout: the source is an FBX, no user BVH layout to match" if case.skin_fbx.suffix != ".bvh" else ""))
+                                        + (f"; B1-layout: the source is {'a' if kind == 'GLB' else 'an'} {kind}, no user BVH layout to match" if case.skin_fbx.suffix != ".bvh" else ""))
         file = case.files["file"]
-        report.checks += bvh_checks(file, case.skin_fbx, case.skin_fbx.suffix.lstrip(".") or "fbx", None, cfg,
-                                    None if case.run is None else case.run / "blender" / "file.npz")
+        report.checks += bvh_checks(file, case.skin_fbx, case.skin_fbx.suffix.lstrip(".").lower() or "fbx", None, cfg,
+                                    None if case.run is None else case.run / "blender" / "file.npz", case.skin_animation)
         apply_allowances(report, yaml.safe_load((CONFIG / "allowances.yaml").read_text()) or {})
         report.write(run)
         return report
@@ -200,7 +204,14 @@ def _c5(case: Case, cfg: dict, run: dict, generated: str | None = None) -> list[
         return [Check(f"C5-{k}", Status.NOT_RUN, None, note="needs a file under test") for k in (*C5, "joints", "stability")]
     if not (case.data_name and case.rig):
         return [Check(f"C5-{k}", Status.NOT_RUN, None, note="needs --rig and --data for the rig's vendor limits") for k in (*C5, "joints", "stability")]
-    out = c5_sanity(path, case.rig, rig_limits(case.data_name, case.rig, cfg), run)
+    try:
+        limits = rig_limits(case.data_name, case.rig, cfg)
+    except Exception as error:  # a GLB rig whose bind or records cannot be read has no limits
+        if not is_glb(path):
+            raise
+        out = [Check(f"C5-{k}", Status.NOT_RUN, None, note=f"no limits: {type(error).__name__}: {error}") for k in (*C5, "joints")]
+    else:
+        out = c5_sanity(path, case.rig, limits, run)
     if "file" in case.files and generated is None:
         return out + [Check("C5-stability", Status.NOT_RUN, None, note="no clip to compare with: pass --clip CLIP.npz (the generator's output)")]
     data = load_data(case.data_name)
@@ -209,16 +220,37 @@ def _c5(case: Case, cfg: dict, run: dict, generated: str | None = None) -> list[
     return out + [c5_stability(path, RigRecord.load(root, case.rig, rigs_dir=Path(data.paths.rigs)), prepared, data, cfg)]
 
 
-def _vendor_clip(file: Path, data, rig: str) -> Path | None:
-    """The rig's FBX clip a vendor BVH was exported with (same action name), the source its joints compare with."""
-    action = file.stem.lstrip("_")
-    return next((Path(data.paths.raw) / "source" / f for r, a, f in fbx_index(data.source.index) if (r, a) == (rig, action)), None)
+def _vendor_clip(file: Path, data, rig: str) -> Take | None:
+    """The rig's vendor clip a BVH was exported with (same action name), the source its joints compare with."""
+    return index_takes(data, rig).get(file.stem.lstrip("_"))
+
+
+def _reference_take(file: Path, reference: Path | None, data_name: str, rig: str) -> Take:
+    """The vendor file ``file`` is judged against, and which clip of a GLB: the rig's rest clip, or for a BVH its own
+    vendor clip. A GLB nobody else knows gives its first clip (its mesh, skin and binds hold for all of them), but a BVH,
+    which compares joints, needs its own: the one named like it. None is left for `judge` to report."""
+    bvh, known = file.suffix == ".bvh", []
+    if reference is None or (is_glb(reference) and data_name and rig):
+        data = load_data(data_name)
+        known = [t for t in (_vendor_clip(file, data, rig) if bvh else None, rig_take(data, rig)) if t is not None]
+    if reference is None:
+        return known[0]
+    if not is_glb(reference):
+        return Take(reference)
+    same = next((t for t in known if t.path.is_file() and t.path.samefile(reference)), None)
+    if same is not None:
+        return Take(reference, same.animation)
+    try:
+        takes = GLB.read(reference, animation=None).takes()
+    except Exception:  # noqa: BLE001 - judge reports an unreadable reference
+        return Take(reference)
+    if bvh and len(takes) > 1:
+        return Take(reference, takes.get(file.stem.lstrip("_")))
+    return Take(reference, next(iter(takes.values()), None))
 
 
 def file_case(file: Path, reference: Path | None, out: Path, data_name: str = "", rig: str = "", clip: Path | None = None) -> Path:
-    if reference is None:
-        data = load_data(data_name)
-        reference = (file.suffix == ".bvh" and _vendor_clip(file, data, rig)) or rig_skin(data, rig)
+    source = _reference_take(file, reference, data_name, rig)
     run = out / f"{file.stem}_{hashlib.sha256(str(file.resolve()).encode()).hexdigest()[:8]}"
     run.mkdir(parents=True, exist_ok=True)
     try:
@@ -226,14 +258,15 @@ def file_case(file: Path, reference: Path | None, out: Path, data_name: str = ""
         if file.suffix == ".bvh":
             frames = np.unique(np.linspace(0, len(BVH.read(file).rotations) - 1, load_config()["n_frames"]).round().astype(int))
         else:
-            scene = FBX.read(file)
+            scene = open_scene(file)
             try:
                 frames = sample_frames(scene.world(), load_config()["n_frames"])
             finally:
                 scene.close()
     except Exception:  # noqa: BLE001 - judge reports an unreadable file
         frames = np.zeros(0, dtype=int)
-    _write_case(run, Case(data_name, rig, file.stem, {"file": file}, reference, reference, frames, frames),
+    _write_case(run, Case(data_name, rig, file.stem, {"file": file}, source.path, source.path, frames, frames,
+                          clip_animation=source.animation, skin_animation=source.animation),
                 {} if clip is None else {"generated": str(clip), "generated_sha256": sha256(clip)})
     return run
 
@@ -250,8 +283,8 @@ def main() -> None:
     b.add_argument("--floor", action="store_true", help="the source clip alone on the rest asset, to measure the float floor")
     b.add_argument("--out", type=Path, default=Path("tmp/verify"))
     f = sub.add_parser("file")
-    f.add_argument("file", type=Path)
-    f.add_argument("--reference", type=Path)
+    f.add_argument("file", type=Path, help="an FBX, GLB or BVH")
+    f.add_argument("--reference", type=Path, help="the vendor file it is judged against, in the same format (a BVH: any of the three)")
     f.add_argument("--rig")
     f.add_argument("--data")
     f.add_argument("--clip", type=Path, help="the generator's clip (.npz) the file should be, for C5-stability")

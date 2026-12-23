@@ -212,7 +212,8 @@ def build_skeleton(config: BuildConfig, rig: str) -> None:
 def build_stats(config: BuildConfig, rig: str) -> None:
     """The one schema-dependent artefact."""
     manifest = config.manifest(rig)
-    with np.load(config.rig_out / rig / "skeleton.npz", allow_pickle=True) as data:
+    out = config.rig_out / rig
+    with np.load(out / "skeleton.npz", allow_pickle=True) as data:
         still = load_still(data)
         rules = load_rules(data)
     arrays, spec = [], None
@@ -229,8 +230,13 @@ def build_stats(config: BuildConfig, rig: str) -> None:
 
     if spec is None:
         raise ValueError(f"{rig}: no prepared clips, so no statistics to fit")
+    if sum(len(a) for a in arrays) == 0:
+        # An earlier build's file would be read as this build's, so it goes first.
+        (out / "stats.npz").unlink(missing_ok=True)
+        raise ValueError(
+            f"{rig}: no training clip: none of its clips has the two frames a velocity needs, so no statistics to fit"
+        )
 
-    out = config.rig_out / rig
     out.mkdir(parents=True, exist_ok=True)
     Normalizer.fit(arrays, spec, list(config.normalize)).save(out / "stats.npz")
 
@@ -334,7 +340,8 @@ def build_all(
     shape, and that disagreement must not spread further): `build_clips`
     raises and aborts its rig; `build_skeleton` returns a warning string for a
     non-fatal condition instead of raising; `build_stats` raises `ValueError`
-    on an empty rig. All of that is caught here, per rig, and sorted into
+    on an empty rig, or on one with no clip of two frames. All of that is
+    caught here, per rig, and sorted into
     `result.warnings` (non-fatal, every artefact for that rig still written)
     or `result.failures` (that rig produced no artefact for the step that
     raised). `build_index` is not per-rig, so its own failure is caught once,

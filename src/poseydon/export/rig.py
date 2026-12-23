@@ -14,6 +14,7 @@ canonical space by `RigRecord.placement`.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,6 +28,20 @@ from poseydon.core.animation import Animation, RigidBodyAnimation
 from poseydon.core.rotations import QUAT_IDENTITY
 from poseydon.core.skeleton import SkeletonManifest, resolve
 from poseydon.features.reduce import build_reduction, invert_reduction, load_rules, load_still
+
+
+def in_order(anim: Animation, names: Sequence[str]) -> Animation:
+    """``anim`` with its joints in the order of ``names``, or unchanged when its joints are not those of ``names``."""
+    names = tuple(names)
+    # A corpus with `bfs_order` records its joints as the BVH reads back, depth first; the chain returns them
+    # breadth first, and `apply_reduction` compares ordered names, so its caller has to order the joints first.
+    if tuple(anim.names) != names and set(anim.names) == set(names):
+        take = [anim.names.index(name) for name in names]
+        parents = [names.index(anim.names[anim.parents[j]]) if anim.parents[j] >= 0 else -1 for j in take]
+        anim = Animation(anim.rotations[:, take], anim.translations[:, take], anim.offsets[take],
+                         np.array(parents, dtype=np.int32), names, anim.fps)
+    return anim
+
 
 @dataclass
 class RigRecord:
@@ -128,12 +143,13 @@ class RigRecord:
         recorded yaw and, on a clip of its length, the motion of the joints
         `prune_unskinned` removed and the joint translation `enforce_rigid`
         dropped (unless ``rigid``). Without it, the rig-level facing (the rest
-        pose's), those joints at their bind and rigid bones.
+        pose's), those joints at their bind and rigid bones. A prepared clip's joints are taken by name, in any
+        order, so what `prepare` returns can be passed as it is.
         """
         if tuple(anim.names) == self._model_names:
             current = self.expand(anim)
-        elif tuple(anim.names) == tuple(self.reduction.source_names):
-            current = anim
+        elif set(anim.names) == set(self.reduction.source_names):
+            current = in_order(anim, self.reduction.source_names)
         else:
             raise ValueError(f"{self.rig}: animation is neither the model view nor the prepared rig")
         params = self.params_for(facing_from)

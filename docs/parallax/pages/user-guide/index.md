@@ -233,8 +233,83 @@ A velocity needs two frames, so features are one frame shorter than the clip. Th
 last pose for one more frame, and the length stays the same.
 
 A rig made from files fits its statistics on the clips it gets. It stands the character on its lowest joint,
-because files alone hold no mesh cache. To use a model trained on a prepared corpus, load the rig from that corpus
-with `Rig.load`.
+because files alone hold no mesh cache. A corpus can stand it on its mesh, at another height. For a model trained on such
+a corpus, load the rig from that corpus with `Rig.load`.
+
+A trained model makes new motion for your character. A checkpoint is the file that training saves. A
+`MotionPipeline` needs only that file and the files of the character.
+
+```python
+from pathlib import Path
+from poseydon import MotionPipeline
+
+folder = Path("character")
+pipe = MotionPipeline.from_checkpoint("model.ckpt")
+rig = pipe.rig(folder / "rest.bvh", sorted(folder.glob("*.bvh")), folder / "manifest.yaml")
+
+motion = pipe.generate(rig, frames=60, seed=0)
+clip = rig.restore(motion)
+```
+
+The checkpoint records how its corpus was prepared. `pipe.rig` prepares the character the same way.
+
+- `motion` stands on the joints the model sees. `rig.restore` brings it onto the source rig.
+- Nothing is written to disk.
+- The same seed gives the same clip.
+- `poseydon sample` gives that clip too. It needs the same sampler and one sample. The rig must hold the statistics of the corpus.
+
+Some characters and checkpoints need more:
+
+- Some preparation chains read the skin of a character, as the chains of UniMate and Objaverse do. Load such a
+  character from its prepared corpus with `Rig.load`.
+- Import a component of your own before you call `from_checkpoint`.
+- A checkpoint from before the chain was recorded needs `prepare=`.
+- A checkpoint that was trained with joint names needs `joint_names=`. It is an `.npz` file with `names` and
+  `embeddings`, one row for each joint. `configs/train.yaml` trains with joint names by default.
+- Contact thresholds decide when a foot touches the ground. When a dataset sets its own, give them to `Rig.load` as
+  `contact=`.
+- AnyTop generates motion. MoDiffAE does not.
+
+The next example trains a model in your own loop. Unlike the example before it, it reads a prepared corpus.
+
+```python
+import torch
+from poseydon.data.collate import collate
+from poseydon.data.dataset import MotionDataset
+from poseydon.losses import GeodesicLoss, SimpleLoss
+from poseydon.models import AnyTop
+from poseydon.process import GaussianDiffusion
+from poseydon.training.task import MotionTask
+
+dataset = MotionDataset.from_corpus("corpus")
+losses = [("simple", 1.0, SimpleLoss()), ("geodesic", 1.0, GeodesicLoss())]
+task = MotionTask(AnyTop(dataset.spec.dim), GaussianDiffusion(), losses)
+optimizer = torch.optim.AdamW(task.parameters(), lr=1e-4)
+for batch in torch.utils.data.DataLoader(dataset, batch_size=4, shuffle=True, collate_fn=collate):
+    optimizer.zero_grad()
+    task(batch).backward()
+    optimizer.step()
+```
+
+The folder `corpus` is the prepared corpus. It is `paths.root` of the data config that `poseydon prepare` reads.
+The loop goes once through the clips of the split `train`.
+
+Each part is a plain object, so your own model, process or loss takes its place.
+
+The call `task(batch)` gives the total loss, and `task.compute_losses(batch)` gives each term. Before the first
+step, `task.setup_checks(batch)` finds a missing model input or a missing feature block.
+
+To keep the weights, call `torch.save(task.model.state_dict(), ...)`. To load them, call
+`model.load_state_dict(torch.load(...))`. `poseydon sample` does not read such a file, because it takes a checkpoint
+of `poseydon train`.
+
+This loop differs from `poseydon train`:
+
+- `from_corpus` leaves out the augmentations and the joint names that `configs/train.yaml` uses.
+- `from_corpus` leaves out the blacklist of a dataset, so on Objaverse it reads clips that `poseydon train` drops.
+- To drop the characters and clips you name, pass `index=CorpusIndex.load(...).without(...)`.
+- The loop draws each clip once, and `poseydon train` draws each character equally often.
+- The optimizer keeps PyTorch's own weight decay, and `configs/train.yaml` sets it to 0.
 
 ## Follow one clip, chapter by chapter { data-kicker="How to read this guide" }
 

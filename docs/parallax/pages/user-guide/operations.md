@@ -150,3 +150,6 @@ rows:
 
 Two more facts a reader meets early. Sampling with no checkpoint runs an untrained model with only
 a warning. A retargeted clip is one frame shorter than its source.
+
+Generation also runs from your own Python, with `MotionPipeline.generate`. It returns the clip in memory.
+See [the same path in your own Python](index.md#own-python).

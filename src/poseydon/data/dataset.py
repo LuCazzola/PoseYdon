@@ -12,8 +12,15 @@ import numpy as np
 from poseydon.augment.base import Augmentation, AugmentPipeline
 from poseydon.build.index import ClipRecord, CorpusIndex
 from poseydon.conditioners.base import Conditioner
+from poseydon.conditioners.skeleton import NormalizationStats, TPose, Topology
 from poseydon.core.animation import RigidBodyAnimation
-from poseydon.core.skeleton import ResolvedSkeleton, SkeletonManifest, contact_defaults, resolve
+from poseydon.core.skeleton import (
+    DEFAULT_CONTACT,
+    ResolvedSkeleton,
+    SkeletonManifest,
+    contact_defaults,
+    resolve,
+)
 from poseydon.core.spec import FeatureSpec
 from poseydon.data.normalize import Normalizer
 from poseydon.data.window import RandomCrop, Window
@@ -32,7 +39,7 @@ from poseydon.features.reduce import (
 class ClipView:
     """What a conditioner sees for one item."""
 
-    record: ClipRecord
+    record: ClipRecord | None  # None for a rig with no corpus index behind it (`poseydon.pipeline`)
     anim: RigidBodyAnimation
     resolved: ResolvedSkeleton
     normalizer: Normalizer
@@ -117,6 +124,29 @@ class MotionDataset:
             frames = record.n_frames - self._frame_cost
             for window_index in range(self.window.count(frames)):
                 self._plan.append((clip_index, window_index))
+
+    @classmethod
+    def from_corpus(
+        cls, corpus: str | Path, *, index: CorpusIndex | None = None, split: str | None = "train",
+        conditioners: Sequence[Conditioner] | None = None, contact: Mapping | None = DEFAULT_CONTACT, **options,
+    ) -> MotionDataset:
+        """A dataset from the folder `poseydon prepare` writes.
+
+        The corpus keeps its rigs in `rigs/` and its index in `index.jsonl`; `index=None` reads that file.
+        `conditioners=None` gives `Topology`, `TPose` and `NormalizationStats`: what AnyTop needs, and what a
+        loss needs to undo the normalization. A dataset with its own contact thresholds passes `contact=`.
+        `options` are the other arguments of `MotionDataset` (`features`, `window`, `augmentations`, `seed`).
+
+        It leaves out what `poseydon train` takes from a config: the augmentations, the joint names and the
+        blacklist of the dataset (`data.filter.blacklist`). To drop clips, pass
+        `index=CorpusIndex.load(...).without(skeletons=..., clips=...)`.
+        """
+        corpus = Path(corpus)
+        if index is None:
+            index = CorpusIndex.load(corpus / "index.jsonl")
+        if conditioners is None:
+            conditioners = [Topology(), TPose(), NormalizationStats()]
+        return cls(index, corpus, corpus / "rigs", split=split, conditioners=conditioners, contact=contact, **options)
 
     def __len__(self) -> int:
         return len(self._plan)

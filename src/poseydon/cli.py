@@ -173,6 +173,30 @@ def _export(args: argparse.Namespace) -> int:
     print(f"wrote {out}")
     return 0
 
+
+def _judge(args: argparse.Namespace) -> int:
+    import json
+
+    from poseydon.api import judge
+    from poseydon.core.registry import import_custom
+    from poseydon.core.skeleton import ManifestError
+
+    import_custom(args.custom_imports)
+    try:
+        verdicts = judge(args.clips, args.corpus, args.rig, layout=args.layout, representation=args.representation,
+                         rigs_dir=args.rigs_dir)
+        lines = "".join(json.dumps(v) + "\n" for v in verdicts)
+        if args.out is None:
+            sys.stdout.write(lines)
+        else:
+            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.out).write_text(lines, encoding="utf-8")
+    except (LookupError, ValueError, OSError, ManifestError) as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    return 0 if all(v["pass"] for v in verdicts) else 1
+
+
 def registries() -> dict:
     """Every registry the library defines, under the name `poseydon list` prints it by."""
     from poseydon.augment import AUGMENTATIONS
@@ -186,6 +210,7 @@ def registries() -> dict:
     from poseydon.features import FEATURES
     from poseydon.features.reconstruct import RECONSTRUCTORS
     from poseydon.features.reduce import REDUCE
+    from poseydon.judge import JUDGES
     from poseydon.losses import LOSSES
     from poseydon.models import MODELS
     from poseydon.ops import OPERATIONS
@@ -215,6 +240,7 @@ def registries() -> dict:
         "ik_terms": IK_TERMS,
         "solvers": SOLVERS,
         "schedules": SCHEDULES,
+        "judges": JUDGES,
     }
 
 
@@ -334,6 +360,25 @@ def main(argv: list[str] | None = None) -> int:
     export.add_argument("--custom_imports", action="append", default=None, metavar="MODULE",
                    help="a module to import first, so the components it registers are known (repeatable)")
     export.set_defaults(func=_export)
+
+    judge = sub.add_parser("judge", help="say whether generated clips are acceptable, with no reference clip")
+    judge.add_argument("clips", nargs="+", help="`.anim.npz` files of `sample` or `retarget`, or BVH files of `export`")
+    judge.add_argument("--corpus", required=True, help="the prepared corpus the rig is in (a data config's paths.root)")
+    judge.add_argument("--rigs-dir", default=None,
+                       help="the folder of the rig records (a data config's paths.rigs); default <corpus>/rigs")
+    judge.add_argument("--rig", default=None, help="the clips' rig; default: the one each file's name or folder gives")
+    judge.add_argument("--representation", choices=("prepared", "source"), default=None,
+                       help="the space the clips stand in, as `export` names it; default: found from each file")
+    judge.add_argument(
+        "--layout",
+        choices=("rot6d_joint", "rot6d_bone"),
+        default="rot6d_joint",
+        help="the rotation block the model was trained with; it decides which joints its output has",
+    )
+    judge.add_argument("--out", default=None, help="a file for the verdicts, one JSON line each; default: standard output")
+    judge.add_argument("--custom_imports", action="append", default=None, metavar="MODULE",
+                   help="a module to import first, so the components it registers are known (repeatable)")
+    judge.set_defaults(func=_judge)
 
     listing = sub.add_parser("list", help="show the components available by name")
     listing.add_argument("kind", nargs="?", default=None)

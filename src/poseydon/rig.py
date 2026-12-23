@@ -18,9 +18,9 @@ from poseydon.build.prepare import RigEvidence
 from poseydon.build.run import chain_for
 from poseydon.core.animation import Animation, RigidBodyAnimation
 from poseydon.core.rotations import QUAT_IDENTITY
-from poseydon.core.skeleton import SkeletonManifest, contact_defaults, resolve
+from poseydon.core.skeleton import DEFAULT_CONTACT, SkeletonManifest, contact_defaults, resolve
 from poseydon.data.normalize import BlockPolicy, Normalizer
-from poseydon.export.rig import RigRecord
+from poseydon.export.rig import RigRecord, in_order
 from poseydon.features import DEFAULT_FEATURES, extract_features
 from poseydon.features.recover import features_to_anim
 from poseydon.features.reduce import (
@@ -38,11 +38,10 @@ from poseydon.io.bvh import BVH
 
 __all__ = ["PreparedClip", "Rig"]
 
-#: The chain, contact thresholds and normalization of `configs/build.yaml`, with one difference: `ground` stands the
+#: The chain and normalization of `configs/build.yaml`, with one difference: `ground` stands the
 #: rig on its lowest joint, not on its mesh, which only a prepared corpus caches.
 DEFAULT_PREPARE = ("up_axis", "rest_relative", "promote_root", "enforce_rigid", "face_rest_axis", "face_axis",
                    "centre_xz", "scale", "ground")
-DEFAULT_CONTACT = {"max_height": 0.30, "max_speed": 0.044721359549995794}
 DEFAULT_NORMALIZE = (BlockPolicy("foot_contact", center=False, scale="none"),)
 
 _NO_CLIPS = "a Rig fits its normalization statistics from its clips: give at least one clip of two frames or more"
@@ -63,23 +62,10 @@ def _skeleton(offsets: np.ndarray, parents: np.ndarray, names: Sequence[str], fp
         parents=np.asarray(parents).astype(np.int32), names=tuple(names), fps=fps)
 
 
-def _in_order(anim: Animation, names: Sequence[str]) -> Animation:
-    """``anim`` with its joints in the order of ``names``, or unchanged when its joints are not those of ``names``."""
-    names = tuple(names)
-    # A corpus with `bfs_order` records its joints as the BVH reads back, depth first; the chain returns them
-    # breadth first, and `apply_reduction` and `RigRecord.restore` compare ordered names.
-    if tuple(anim.names) != names and set(anim.names) == set(names):
-        take = [anim.names.index(name) for name in names]
-        parents = [names.index(anim.names[anim.parents[j]]) if anim.parents[j] >= 0 else -1 for j in take]
-        anim = Animation(anim.rotations[:, take], anim.translations[:, take], anim.offsets[take],
-                         np.array(parents, dtype=np.int32), names, anim.fps)
-    return anim
-
-
 def _reduced(anim: Animation, reduction: JointReduction) -> RigidBodyAnimation:
     """``anim`` made rigid, in the record's joint order, then reduced."""
     return apply_reduction(
-        _in_order(anim, reduction.source_names).as_rigid_body(joint_translation="drop"), reduction)
+        in_order(anim, reduction.source_names).as_rigid_body(joint_translation="drop"), reduction)
 
 
 @dataclass(frozen=True)
@@ -92,6 +78,8 @@ class Rig:
     normalizer: Normalizer
     #: The reduced rest skeleton.
     template: RigidBodyAnimation
+    #: The rest pose in the standard form, every joint, where the character stands.
+    rest: PreparedClip
     blocks: tuple[str, ...] = DEFAULT_FEATURES
 
     @classmethod
@@ -136,7 +124,8 @@ class Rig:
             prepared, _ = chain.apply(anim, resolve(manifest, anim.names), params)
             return prepared.as_rigid_body(joint_translation="drop")
 
-        standard_rest = standard(rest)
+        rest_clip = PreparedClip(*chain.apply(rest, resolve(manifest, rest.names), params))
+        standard_rest = rest_clip.anim.as_rigid_body(joint_translation="drop")
         standard_clips = [standard(clip) for clip in clips]
         # The arguments of `build_skeleton` (`poseydon.build.pipeline`), so a corpus and a `Rig` reduce alike.
         still = still_joints(
@@ -162,7 +151,7 @@ class Rig:
 
         reduced = _reduced(standard_rest, reduction)
         template = _skeleton(reduced.offsets, reduced.parents, reduced.names, clips[0].fps)
-        return cls(manifest, record, Normalizer.fit(arrays, spec, list(normalize)), template, tuple(blocks))
+        return cls(manifest, record, Normalizer.fit(arrays, spec, list(normalize)), template, rest_clip, tuple(blocks))
 
     @classmethod
     def load(
@@ -174,13 +163,21 @@ class Rig:
         contact: Mapping | None = DEFAULT_CONTACT,
         rigs_dir: str | Path | None = None,
     ) -> Rig:
-        """A `Rig` from a prepared corpus, with the statistics its models are trained on."""
+        """A `Rig` from a prepared corpus, with the statistics its models are trained on.
+
+        A rig with no statistics, or with statistics that are not finite because it has no training clip, raises.
+        """
         corpus = Path(corpus)
         rigs_dir = Path(rigs_dir) if rigs_dir is not None else corpus / "rigs"
         record = RigRecord.load(corpus, rig, layout=reduction_layout(blocks), rigs_dir=rigs_dir)
         # Without it the chain is empty, and `prepare` would return the raw clip.
         if not (rigs_dir / rig / "preproc.npz").is_file():
             raise FileNotFoundError(rigs_dir / rig / "preproc.npz")
+        stats = rigs_dir / rig / "stats.npz"
+        if not stats.is_file():
+            raise FileNotFoundError(
+                f"{rig}: no statistics at {stats}: stage 2 did not run for this rig or refused it, and `poseydon prepare` says why"
+            )
         folder = corpus / "clips" / rig
         first = next(iter(sorted(folder.glob("*.npz"))), None)
         if first is None:
@@ -189,11 +186,19 @@ class Rig:
             fps = float(data["fps"])
         with np.load(rigs_dir / rig / "skeleton.npz", allow_pickle=True) as data:
             full = _skeleton(data["offsets"], data["parents"], [str(n) for n in data["names"]], fps)
+            rest_action = str(data["rest_action"])
+        normalizer = Normalizer.load(stats)
+        # A corpus built before stage 2 refused such a rig still holds the file.
+        if not (np.isfinite(normalizer.mean).all() and np.isfinite(normalizer.std).all()):
+            raise ValueError(
+                f"{rig}: its statistics are not finite, because it has no training clip (a clip of two frames or more) in {corpus}"
+            )
         return cls(
             SkeletonManifest.load(rigs_dir / rig / "manifest.yaml", contact_defaults(contact)),
             record,
-            Normalizer.load(rigs_dir / rig / "stats.npz"),
+            normalizer,
             apply_reduction(full, record.reduction),
+            PreparedClip(Animation.load(folder / f"{rest_action}.npz"), {}),
             tuple(blocks),
         )
 
@@ -226,6 +231,10 @@ class Rig:
             )
         return self.normalizer.normalize(features)
 
+    def rest_frame(self) -> np.ndarray:
+        """The normalized ``(joints, dim)`` features of the rest pose, which tell a model what the character looks like."""
+        return self.features(self.rest, keep_last=True)[0]
+
     def recover(self, features: np.ndarray, *, like: PreparedClip | None = None) -> RigidBodyAnimation:
         """Features back to motion on the reduced skeleton.
 
@@ -250,7 +259,6 @@ class Rig:
         With ``like``, it takes that clip's own facing and joint translation. The joint translation comes back only on
         a clip of ``like``'s own frame count, as `RigRecord.restore` does it.
         """
-        anim = _in_order(anim, self.record.reduction.source_names)
         if like is None:
             return self.record.restore(anim)
         return dataclasses.replace(self.record, clip_params={"like": like.params}).restore(anim, facing_from="like")

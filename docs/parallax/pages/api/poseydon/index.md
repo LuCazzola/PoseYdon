@@ -3,7 +3,7 @@
 The API pages are the library's docstrings, rendered from `src/poseydon/`: one page per package,
 each with its modules. They say what each piece promises in its own words; the
 [User Guide](../../user-guide/index.md) says how the pieces fit and why. This page is the top-level
-package, with the command line, the config schemas and `Rig`.
+package, with each of its own modules.
 
 The public surface is what each package's `__all__` lists. Every package `__init__.py` declares one.
 The rule is that a name is public when `scripts/`, `tools/`, `tests/` or these docs use it, and internal
@@ -20,4 +20,8 @@ Some packages do not list every submodule the tooling imports yet (`poseydon.bui
 
 ::: poseydon.config
 
+::: poseydon.judge
+
 ::: poseydon.rig
+
+::: poseydon.pipeline

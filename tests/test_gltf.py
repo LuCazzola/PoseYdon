@@ -1,14 +1,23 @@
-"""The GLB reader and writer against a file built here from known numbers."""
+"""The GLB reader and writer against a file built here from known numbers, and the motion verifier
+(`scripts/verify_motion.py`) on the GLB rigs of `synthetic_glb`: green on a good clip, red on a broken one."""
 
 from __future__ import annotations
 
+from pathlib import Path
 
 import numpy as np
+import synthetic_glb
 from scipy.spatial.transform import Rotation
 from synthetic_glb import write_glb
 
-from poseydon.core.animation import Animation
+from poseydon.core.animation import Animation, RigidBodyAnimation
+from poseydon.export import RigRecord
+from poseydon.features.reduce import apply_reduction
 from poseydon.io.gltf import GLB
+from scripts.verify_motion import build, file_case, judge, load_config
+from tools.verify.bvh import bvh_checks
+from tools.verify.case import load_case
+from tools.verify.report import Report, Status
 
 
 def test_reader_gives_world_bind_takes_and_skin(tmp_path):
@@ -82,6 +91,19 @@ def test_reader_gives_world_bind_takes_and_skin(tmp_path):
     assert np.allclose(body.max_weight[1:4], [0.75, 0.25, 0]) and np.allclose(body.weight_sum[1:4], [2.25, 0.75, 0])
     assert np.allclose(eye.max_weight[1:4], [0, 0, 1])
 
+    # the skin whole, in the file's own skin space: no animation, no scene placement
+    skin, other = glb.skin_data()
+    assert (skin.mesh, other.mesh) == ("body", "eye") and skin.links == ("hip", "nub", "nub.001")
+    assert skin.points.shape == (3, 3) and skin.faces.tolist() == [[0, 1, 2]] and other.faces.shape == (0, 3)
+    assert np.allclose(skin.link_bind[:, :3, 3], [[0, 0, 0], [0, 50, 0], [0, 75, 0]])
+    assert np.allclose(skin.link_bind[:, :3, :3], np.eye(3)) and np.allclose(skin.mesh_bind, np.eye(4))
+    assert [i.tolist() for i in skin.indices] == [[0, 1, 2], [0, 1, 2], []]
+    assert [w.tolist() for w in skin.weights] == [[0.75] * 3, [0.25] * 3, []]
+    held = glb.inventory()
+    assert held.meshes == {"body": (3, 1, True), "eye": (2, 0, True)} and held.unweighted == {"body": 0, "eye": 0}
+    assert held.clusters["eye"] == ("hip", "nub", "nub.001") and held.frames == (0, 30)
+    assert (held.unit_cm, held.up_axis, held.fps, held.unsupported) == (100.0, "+Y", 30.0, ())
+
     # The writer: a clip on this file by node name reads back where it was put, at the nodes' own scale; the
     # undriven `nub.001` rides on `nub`; mesh, skin and node tree are the file's; the old takes' bytes are gone.
     swing = Rotation.from_euler("x", [[0], [30], [60]], degrees=True).as_quat()
@@ -96,3 +118,103 @@ def test_reader_gives_world_bind_takes_and_skin(tmp_path):
     assert np.allclose(world[:, 3, :3, 3], pos[:, 1] + Rotation.from_quat(rot[:, 1]).apply([0, 0.5, 0]), atol=1e-6)
     assert back.doc["meshes"] == glb.doc["meshes"] and all(np.array_equal(back.accessor(i), glb.accessor(i)) for i in (0, *range(5, 11)))
     assert "bufferView" not in back.doc["accessors"][2]
+
+
+def _status(report: Report, check: str, file: str | None = None) -> set[Status]:
+    return {c.status for c in report.checks if c.id == check and file in (None, c.where.get("file"))}
+
+
+def _edit(path: Path, index: int, change) -> None:
+    """Rewrite accessor ``index`` (float32) of ``path`` as ``change`` of its values."""
+    glb = GLB.read(path, animation=None)
+    accessor = glb.doc["accessors"][index]
+    at = glb.doc["bufferViews"][accessor["bufferView"]].get("byteOffset", 0) + accessor.get("byteOffset", 0)
+    data = change(glb.accessor(index).copy()).astype(np.float32).tobytes()
+    glb.blob = glb.blob[:at] + data + glb.blob[at + len(data):]
+    glb.write(path)
+
+
+def test_verifier_judges_a_glb_rig(tmp_path, request):
+    """A built round trip of a GLB rig is PASS, and each fault put in its files turns the check that owns it red.
+    No Blender here: C6 is NOT RUN, a side check that never enters the verdict."""
+    if request.config.getoption("--dataset") != synthetic_glb.NAME:
+        synthetic_glb.build()
+    name, root, raw = synthetic_glb.NAME, synthetic_glb.ROOT, synthetic_glb.RAW / "source" / "glb" / "Critter.glb"
+    run = build(name, "Critter", "Carried", tmp_path)
+    good = judge(run)
+    assert good.verdict is Status.PASS, good.summary()
+    assert {"C1", "C2a", "C2b-untraced", "C2b-rest", "C3-shape", "C3-placement", "C5-range", "C5-stretch", "C5-stability"} \
+        <= {c.id for c in good.checks if c.status is Status.PASS}
+    # a mirrored, unevenly scaled armature; one take in two animations
+    mirror = judge(build(name, "Mirror", "Turn", tmp_path))
+    assert mirror.verdict is Status.PASS, mirror.summary()
+
+    back, prepared = run / "4_roundtrip.glb", root / "clips" / "Critter" / "Carried.npz"
+    alone = judge(file_case(back, None, tmp_path / "file", name, "Critter", prepared))
+    assert alone.verdict is Status.PASS, alone.summary()
+    several = judge(file_case(back, raw, tmp_path / "several"))   # the vendor file holds every take of the rig
+    assert _status(several, "C1") == _status(several, "C2a") == {Status.PASS}, several.summary()
+    clip = load_case(run)
+    lines = bvh_checks(run / "1_source.bvh", clip.clip_fbx, "glb", None, load_config(), animation=clip.clip_animation)
+    assert {c.id: c.status for c in lines}["B2-joints"] is Status.PASS, lines
+
+    whole = back.read_bytes()
+    glb = GLB.read(back)
+    animation, skin = glb.doc["animations"][0], glb.doc["skins"][0]
+
+    def turn_a_joint(path: Path) -> None:
+        thigh = glb.names.index("LThigh")
+        channel = next(c for c in animation["channels"] if c["target"] == {"node": thigh, "path": "rotation"})
+        turn = Rotation.from_euler("x", 25, degrees=True)
+        _edit(path, animation["samplers"][channel["sampler"]]["output"], lambda q: (Rotation.from_quat(q) * turn).as_quat())
+
+    def move_a_bind(path: Path) -> None:
+        body = glb.skin_data()[0]
+        thigh = [glb.names[j] for j in skin["joints"]].index("LThigh")
+        assert len(body.indices[thigh])
+
+        def move(m):
+            m[thigh, 12:15] += [0.05 * np.ptp(body.points, axis=0).max(), 0, 0]
+            return m
+
+        _edit(path, skin["inverseBindMatrices"], move)
+
+    def remove_the_skin(path: Path) -> None:
+        scene = GLB.read(path)
+        del scene.nodes[scene.names.index("body")]["skin"]
+        scene.write(path)
+
+    def slow_the_keys(path: Path) -> None:
+        _edit(path, animation["samplers"][0]["input"], lambda t: t * 1.5)
+
+    def cut_in_half(path: Path) -> None:
+        path.write_bytes(whole[: len(whole) // 2])
+
+    PASS, FAIL, NOT_RUN = {Status.PASS}, {Status.FAIL}, Status.NOT_RUN
+    for fault, want in (
+        (turn_a_joint, {"C2b-untraced": FAIL, "C5-stability": FAIL, "C2a": PASS}),
+        (move_a_bind, {"C1": FAIL, "C2a": FAIL, "C2b-untraced": PASS}),
+        (remove_the_skin, {"C1": FAIL}),
+        (slow_the_keys, {"C1": FAIL}),
+        (cut_in_half, {"C1": FAIL}),
+    ):
+        fault(back)
+        report = judge(run, accept_changed=True, sheets=False)
+        found = {check: _status(report, check, "4_roundtrip" if check == "C2a" else None) for check in want}
+        assert found == want and report.verdict is Status.FAIL, f"{fault.__name__}: {report.summary()}"
+        if fault is remove_the_skin:   # the other mesh is still judged
+            assert NOT_RUN in _status(report, "C2a", "4_roundtrip")
+        if fault is turn_a_joint:   # the same file with no source clip
+            alone = judge(file_case(back, None, tmp_path / "turned", name, "Critter", prepared), sheets=False)
+            assert alone.verdict is Status.FAIL, alone.summary()
+        back.write_bytes(whole)
+
+    # the model view written 20 degrees off about +Y: the shape is right, the place is not
+    record = RigRecord.load(root, "Critter", rigs_dir=root / "rigs")
+    model = apply_reduction(RigidBodyAnimation.load(prepared).as_rigid_body(joint_translation="drop"), record.reduction)
+    placed, space = record.placement(model, facing_from="Carried")
+    off = np.eye(4)
+    off[:3, :3] = Rotation.from_euler("y", 20, degrees=True).as_matrix()
+    GLB.from_animation(placed, record.asset, off @ space, record.fixed).write(run / "3_model.glb")
+    report = judge(run, accept_changed=True, sheets=False)
+    assert _status(report, "C3-placement", "3_model") == FAIL and _status(report, "C3-shape", "3_model") == PASS, report.summary()
