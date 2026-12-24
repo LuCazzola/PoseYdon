@@ -296,7 +296,9 @@ def prepare_clips(data, rigs: list[str] | None = None) -> PrepareResult:
         result.frames += frames
         result.warnings.extend(warnings)
     if data.clips:
-        Path(data.paths.root, "dropped.json").write_text(json.dumps(result.dropped, indent=2, sort_keys=True) + "\n")
+        root = Path(data.paths.root)
+        root.mkdir(parents=True, exist_ok=True)
+        (root / "dropped.json").write_text(json.dumps(result.dropped, indent=2, sort_keys=True) + "\n")
     return result
 
 
