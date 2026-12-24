@@ -1,5 +1,6 @@
 """Run this repository's checks from azimuth.toml: the fast ones, or with --full the fast
-ones and then the full ones. Every command runs; the exit status is 1 if any failed."""
+ones and then the full ones. Every command runs; the exit status is 1 if any failed.
+A warning follows when the tests are large beside the code. It never changes the exit status."""
 
 from __future__ import annotations
 
@@ -20,6 +21,17 @@ def commands(full: bool) -> list[str]:
     return list(checks.get("fast", [])) + (list(checks.get("full", [])) if full else [])
 
 
+def warn_about_test_size() -> None:
+    sys.dont_write_bytecode = True  # the checks leave no __pycache__ in the repository
+    try:
+        import count_tests
+        text = count_tests.warning()
+    except Exception as e:  # a warning must never fail the checks
+        text = f"azimuth: the size of the tests was not counted: {e}"
+    if text:
+        print(text, file=sys.stderr)
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--full", action="store_true", help="also run the full checks")
@@ -31,7 +43,6 @@ def main() -> int:
         return 0
     if not todo:
         print("azimuth: no checks configured in .skills/azimuth/azimuth.toml", file=sys.stderr)
-        return 0
     failed = []
     for command in todo:
         start = time.monotonic()
@@ -39,6 +50,7 @@ def main() -> int:
         print(f"azimuth: {'ok  ' if code == 0 else 'FAIL'} {command}  ({time.monotonic() - start:.1f}s)", file=sys.stderr)
         if code != 0:
             failed.append(command)
+    warn_about_test_size()
     return 1 if failed else 0
 
 
