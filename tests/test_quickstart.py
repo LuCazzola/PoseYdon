@@ -2063,6 +2063,14 @@ def test_training_from_python(tmp_path, request, monkeypatch):
     assert script.returncode != 0 and str(empty) in script.stderr and "Traceback" not in script.stderr, _ended(script)
     assert not never.exists()
 
+    # Every character fails, the rigs stand outside a root that no file has made: the warnings come back (#378).
+    failed = in_python(tmp_path / "failed" / "corpus", tmp_path / "failed" / "rigs")
+    failed.data.clips = [{"type": "max_length", "frames": 300}]
+    result, built = api.prepare(failed, manifests=[{"skeleton": "Nobody", "facing": None}])
+    assert result.clips == 0 and len([w for w in result.warnings if w.startswith("Nobody: ")]) == 1, result.warnings
+    assert not built.failures
+    assert json.loads((tmp_path / "failed" / "corpus" / "dropped.json").read_text()) == {}
+
     with pytest.raises(ValueError, match="loader"):
         api.train(dataclasses.replace(made, data=python_config.data), out=tmp_path / "no_loader")
     assert not (tmp_path / "no_loader").exists()
