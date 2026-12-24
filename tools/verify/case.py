@@ -68,11 +68,18 @@ class LossRecord:
     reduction: tuple[str, ...] = ()
     # the source rig's joints; a GLB's other nodes stay as the asset has them
     joints: tuple[str, ...] = ()
+    # the vendor's rest-pose BVH that the asset's bones come from; None where they come from a bind
+    rest_pose: Path | None = None
+
+
+def _rest_pose_file(data, manifest, rig: str) -> Path | None:
+    return None if manifest.rest_pose is None else Path(data.paths.raw) / "source" / rig / manifest.rest_pose
 
 
 def loss_record(case: Case) -> LossRecord:
     """Read the rig's preparation and reduction records (the only place the verifier reads them)."""
     from poseydon.config import load_data  # noqa: PLC0415 - the SDK-free tools stay importable without it
+    from poseydon.core.skeleton import SkeletonManifest  # noqa: PLC0415 - the pipeline loads only when this runs
     from poseydon.export import RigRecord  # noqa: PLC0415 - the pipeline loads only when this runs
     from poseydon.features.reduce import load_still  # noqa: PLC0415 - the pipeline loads only when this runs
 
@@ -117,9 +124,12 @@ def loss_record(case: Case) -> LossRecord:
             if stage in record.params:
                 turn = Rotation.from_quat(np.asarray(record.params[stage]["rotation"])) * turn
         params["drop_still"]["turn"] = turn.as_matrix().tolist()
-    return LossRecord(stages, params, record.asset, None if getattr(data.source, "rest_asset", False) else case.skin_fbx,
+    rest_asset = getattr(data.source, "rest_asset", False)
+    manifest = SkeletonManifest.load(Path(data.paths.rigs) / case.rig / "manifest.yaml")
+    return LossRecord(stages, params, record.asset, None if rest_asset else case.skin_fbx,
                       tuple(rule.name for rule in record.reduction_rules),
-                      tuple(str(n) for n in record.rest["names"]) if record.rest else ())
+                      tuple(str(n) for n in record.rest["names"]) if record.rest else (),
+                      _rest_pose_file(data, manifest, case.rig) if rest_asset else None)
 
 
 def recorded_space(case: Case, stage: str) -> np.ndarray:
@@ -189,12 +199,11 @@ def zero_record(case: Case) -> ZeroRecord:
     with np.load(rigs / case.rig / "skeleton.npz", allow_pickle=True) as z:
         joints = tuple(str(n) for n in z["names"])
     record = RigRecord.load(root, case.rig, rigs_dir=rigs)
-    pose = None if manifest.rest_pose is None else Path(data.paths.raw) / "source" / case.rig / manifest.rest_pose
     return ZeroRecord(tuple(s.name for s in record.chain.stages),
                       rig_cache(root, case.rig) / REST_CACHE, joints,
                       tuple((p.right, p.left) for p in manifest.facing), manifest.extra_yaw_deg, manifest.up_axis,
                       None if stage is None else str(manifest.ground or stage.mode), record.fixed,
-                      record.placement(zero_clip(record))[1], pose)
+                      record.placement(zero_clip(record))[1], _rest_pose_file(data, manifest, case.rig))
 
 
 def rig_skin(data, rig: str) -> Path:
