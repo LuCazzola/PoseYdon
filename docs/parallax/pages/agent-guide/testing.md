@@ -130,8 +130,9 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   Each wrong thing in a slot is a `TypeError` that names the slot. `api.prepare` and `api.train` then write no file.
   A dataset prepared from Python objects, with no manifest file, holds the files of one prepared from YAML, and two
   training steps on each record the same recipe but for the corpus path. A manifest file that says something else
-  stays, a refused call writes nothing, no character is an error that names the folder, and training without a
-  `loader` is refused.
+  stays, a refused call writes nothing (an unknown action is refused after stage 1), no character is an error that names
+  the folder, and training without a `loader` is refused. A corpus with clips held out by `splits=` equals one whose
+  label files were edited by hand. Its training dataset leaves those clips out, and a refused `splits=` changes no file.
 - `test_getting_started`: every command and Python block of [Getting started](../user-guide/getting-started.md), in
   the page's order, from the built wheel in an empty folder. Only the `pip install` line is left out. The Python
   block has at most 25 lines. The exported BVH must have the joint names and the frame count that the page gives.

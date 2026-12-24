@@ -238,7 +238,8 @@ The docstring of each stage says what it does and what it gives back. This secti
       world transform at frame 0.
 - **One bad rig or label file does not stop a build** (`build_all`, `build_index`). A crash on one rig once ended a build of 73
   rigs halfway. The label file is read per clip for the same reason: the index is written once, after all rigs. A manifest
-  that does not load still costs the whole index.
+  that does not load still costs the whole index. A clip that `splits=` of `api.prepare` names is the exception: when its
+  label file cannot be read, or stage 1 did not write the clip, the call stops.
 ## Look at a clip
 
 - `scripts/build_stage_samples.py` writes one clip per rig at every stage. `1_source` is an independent reference: open it
