@@ -6,7 +6,8 @@
     clips = sample(load(SampleConfig, "sample", ["--data", "truebones"]), checkpoint=run / "checkpoints" / "last.ckpt")
     export(clips[0], corpus="data/truebones", rig="Dog", out="dog.bvh", representation="source")
 
-`prepare` also takes ``manifests=``, each character's manifest from code.
+`prepare` also takes ``manifests=``, each character's manifest from code, and ``splits=``, which holds clips out of
+training.
 
 `judge` takes ``.npz`` and ``.bvh`` clips; `calibrate` measures its thresholds on a corpus. `judge_checkpoint` generates
 clips from a checkpoint (`newest_checkpoint` finds one) and judges them; `counts` sums the verdicts per judge.

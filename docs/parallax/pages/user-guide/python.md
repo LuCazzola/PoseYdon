@@ -284,6 +284,9 @@ clips, build = api.prepare(config.CorpusConfig(data=data, features=features), ma
 - `prepare` writes each one to `corpus/rigs/<Rig>/manifest.yaml`. Thus the corpus is the same as one made from files.
 - A file there that says something else stays, and the call stops.
 - `prepare` also prepares the characters that the folder already holds. `rigs=` names fewer.
+- `splits={"Quad__turn": "test"}` holds the clip `turn` of `Quad` out of training, in its label file
+  `corpus/clips/<Rig>/<action>.yaml`. A split that you wrote there yourself stays: when the two differ, the call stops.
+- The statistics of a character still come from all its clips.
 - A call that finds no character is an error.
 - `clips.warnings` and `build.failures` say what went wrong, such as a joint name that the character does not have.
   Then correct the manifest and delete the written file.

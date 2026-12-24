@@ -1867,6 +1867,7 @@ def test_training_from_python(tmp_path, request, monkeypatch):
     from poseydon.data.normalize import BlockPolicy  # noqa: PLC0415 - only this test makes a config in Python
     from poseydon.losses import SimpleLoss  # noqa: PLC0415 - only this test makes a config in Python
     from poseydon.models import AnyTop  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.training.build import build_datamodule  # noqa: PLC0415 - only this test makes a config in Python
 
     monkeypatch.setenv("WANDB_MODE", "disabled")
     monkeypatch.delenv("WANDB_API_KEY", raising=False)
@@ -1952,11 +1953,35 @@ def test_training_from_python(tmp_path, request, monkeypatch):
     api.prepare(yaml_config, manifests=[biped, quad])
     assert [path.read_bytes() for path in written] == before, "a manifest that says the same was rewritten"
 
+    # Clips held out from Python: the files of label files edited by hand, and a key of the user's own stays.
+    for root in (from_yaml, from_python):
+        with (root / "clips" / "Quad" / "turn.yaml").open("a") as labels:
+            labels.write("text: a slow turn\n")
+    for label, split in (("Quad/turn", "test"), ("Biped/hop", "held out")):
+        path = from_yaml / "clips" / f"{label}.yaml"
+        labels = path.read_text()
+        assert "split: train" in labels, labels
+        path.write_text(labels.replace("split: train", f"split: {split}"))
+    api.prepare(yaml_config)
+    held = {"Quad__turn": "test", "Biped__hop": "held out"}
+    api.prepare(python_config, splits=held)
+    _same_files(from_python, from_yaml)
+    rows = [json.loads(line) for line in (from_python / "index.jsonl").read_text().splitlines()]
+    assert {row["clip_id"]: row["split"] for row in rows} == {
+        "Biped__walk": "train", "Biped__turn": "train", "Biped__hop": "held out", "Biped__idle": "train",
+        "Quad__walk": "train", "Quad__turn": "test", "Quad__hop": "train", "Quad__idle": "train"}
+    turn = from_python / "clips" / "Quad" / "turn.yaml"
+    assert yaml.safe_load(turn.read_text()) == {"action": "turn", "split": "test", "text": "a slow turn"}
+
     with_loader = dataclasses.replace(python_config.data, loader=made.data.loader)
     trainings = (
         ("yaml2", load(TrainConfig, "train", [*_train(ANYTOP), *at(from_yaml), "--trainer.max_steps", "2"])),
         ("python2", dataclasses.replace(made, data=with_loader, trainer=dataclasses.replace(made.trainer, max_steps=2))),
     )
+    for _, config in trainings:
+        records = build_datamodule(config).train_dataset.records
+        assert sorted(record.clip_id for record in records) == [
+            "Biped__idle", "Biped__turn", "Biped__walk", "Quad__hop", "Quad__idle", "Quad__walk"]
     runs = [api.train(config, out=tmp_path / name, progress_bar=False) for name, config in trainings]
     recipes = [read_recipe(run) for run in runs]
     assert [recipe["data"]["paths"].pop("root") for recipe in recipes] == [str(from_yaml), str(from_python)]
@@ -1975,6 +2000,29 @@ def test_training_from_python(tmp_path, request, monkeypatch):
             api.prepare(python_config, manifests=[other, dataclasses.replace(quad, **{field: value})])
         assert all(part in str(error.value) for part in ("Quad", str(kept), field)), str(error.value)
         assert kept.read_bytes() == text and not new.exists(), field
+
+    # A refused `splits=` leaves the label files; what can be known before stage 1 writes no manifest either.
+    before = files_of(from_python)
+    for splits, kind, says, rigs, given in (
+        (["Quad__turn"], TypeError, ("mapping",), None, [other]),
+        ({"Quad__walk": None}, TypeError, ("Quad__walk",), None, [other]),
+        ({"Quad__walk": ""}, TypeError, ("Quad__walk",), None, [other]),
+        ({"Quad__walk": "test", "Nobody__walk": "test", "turn": "test"}, ValueError, ("Nobody__walk", "'turn'"),
+         None, [other]),
+        ({"Quad__walk": "test"}, ValueError, ("Quad__walk",), ["Biped"], [other]),
+        ({"Quad__walk": "test", "Quad__trun": "test"}, ValueError, ("Quad__trun", "Quad__turn"), None, None),
+        ({"Quad__walk": "test", "Quad__turn": "val"}, FileExistsError, ("Quad__turn", str(turn), "'test'", "'val'"),
+         None, [other]),
+    ):
+        with pytest.raises(kind) as error:
+            api.prepare(python_config, rigs=rigs, manifests=given, splits=splits)
+        assert all(part in str(error.value) for part in says), str(error.value)
+        assert files_of(from_python) == before and not new.exists(), f"{splits}: a refused call changed files"
+    # A file that holds the given split is not written again, so its comment stays.
+    turn.write_text("# checked by hand\n" + turn.read_text())
+    before = files_of(from_python)
+    api.prepare(python_config, splits=held)
+    assert files_of(from_python) == before, "the same splits again changed files"
     for refused, kind, says, rigs in (
         (other, TypeError, "list", None),
         ([other, other], ManifestError, "Other", None),
@@ -1989,6 +2037,12 @@ def test_training_from_python(tmp_path, request, monkeypatch):
     result, built = api.prepare(in_python(one), rigs=["Quad"], manifests=[biped, quad])
     assert result.rigs == ["Quad"] and result.clips == 5 and not built.failures
     assert sorted(p.parent.name for p in one.glob("rigs/*/manifest.yaml")) == ["Biped", "Quad"]
+    two = tmp_path / "two" / "corpus"
+    api.prepare(in_python(two), manifests=[quad], splits={"Quad__turn": "test"})
+    assert (two / "clips" / "Quad" / "turn.yaml").read_bytes() == b"action: turn\nsplit: test\n"
+    rows = [json.loads(line) for line in (two / "index.jsonl").read_text().splitlines()]
+    assert {row["clip_id"]: row["split"] for row in rows} == {
+        "Quad__walk": "train", "Quad__turn": "test", "Quad__hop": "train", "Quad__idle": "train"}
 
     # No character is an error, which names the folder.
     with pytest.raises(FileNotFoundError):
@@ -2066,6 +2120,8 @@ def test_training_from_python(tmp_path, request, monkeypatch):
     assert {clip for note, clip in mine.seen if note == "appended"} == clips - {dropped}
     assert result.dropped == {dropped: "MyOp: unwanted"} and not built.failures
     assert {f"{p.parent.name}-{p.stem}" for p in root.glob("clips/*/*.bvh")} == clips - {dropped}
+    with pytest.raises(ValueError, match=r"(?s)Biped__hop.*MyOp: unwanted"):
+        api.prepare(build, splits={"Biped__hop": "test"})
 
     class Local(AnyTop):
         """Not at the top level of a module, so no other program finds it."""

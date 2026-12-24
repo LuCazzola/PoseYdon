@@ -5,16 +5,19 @@ For every rig with a manifest under the dataset's ``paths.rigs``, stage 1 reads 
 lists, runs it through the dataset's ``prepare:`` chain (`poseydon.build.prepare.chain_from`) and writes the result
 to ``paths.root/clips/<Rig>/<action>.bvh``. The fitted transform, and the chain itself, go to
 ``paths.rigs/<Rig>/preproc.npz`` so the corpus can be turned back into what it came from. `prepare` first writes the
-manifests it is given in code to ``paths.rigs``.
+manifests it is given in code to ``paths.rigs``, and writes the splits given in code into the clips' label files
+between the two stages.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import difflib
 import json
+import re
 import shutil
 import warnings as warnings_module
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -22,7 +25,8 @@ import numpy as np
 import yaml
 
 from poseydon.build.clips import CLIP_OPS, MaxLength, apply_clip_ops
-from poseydon.build.corpus import rest_action
+from poseydon.build.corpus import read_labels, rest_action, write_labels
+from poseydon.build.index import SEPARATOR
 from poseydon.build.pipeline import BuildConfig, BuildResult, build_all
 from poseydon.build.prepare import (
     CLIP,
@@ -276,6 +280,79 @@ def _new_manifests(manifests, folder: Path) -> dict[str, str | None]:
     return new
 
 
+def _label_file(root: Path, clip: str) -> Path:
+    rig, _, action = clip.partition(SEPARATOR)
+    return root / "clips" / rig / f"{action}.yaml"
+
+
+def _checked_splits(splits, root: Path, names: Collection[str]) -> dict[str, str]:
+    """``splits`` as plain strings, checked against the characters ``names`` and the label files. Writes nothing."""
+    if not isinstance(splits, Mapping):
+        raise TypeError(f"`splits` takes a mapping from a clip's id to its split, not a `{type(splits).__name__}`")
+    for clip, split in splits.items():
+        if not isinstance(split, str) or not split:
+            raise TypeError(f"`splits[{clip!r}]` must be the name of a split, not {split!r}")
+
+    def names_a_clip(clip) -> bool:
+        if not isinstance(clip, str) or SEPARATOR not in clip:
+            return False
+        rig, _, action = clip.partition(SEPARATOR)
+        # One plain file name, so that no path is read outside the character's folder.
+        return rig in names and action not in ("", ".", "..") and Path(action).name == action
+
+    if wrong := [clip for clip in splits if not names_a_clip(clip)]:
+        raise ValueError(f"`splits` names no clip: {', '.join(map(repr, wrong))}. A clip's id is "
+                         f"`<Rig>{SEPARATOR}<action>`, and the character must be one this call prepares.")
+    conflicts = []
+    for clip, split in splits.items():
+        path = _label_file(root, clip)
+        if not path.is_file():
+            continue
+        try:
+            there = read_labels(path).get("split", "train")
+        except (yaml.YAMLError, ValueError, OSError) as error:
+            raise ValueError(f"{clip}: cannot read {path}: {error}") from error
+        if there not in ("train", split):
+            conflicts.append(f"{clip}: {path} says split {there!r}, {str(split)!r} given")
+    if conflicts:
+        raise FileExistsError("\n".join([*conflicts, "No file was changed. Edit the label file, or give its split."]))
+    # `join` makes a plain `str` of a NumPy string or a string enum, which `yaml.safe_dump` refuses.
+    return {"".join(clip): "".join(split) for clip, split in splits.items()}
+
+
+def _write_splits(splits: dict[str, str], root: Path, result: PrepareResult) -> None:
+    """Write each split into its clip's label file, between the two stages; an unknown clip writes none."""
+    unknown, rigs = [], []
+    for clip in splits:
+        rig, _, action = clip.partition(SEPARATOR)
+        stems = sorted(path.stem for path in (root / "clips" / rig).glob("*.bvh"))
+        if action in stems:
+            continue
+        rigs.append(rig)
+        reason = result.dropped.get(f"{rig}-{action}") or result.dropped.get(rig)
+        windows = [f"{rig}{SEPARATOR}{stem}" for stem in stems if re.fullmatch(re.escape(action) + r"_w\d{3,}", stem)]
+        near = [f"{rig}{SEPARATOR}{stem}" for stem in difflib.get_close_matches(action, stems)]
+        if not reason and windows:
+            reason = f"the clip was cut into {', '.join(windows)}"
+        if not reason:
+            reason = f"did you mean {', '.join(near)}?" if near else "no such clip"
+        unknown.append(f"{clip}: {reason}")
+    if unknown:
+        # The exception takes the place of `result`, whose warnings can hold the cause.
+        warned = [line for line in result.warnings if line.startswith(tuple(f"{rig}{end}" for rig in rigs
+                                                                             for end in ("/", ": ")))]
+        if warned:
+            unknown += ["The preparation warned:", *warned]
+        raise ValueError("\n".join([*unknown, "No split was written, and the features and the index were not built "
+                                              "again. Correct `splits` and prepare again."]))
+    for clip, split in splits.items():
+        path = _label_file(root, clip)
+        if not path.is_file():
+            write_labels(path, {"split": split, "action": clip.partition(SEPARATOR)[2]})
+        elif read_labels(path).get("split", "train") != split:
+            write_labels(path, {"split": split}, relabel=True)
+
+
 def prepare_clips(data, rigs: list[str] | None = None) -> PrepareResult:
     """Stage 1 over every rig under the dataset's ``paths.rigs`` (or those of ``rigs`` among them).
 
@@ -303,6 +380,7 @@ def prepare_clips(data, rigs: list[str] | None = None) -> PrepareResult:
 def prepare(
     config, rigs: list[str] | None = None,
     manifests: Iterable[str | Path | Mapping | SkeletonManifest] | None = None,
+    splits: Mapping[str, str] | None = None,
 ) -> tuple[PrepareResult, BuildResult]:
     """Both stages over a decoded `configs/build.yaml` (`poseydon.config.CorpusConfig`).
 
@@ -311,18 +389,28 @@ def prepare(
     else raises `FileExistsError`. The characters already in the folder are prepared too, and ``rigs`` names
     fewer, though each given manifest is written. A manifest taken from a loaded `Rig` carries the contact
     thresholds of its dataset. No character raises `NoCharacterError` (a `FileNotFoundError`).
+
+    ``splits`` maps a clip's id (``"<Rig>__<action>"``) to the name of its split, which is written into the clip's
+    label file ``<paths.root>/clips/<Rig>/<action>.yaml``, whose other keys stay. Only the split ``train`` is
+    trained on; a clip that ``splits`` does not name keeps its split, ``train`` when new. The statistics of a
+    character are still fitted on all its clips, held out or not. A label file that names another split than
+    ``train`` and than the given one raises `FileExistsError`. An id that is no clip raises `ValueError`; for an
+    unknown action only after stage 1, because only then the clips are known, and stage 2 then does not run.
     """
     config.check()
-    if manifests is not None:
-        folder = Path(config.data.paths.rigs)
-        new = _new_manifests(manifests, folder)
-        # Checked before a file is written, so that a refused call writes nothing.
-        _characters(folder, rigs, given=[name for name in new if rigs is None or name in rigs])
-        for name, text in new.items():
-            if text is not None:
-                (folder / name).mkdir(parents=True, exist_ok=True)
-                (folder / name / "manifest.yaml").write_text(text)
-    return prepare_clips(config.data, rigs), build_all(BuildConfig.from_config(config), rigs=rigs)
+    folder, root = Path(config.data.paths.rigs), Path(config.data.paths.root)
+    new = {} if manifests is None else _new_manifests(manifests, folder)
+    # Checked before a file is written, so that a refused call writes nothing.
+    given = [name for name in new if rigs is None or name in rigs]
+    names = {*_characters(folder, rigs, given=given), *given}
+    held = {} if splits is None else _checked_splits(splits, root, names)
+    for name, text in new.items():
+        if text is not None:
+            (folder / name).mkdir(parents=True, exist_ok=True)
+            (folder / name / "manifest.yaml").write_text(text)
+    clips = prepare_clips(config.data, rigs)
+    _write_splits(held, root, clips)
+    return clips, build_all(BuildConfig.from_config(config), rigs=rigs)
 
 
 def _sanity_check(
