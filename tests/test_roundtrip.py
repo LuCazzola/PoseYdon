@@ -639,19 +639,23 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
     assert (copied / "manifest.yaml").read_bytes() == (rigs / rig / "manifest.yaml").read_bytes(), "a stale copy stayed"
     # `ground: mesh` finds the rest mesh under paths.root, though the manifest sits under paths.rigs.
     mesh_root = tmp_path / "mesh_root"
-    moved = replace(SkeletonManifest.load(manifests / rig / "manifest.yaml"), ground=None, rest_pose="rest.bvh")
+    named = replace(SkeletonManifest.load(manifests / rig / "manifest.yaml"), ground=None, rest_pose="rest.bvh")
     rest = SOURCES.build(data.source).rest(data, loaded)
     joints = rest.global_positions()[0]
     floor = float(joints[:, 1].min() - 0.5 * np.ptp(joints, axis=0).max())
     vertices = np.vstack([joints, [[joints[0, 0], floor, joints[0, 2]]]])
     rig_cache(mesh_root, rig).mkdir(parents=True)
-    np.savez(rig_cache(mesh_root, rig) / REST_MESH, rest_pose=np.array("rest.bvh"),
-             names=np.array(rest.names), joints=joints, vertices=vertices)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")   # a fallback to the lowest joint warns
-        stage = chain_for([{"type": "ground", "mode": "mesh"}], None, mesh_root).stages[0]
-        height = stage.fit(rest, resolve(moved, rest.names))["height"]
-    assert abs(float(height) - floor) <= POS_TOL * np.ptp(joints, axis=0).max(), "ground: mesh missed the rest mesh under paths.root"
+    # a manifest with no rest_pose (the rig rests at its bind) has its mesh cached as "bind_pose"
+    for rest_pose, cached in (("rest.bvh", "rest.bvh"), (None, "bind_pose")):
+        np.savez(rig_cache(mesh_root, rig) / REST_MESH, rest_pose=np.array(cached),
+                 names=np.array(rest.names), joints=joints, vertices=vertices)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")   # a fallback to the lowest joint warns
+            stage = chain_for([{"type": "ground", "mode": "mesh"}], None, mesh_root).stages[0]
+            height = stage.fit(rest, resolve(replace(named, rest_pose=rest_pose), rest.names))["height"]
+        assert abs(float(height) - floor) <= POS_TOL * np.ptp(joints, axis=0).max(), "ground: mesh missed the rest mesh under paths.root"
+    with pytest.warns(UserWarning, match="was made for bind_pose, not rest.bvh"):
+        stage.fit(rest, resolve(named, rest.names))
 
 
 def test_up_axis(request, tmp_path):

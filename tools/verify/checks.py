@@ -745,27 +745,33 @@ def _zero_pose(case: Case, cfg: dict, rec: ZeroRecord, file: _Joints, skins: lis
                  + (f"; over: {', '.join(bad)}" if bad else "") + ("; " + "; ".join(notes) if notes else ""))
 
 
-def _zero_joints(case: Case, cfg: dict, rec: ZeroRecord, file: _Joints) -> Check:
-    """C4-joints: the zero file's joint positions against the rig's rest-pose BVH (the manifest's `rest_pose`),
-    after ONE fitted similarity, within ``untraced_tol`` of extent. The BVH is the source `rest.npz` was built
-    from, read here on its own: `derived` where this repo wrote the file (`tools/tpose_author.py` names its output
-    `*_authored.bvh`), `independent` where it is a vendor file the raw folder holds unchanged (a `__TPOSE.bvh`, or
-    a vendor clip such as Dog's `__Idle.bvh`, whose first frame is the rest pose). Joints held by structure are left out.
-    Blind spot: it compares positions only, so a rotation error that leaves every joint where it is goes unseen."""
+def _zero_joints(case: Case, cfg: dict, rec: ZeroRecord, file: _Joints, skins: list) -> Check:
+    """C4-joints: the zero file's joint positions against the vendor's rest pose, after ONE fitted similarity, within
+    ``untraced_tol`` of extent. The reference is the manifest's `rest_pose` BVH (`independent`), read here on its own,
+    or with no `rest_pose` the vendor file's own bind at the joints a skin cluster of the reference skin links
+    (`derived`). Joints held by structure are left out.
+    Blind spots: it compares positions only, so a rotation error that leaves every joint where it is goes unseen; with
+    the bind as reference, the build and this check read the same vendor file with the same reader, so an error of
+    `FBX.bind_matrices`, or another clip's file taken as the source, goes unseen."""
     where = {"rig": case.rig, "clip": case.action}
-    if rec.rest_pose is None:
-        return Check("C4-joints", Status.NOT_RUN, None, where=where, note="the manifest declares no rest_pose BVH")
-    # `tools/tpose_author.py`'s fixed output name
-    authored = rec.rest_pose.name.endswith("_authored.bvh")
-    evidence = Evidence.DERIVED if authored else Evidence.INDEPENDENT
+    bind = rec.rest_pose is None
+    evidence = Evidence.DERIVED if bind else Evidence.INDEPENDENT
+    named = f"the bind pose of {case.skin_take.path.name}" if bind else rec.rest_pose.name
     try:
-        pose = BVH.read(rec.rest_pose).to_animation().slice(0, 1)
+        if bind:
+            take = _bind(case.skin_take)
+            links = {n for s in skins for n in s.links}
+            names, points = [n for n in take.names if n in links], take.world[0, :, :3, 3]
+            points = points[[take.names.index(n) for n in names]]
+        else:
+            pose = BVH.read(rec.rest_pose).to_animation().slice(0, 1)
+            names, points = list(pose.names), pose.global_positions()[0]
     except Exception as error:  # noqa: BLE001 - a missing raw file is NOT RUN
-        return Check("C4-joints", Status.NOT_RUN, evidence, where=where, note=f"rest_pose unreadable: {error}")
-    common = [n for n in file.names if n in pose.names and n not in rec.fixed]
+        return Check("C4-joints", Status.NOT_RUN, evidence, where=where, note=f"rest pose unreadable: {error}")
+    common = [n for n in file.names if n in names and n not in rec.fixed]
     if len(common) < 4:
-        return Check("C4-joints", Status.NOT_RUN, evidence, where=where, note=f"{len(common)} joints shared with {rec.rest_pose.name}")
-    want = pose.global_positions()[0, [pose.names.index(n) for n in common]]
+        return Check("C4-joints", Status.NOT_RUN, evidence, where=where, note=f"{len(common)} joints shared with {named}")
+    want = points[[names.index(n) for n in common]]
     got = file.world[0, [file.names.index(n) for n in common], :3, 3]
     scale, rotation, shift = similarity(want, got)
     error = np.linalg.norm(want * scale @ rotation.T + shift - got, axis=-1)
@@ -775,7 +781,7 @@ def _zero_joints(case: Case, cfg: dict, rec: ZeroRecord, file: _Joints) -> Check
     value = float(error[at] / size)
     return Check("C4-joints", Status.FAIL if not value <= cfg["untraced_tol"] else Status.PASS, evidence, value, cfg["untraced_tol"],
                  where | {"joint": common[at]},
-                 f"{len(common)} joints against {rec.rest_pose.name} ({'authored by tools/tpose_author.py' if authored else 'the vendor file, unchanged'})"
+                 f"{len(common)} joints against {named}{'' if bind else ' (the vendor file, unchanged)'}"
                  f" after one fitted similarity (worst {common[at]})")
 
 
@@ -891,14 +897,14 @@ def c4_zero(case: Case, cfg: dict, run: dict | None = None) -> list[Check]:
                           np.zeros(1, dtype=int), rec.space)
     # by construction: identity is not this chain's rest pose, so no mesh, placement or pose line
     if mesh is None:
-        # no rest pose at all, authored or vendor: nothing for C4-joints to hold the zero to
+        # no rest pose at all: nothing for C4-joints to hold the zero to
         if rec.rest_pose is None:
             not_applicable(run if run is not None else {}, "C4-mesh, C4-placement, C4-pose, C4-joints: the chain has no rest_relative and the manifest no rest_pose, identity is not a rest pose")
             return _symmetry(case, cfg, file, usable)
         not_applicable(run if run is not None else {}, "C4-mesh, C4-placement, C4-pose: the chain has no rest_relative, identity is not a rest pose")
-        return [_zero_joints(case, cfg, rec, file)] + _symmetry(case, cfg, file, usable)
+        return [_zero_joints(case, cfg, rec, file, skins)] + _symmetry(case, cfg, file, usable)
     placement = placement or stop("C4-placement", Status.NOT_RUN, "C4-mesh did not complete")
-    return [mesh, placement, _zero_joints(case, cfg, rec, file), _zero_pose(case, cfg, rec, file, usable, rotation)] + _symmetry(case, cfg, file, usable)
+    return [mesh, placement, _zero_joints(case, cfg, rec, file, skins), _zero_pose(case, cfg, rec, file, usable, rotation)] + _symmetry(case, cfg, file, usable)
 
 
 # C5: sanity of a file that has no reference ---------------------------------------------------
