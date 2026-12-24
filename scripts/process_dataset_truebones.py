@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from poseydon.build.run import prepare_clips
+from poseydon.build.run import NoCharacterError, prepare_clips
 from poseydon.config import CorpusConfig, DataConfig, load
 
 
@@ -92,7 +92,10 @@ def main() -> None:
     args, overrides = parser.parse_known_args()
     data = load(CorpusConfig, args.config_name, overrides).data
 
-    result = prepare_clips(data, args.rigs)
+    try:
+        result = prepare_clips(data, args.rigs)
+    except NoCharacterError as error:
+        raise SystemExit(str(error)) from None
     print(f"\ntotal: {result.clips} clips written across {len(result.rigs)} rigs")
     if data.clips:
         print(f"training clips: {result.clips}, frames: {result.frames}; dropped: {len(result.dropped)}")

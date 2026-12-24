@@ -65,6 +65,7 @@ feet. It may also name the rest-pose clip and the up axis, +Y when it does not. 
 not record which way is up.
 
 In Python, [a mapping with the same keys](python.md#own-python) does the same.
+`poseydon.api.prepare` also [writes the file](python.md#own-python) from a manifest that you make in Python.
 
 Joints are named, never numbered. Each read binds the names to the joint order of the file, so a
 re-exported rig is not mirrored. A renamed or missing joint fails loudly. Truebones manifests are

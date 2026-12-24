@@ -2,6 +2,7 @@
 recipe checked against a checkpoint's (`src/poseydon/config.py`, `training/recipe.py`)."""
 
 import copy
+import shutil
 from pathlib import Path
 
 import draccus
@@ -15,7 +16,7 @@ from poseydon.training.recipe import DEFAULT_RECONSTRUCT, check_recipe, recipe_o
 COMMANDS = {"train": TrainConfig, "sample": SampleConfig, "build": CorpusConfig}
 
 
-def test_overrides_to_recipe_check():
+def test_overrides_to_recipe_check(tmp_path):
     # Every tracked file of a group decodes in each command that includes the group, licensed
     # corpora's configs too: otherwise a renamed field breaks them only where the data lives.
     groups = {p.name for p in CONFIGS.iterdir() if p.is_dir()} - {"verify"}   # verify has its own loader
@@ -24,6 +25,15 @@ def test_overrides_to_recipe_check():
         for group in groups & to_dict(load(schema, name)).keys():
             for path in sorted((CONFIGS / group).glob("*.yaml")):
                 load(schema, name, [f"--{group}", path.stem])
+
+    # A preparation reads no loader; training and sampling need one, said when the file is read.
+    copied = shutil.copytree(CONFIGS, tmp_path / "configs")
+    data = copied / "data" / "synthetic.yaml"
+    data.write_text(data.read_text().split("loader:")[0] + "loader: null\n")
+    load(CorpusConfig, "build", ["--data", "synthetic"], configs=copied)
+    for name in ("train", "sample"):
+        with pytest.raises(ValueError, match="loader"):
+            load(COMMANDS[name], name, ["--data", "synthetic"], configs=copied)
 
     preset = load(TrainConfig, "train", ["--model", "anytop"])
     # A `.type` switch lands on the group's file of that type, as `--model anytop` does,
