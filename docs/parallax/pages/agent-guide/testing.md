@@ -103,6 +103,10 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   whose chain reorders the joints (`bfs_order`), on the clips no `clips:` op cut. There `Rig.restore` must also bring
   each prepared clip back onto the source rig, and each joint that `prune_unskinned` keeps must be where the source has
   it. A `Rig` with no clip is refused.
+- `test_a_manifest_from_python`, on `synthetic` only: a mapping and a `SkeletonManifest` give the prepared clips,
+  features and statistics of the manifest file, and the clip of `MotionPipeline.rig`, bit for bit. A wrong value is
+  refused with the character and the key. A rig made in Python has no corpus, so a mesh ground, its rest asset and
+  joint names with no file say why.
 - `test_corpus_dataset_matches_build_dataset`: `MotionDataset.from_corpus` and `build_dataset` give equal items on
   `synthetic`, and `index=` limits the items to the clips it holds.
 - `test_a_rig_without_a_training_clip_is_refused`: on `synthetic`, a rig whose only clip has one frame gets no
@@ -113,7 +117,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   The training block runs once, on a copy of the corpus. Each loss of its loop must be finite, the weights must change,
   and it must import neither `lightning` nor `poseydon.config`.
   The block that imports `mine` runs once, beside the block that defines those parts, saved as the module `mine`; the
-  user's model, sampler, control and loss must each record a call.
+  user's model, sampler, control and loss must each record a call. The block that defines a character runs only on the
+  rig it names, and must give the statistics and the features that the manifest file gives.
 - `test_getting_started`: every command and Python block of [Getting started](../user-guide/getting-started.md), in
   the page's order, from the built wheel in an empty folder. Only the `pip install` line is left out. The Python
   block has at most 25 lines. The exported BVH must have the joint names and the frame count that the page gives.
