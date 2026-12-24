@@ -64,6 +64,8 @@ Each character has `rigs/<Rig>/manifest.yaml`. It names the left and right joint
 feet. It may also name the rest-pose clip and the up axis, +Y when it does not. A BVH file does
 not record which way is up.
 
+In Python, [a mapping with the same keys](python.md#own-python) does the same.
+
 Joints are named, never numbered. Each read binds the names to the joint order of the file, so a
 re-exported rig is not mirrored. A renamed or missing joint fails loudly. Truebones manifests are
 written by hand. UniMate and Objaverse manifests are generated.
