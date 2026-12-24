@@ -34,8 +34,7 @@ back at its constant rotation). A joint `prune_unskinned` removed below a kept o
 comes back where the source has it, from the clip's record: its position is
 asserted, its world rotation is not (`test_round_trip_mesh` judges that on a GLB).
 One with no kept joint above it, a removed root included, comes back from the record
-too: its world position and rotation are asserted, in the BVH and in a GLB. An FBX
-holds a removed root at the asset's transform: nothing is asserted of it there.
+too: its world position and rotation are asserted, in the BVH, in an FBX and in a GLB.
 A record of an older corpus holds no translations: there the position is asserted
 only to the bound `_pruned_tolerance` states, and that of a joint with no kept joint
 above it is not. The features leg
@@ -837,7 +836,7 @@ def test_round_trip_mesh(clip: Path, tmp_path, request):
        wherever the round trip promises one (`test_round_trip`'s export leg):
        the root's position, and the orientation of every joint the round trip
        keeps, leaves included (a BVH cannot show a leaf's rotation; a node
-       and the mesh skinned to it do). In a GLB, the position and the orientation
+       and the mesh skinned to it do). In an FBX and a GLB, the position and the orientation
        of each removed joint with no kept joint above it too, where the clip's
        record replays it (`RigRecord.held`). Node scale: FBX holds the asset's world
        scale; GLB the asset's local scale, so the world scale is the source's.
@@ -867,7 +866,7 @@ def test_round_trip_mesh(clip: Path, tmp_path, request):
         read = writer.read
 
     restored = record.restore(model, facing_from=action)
-    stays = record.held(restored.n_frames, action) if kind == ".glb" else record.fixed
+    stays = record.held(restored.n_frames, action)
     writer.from_animation(restored, record.asset, fixed=stays).write(tmp_path / f"out{kind}")
     back = read(tmp_path / f"out{kind}")
     asset = read(record.asset)
@@ -893,7 +892,7 @@ def test_round_trip_mesh(clip: Path, tmp_path, request):
     # went into, which loses its own rotation (as in `test_round_trip`).
     ops = record.reduction.ops
     dropped |= {op.name for op in ops if op.kind == DROP} | {op.parent for op in ops if op.kind == COLLAPSE}
-    # A GLB of a replayed clip holds the source's motion on each removed joint with no kept joint above it.
+    # A file of a replayed clip holds the source's motion on each removed joint with no kept joint above it.
     tops: list[str] = []
     if stays != record.fixed:
         pruned = {restored.names.index(str(n)) for n in prune["removed"]}

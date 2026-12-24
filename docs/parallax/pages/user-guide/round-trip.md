@@ -377,10 +377,10 @@ steps:
 ```
 
 Preparation can remove the top joint of a character, when that joint moves no part of the mesh. In a
-BVH and in a GLB, the removed top joint comes back with the clip's own motion. An FBX holds it at its
-place in the rest file. The rest file is the user's character file, held in the pose without
-animation. A generated clip has no record of the removed joint. There, a GLB and an FBX hold it at
-its place in the rest file. In a BVH, it follows the body.
+BVH, a GLB and an FBX, the removed top joint comes back with the clip's own motion. A generated clip
+has no record of the removed joint. There, a GLB and an FBX hold it at its place in the rest file.
+The rest file is the user's character file, held in the pose without animation. In a BVH, the joint
+follows the body.
 
 FBX files go through the Autodesk SDK, not through Blender. Blender writes each rotation as three
 angles, with less precision. It can write a wrong rotation when two rotation axes line up (gimbal
@@ -416,8 +416,6 @@ Some parts do not come back exactly. This is by design. The round-trip test,
   test checks its position in the BVH. The position is exact when `preproc.npz` holds it. A corpus
   prepared by an older version does not hold it. There, the test allows a small bound. It does not
   check a removed joint with no kept joint above it.
-- In an FBX, a removed joint with no kept joint above it. The FBX holds a removed top joint at its
-  place in the rest file.
 - The rotation of each joint that the reduction hid. A still joint comes back within 0.5°, not
   exactly. A joint below it swings by the same angle. The test computes that swing, and checks the
   joint's position against it.

@@ -101,8 +101,7 @@ def loss_record(case: Case) -> LossRecord:
         params["prune_unskinned"] = {"removed": [str(n) for n in prune["removed"]],
                                      "kind": [str(k) for k in prune["kind"]],
                                      "source_names": [str(n) for n in prune["source_names"]],
-                                     "replayed": "translations" in own.get("prune_unskinned", {}),
-                                     "roots_held": record.asset.suffix.lower() != ".glb"}
+                                     "replayed": "translations" in own.get("prune_unskinned", {})}
     with np.load(record.rigs_dir / case.rig / "skeleton.npz", allow_pickle=True) as z:
         still = load_still(z)
     # The rules the rig recorded are its stages: one with no law reaches MissingLaw even if it removed nothing.

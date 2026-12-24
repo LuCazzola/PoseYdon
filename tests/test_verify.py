@@ -211,8 +211,8 @@ def offset_one_joint_rotation(path: Path) -> None:
 
 
 def write_with_wrong_offset(path: Path, factor: float = 1.1) -> None:
-    """Stand-in for a bug in `EnforceRigid`: write the restored clip again with the longest bone 10% longer
-    (``factor`` 1.0 is the same rewrite with nothing wrong, the control)."""
+    """Stand-in for a bug in `EnforceRigid`: write the restored clip again with the longest bone 10% longer.
+    It holds `record.fixed`, a removed root with it; ``factor`` 1.0 is the control on a rig with no removed root (Goat)."""
     from poseydon.config import load_data
     from poseydon.core.animation import RigidBodyAnimation
     from poseydon.features.reduce import apply_reduction
@@ -830,6 +830,38 @@ def test_laws_hold_on_a_folded_and_a_still_rig(data, rig, tmp_path):
     by_stage = _status(report, "C2b-traced").where["by_stage"]  # every traced loss names the stage it comes from
     assert stage in by_stage and all({"vertex", "joint", "rotation"} <= gap.keys() for gap in by_stage.values())
     assert {c.status for c in report.checks if c.id.startswith("C3")} == {Status.PASS}
+
+
+@needs_corpus("unimate")
+def test_an_exported_fbx_carries_a_removed_root(tmp_path):
+    """Tukan's removed roots move in `Fly`: the stage files, and the files the user's own `export` writes, carry them."""
+    from poseydon.api import export
+    from poseydon.config import load_data
+    from poseydon.core.animation import RigidBodyAnimation
+    from poseydon.features.reduce import apply_reduction
+
+    run = build("unimate", "Tukan", "Fly", tmp_path)
+    report = judge(run, sheets=False)
+    assert_green(report)
+    assert _status(report, "C2b-traced").where["by_stage"]["prune_unskinned"]["joint"]["value"] < 1e-6
+
+    corpus = Path(load_data("unimate").paths.root)
+    record = RigRecord.load(corpus, "Tukan")
+    prepared = RigidBodyAnimation.load(corpus / "clips" / "Tukan" / "Fly.npz").as_rigid_body(joint_translation="drop")
+    apply_reduction(prepared, record.reduction).save(tmp_path / "model.anim.npz")
+    # `build` wrote both: a stale file would pass
+    for name, representation in (("4_roundtrip.fbx", "source"), ("3_model.fbx", "prepared")):
+        (run / name).unlink()
+        export(tmp_path / "model.anim.npz", corpus, "Tukan", run / name, representation=representation,
+               format="fbx", facing_from="Fly")
+    assert_green(judge(run, accept_changed=True, sheets=False))
+
+    # the control: the same file with the removed root held at the asset's transform (`record.fixed`)
+    write_with_wrong_offset(run / "4_roundtrip.fbx", 1.0)
+    line = _status(judge(run, accept_changed=True, sheets=False), "C2b-untraced")
+    prune = record.params["prune_unskinned"]
+    roots = {str(n) for n, kind in zip(prune["removed"], prune["kind"]) if kind == "root"}
+    assert line.status is Status.FAIL and line.where["joint"]["joint"] in roots, line
 
 
 def laws_params(case):
