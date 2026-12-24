@@ -1135,7 +1135,7 @@ def _joint_motion(world: np.ndarray, names, parents, fps: float, ref: _Ref, held
     """Per joint of the reference, over every key: its largest swing (degrees of bend off its rest rotation, the part
     that is not a turn about the bone axis), largest |twist| (degrees about the bone axis, from the rest rotation) and
     largest angular speed (degrees per frame at 30 fps). A joint with no bone axis (a leaf) has its whole turn as swing.
-    A joint the file holds by structure (``held``, `RigRecord.fixed`) is left out, and one whose parent is held is
+    A joint of ``held`` (`RigRecord.fixed`: held by structure, or a removed root) is left out, and one whose parent is held is
     measured against its nearest ancestor that is not, in the file and in the reference alike: a held joint's
     motion would otherwise land on its child. A GLB joint is left out too where a bind it is measured from is scaled to
     zero. A non-finite matrix is infinite."""

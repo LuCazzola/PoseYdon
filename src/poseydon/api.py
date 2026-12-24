@@ -204,15 +204,16 @@ def export(
         space = None
         if representation == "source":
             anim = record.restore(anim, facing_from=facing_from)
+            fixed = record.held(anim.n_frames, facing_from)
         else:
             anim, space = record.placement(anim, facing_from=facing_from)
+            fixed = record.fixed
         if format == "glb":
             from poseydon.io.gltf import GLB
-            fixed = record.held(anim.n_frames, facing_from) if representation == "source" else record.fixed
             GLB.from_animation(anim, asset, space, fixed).write(out)
         else:
             from poseydon.io.fbx import FBX
-            FBX.from_animation(anim, asset, space, record.fixed).write(out, embed_textures=True)
+            FBX.from_animation(anim, asset, space, fixed).write(out, embed_textures=True)
     else:
         if representation == "source":
             anim = record.restore(anim, facing_from=facing_from)

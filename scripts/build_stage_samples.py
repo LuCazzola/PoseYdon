@@ -56,8 +56,7 @@ def build(data, rig: str, out: Path, action: str | None = None) -> str:
     BVH.from_animation(model).write(dest / "3_model.bvh")
     BVH.from_animation(restored, channels=record.source_channels,
                        leaf_rotations=record.source_channels is None).write(dest / "4_roundtrip.bvh")
-    fixed = record.held(restored.n_frames, action) if suffix.lower() == ".glb" else record.fixed
-    write_scene(restored, record.asset, dest / f"4_roundtrip{suffix}", fixed=fixed)
+    write_scene(restored, record.asset, dest / f"4_roundtrip{suffix}", fixed=record.held(restored.n_frames, action))
     return action
 
 

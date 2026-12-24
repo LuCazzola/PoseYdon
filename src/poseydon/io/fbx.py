@@ -137,8 +137,8 @@ class FBX:
                        fixed: tuple[str, ...] = ()) -> FBX:
         """``anim`` on ``asset``: its nodes, mesh, skin and materials, each joint
         driving the node of its name, except those in ``fixed``, which keep the
-        asset's own local transform (`RigRecord.fixed`: joints a restored clip
-        holds by structure only).
+        asset's own local transform (`RigRecord.held` for a restored clip,
+        `RigRecord.fixed` for a placed one).
 
         ``anim`` must be in the asset's own space, as a clip read from it is
         (`RigRecord.restore` gives a corpus clip back in it). Each node keeps its

@@ -124,9 +124,10 @@ class RigRecord:
         roots rig cleanup removed above the real one (`prune_unskinned`). A BVH
         has to give them the motion `restore` puts on them: the source's own for
         a removed root that a clip's record replays, else one that follows the
-        body. An FBX leaves them at the asset's own rest transform
-        (`FBX.from_animation`'s ``fixed``), where a static locator really is,
-        and drives the body's root absolutely. A restored GLB holds only `held`."""
+        body. An FBX or GLB of a restored clip holds only `held`. One of a
+        prepared clip (`placement`) holds all of these at the asset's own rest
+        transform (``from_animation``'s ``fixed``), where a static locator
+        really is, and drives the body's root absolutely."""
         promote = self.params.get("promote_root", {})
         prune = self.params.get("prune_unskinned", {})
         roots = [n for n, kind in zip(prune.get("removed", ()), prune.get("kind", ())) if kind == "root"]
@@ -154,8 +155,8 @@ class RigRecord:
 
     def held(self, n_frames: int, facing_from: str | None = None) -> tuple[str, ...]:
         """`fixed` without the removed roots that `restore` replays for a clip of ``n_frames`` restored with ``facing_from``'s
-        record: a GLB drives those (`GLB.from_animation`'s ``fixed``). An FBX still holds every one of `fixed`, and so does a
-        clip that `placement` returns, which replays no translation."""
+        record: a GLB or an FBX drives those (``from_animation``'s ``fixed``). A clip that `placement` returns replays no
+        translation: its file holds every one of `fixed`."""
         if facing_from is None:
             return self.fixed
         prune = self.params_for(facing_from).get("prune_unskinned", {})
