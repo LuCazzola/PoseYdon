@@ -868,7 +868,9 @@ def test_bvh_files_with_and_without_a_mesh(tmp_path):
 
 def _made_scene():
     """A small scene in code: Root over Spine, and the skinned meshes Body (3 points) and Hand (4) beside them, a loose skin
-    between their two skins, and a take of five frames on Root."""
+    between their two skins, and a take of five frames on Root.
+    Collects first: a node of a closed scene that still waits for the collector comes back as a new one, with what a test patched on it."""
+    gc.collect()
     manager = sdk.FbxManager.Create()
     manager.SetIOSettings(sdk.FbxIOSettings.Create(manager, sdk.IOSROOT))
     scene = sdk.FbxScene.Create(manager, "")
@@ -906,6 +908,11 @@ def _made_scene():
     return made
 
 
+def _seen(made) -> list:
+    """The skins that the reader gives, as (mesh, vertex count)."""
+    return [(s.mesh, s.n_vertices) for s in made.skins()]
+
+
 def _mistype(patch, manager, hold: bool = False) -> dict:
     """Make `GetSrcObject` answer as the binding does while an old node lives: with an `FbxNode` in place of each object,
     until the collector takes that node, or for ever with ``hold``. Returns what was served, by (true class name, index)."""
@@ -928,18 +935,14 @@ def _mistype(patch, manager, hold: bool = False) -> dict:
     return served
 
 
-def test_the_reader_keeps_a_mistyped_object(monkeypatch, tmp_path):
-    """The binding can give a stack, a skin, a layer or a curve node back as the Python object of a node that is gone: the
-    read asks again, refuses what stays wrong, and leaves no node of its own behind."""
+def test_the_reader_keeps_a_mistyped_object(monkeypatch):
+    """The binding can give a stack, a skin, a layer or a curve node back as the Python object of a node that is gone:
+    the read asks again."""
     skins = [("Body", 3), ("Hand", 4)]
-
-    def seen(made):
-        return [(s.mesh, s.n_vertices) for s in made.skins()]
-
     made = _made_scene()
     assert made.names == ("Root", "Spine", "Body", "Hand")
     assert made.parents.tolist() == [-1, 0, -1, -1]
-    assert seen(made) == skins
+    assert _seen(made) == skins
 
     with monkeypatch.context() as patch:
         served = _mistype(patch, made.manager)
@@ -951,7 +954,7 @@ def test_the_reader_keeps_a_mistyped_object(monkeypatch, tmp_path):
 
         got, classes = asked(made.frames)
         assert got.tolist() == [0, 1, 2, 3, 4] and "FbxAnimStack" in classes
-        got, classes = asked(lambda: seen(made))
+        got, classes = asked(lambda: _seen(made))
         assert got == skins and "FbxSkin" in classes
         got, classes = asked(made.key_range)
         assert got == (0.0, 4.0) and {"FbxAnimLayer", "FbxAnimCurveNode"} <= classes
@@ -961,6 +964,9 @@ def test_the_reader_keeps_a_mistyped_object(monkeypatch, tmp_path):
         assert asked(made.key_range)[0] == (0.0, 2.0)
     made.close()
 
+
+def test_the_reader_refuses_an_object_that_stays_mistyped(monkeypatch):
+    """A second wrong answer is an error that names the class."""
     made = _made_scene()
     with monkeypatch.context() as patch:
         _mistype(patch, made.manager, hold=True)
@@ -970,6 +976,9 @@ def test_the_reader_keeps_a_mistyped_object(monkeypatch, tmp_path):
             made.skins()
     made.close()
 
+
+def test_the_reader_skips_an_object_of_another_class(monkeypatch):
+    """The true class of an object decides, and what comes after a foreign one is still read."""
     made = _made_scene()
     with monkeypatch.context() as patch:
         real, count = sdk.FbxObject.GetSrcObject, sdk.FbxObject.GetSrcObjectCount
@@ -988,6 +997,10 @@ def test_the_reader_keeps_a_mistyped_object(monkeypatch, tmp_path):
         assert made.frames().tolist() == [0, 1, 2, 3, 4]
     made.close()
 
+
+def test_a_closed_read_leaves_no_node_behind(tmp_path):
+    """No node or scene of a file that was only read outlives `close()`, without the collector."""
+    skins = [("Body", 3), ("Hand", 4)]
     path = tmp_path / "made.fbx"
     made = _made_scene()
     made.write(path)
@@ -996,7 +1009,7 @@ def test_the_reader_keeps_a_mistyped_object(monkeypatch, tmp_path):
     gc.disable()
     try:
         read = fbx.FBX.read(path)
-        assert read.frames().tolist() == [0, 1, 2, 3, 4] and seen(read) == skins and read.key_range() == (0.0, 4.0)
+        assert read.frames().tolist() == [0, 1, 2, 3, 4] and _seen(read) == skins and read.key_range() == (0.0, 4.0)
         gone = [weakref.ref(node) for node in read.nodes] + [weakref.ref(read.scene)]
         read.close()
         assert len(gone) == 5 and [ref() for ref in gone] == [None] * 5
