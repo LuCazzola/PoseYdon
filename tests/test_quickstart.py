@@ -39,10 +39,10 @@ from poseydon.build.clips import CLIP_OPS
 from poseydon.build.corpus import cache_dir, rig_cache
 from poseydon.build.index import CorpusIndex
 from poseydon.build.prepare import PREPARE as PREPARE_STAGES
-from poseydon.build.prepare import similarity
+from poseydon.build.prepare import chain_from, similarity
 from poseydon.cli import main
 from poseydon.conditioners.skeleton import JOINT_NAME_CACHE, JointNames
-from poseydon.config import SampleConfig, TrainConfig, load, load_data
+from poseydon.config import SampleConfig, TrainConfig, load, load_data, to_dict
 from poseydon.core.batch import Masks
 from poseydon.core.registry import entry_of
 from poseydon.data.collate import collate
@@ -57,7 +57,7 @@ from poseydon.ops.retarget_run import _whole_clip, decode_positions, find_clip, 
 from poseydon.sampling.base import SAMPLERS, Control
 from poseydon.sampling.diffusion import DDIM, DDPM
 from poseydon.training.build import build_dataset, build_logger, build_model, build_process
-from poseydon.training.recipe import read_recipe
+from poseydon.training.recipe import check_recipe, read_recipe
 
 # A conditioner's own argument, matched by the model's, so one left at its default breaks the run.
 RUN = ["--data", synthetic.NAME, "--conditioners", "[{type: topology, max_path: 3}, tpose, norm_stats]"]
@@ -1724,6 +1724,233 @@ def test_pipeline_refusals(anytop_run, tmp_path, request):
         assert torch.all(row == value), f"corpus {number} got the embeddings of another corpus"
 
 
+# A model, a loss and a clip op of the user's own, none registered: the module `mine_parts` of the test below.
+MINE_PARTS = """
+from poseydon.build.clips import ClipOp
+from poseydon.build.prepare import EnforceRigid
+from poseydon.features.reduce import DropStill
+from poseydon.losses.base import LossTerm, element_mask, masked_mean
+from poseydon.models import AnyTop
+
+seen = []
+
+class MyModel(AnyTop):
+    def __init__(self, feature_dim, layers: int = 1, max_path: int = 3):
+        super().__init__(feature_dim, d_model=32, n_layers=layers, n_heads=2, ff_size=64, max_path=max_path)
+
+class MyLoss(LossTerm):
+    def __call__(self, x0_hat, x0, batch, aux):
+        return masked_mean((x0_hat - x0).abs(), element_mask(batch))
+
+class MyOp(ClipOp):
+    def __init__(self, unwanted: str, note: str = "seen"):
+        self.unwanted, self.note = unwanted, note
+
+    def windows(self, anim, clip_id):
+        seen.append((self.note, clip_id))
+        return "unwanted" if clip_id == self.unwanted else [(0, anim.n_frames, 1)]
+
+class MyStage(EnforceRigid):
+    '''No `name` of its own.'''
+
+class MyRule(DropStill):
+    '''No `name` of its own.'''
+"""
+# Reads the checkpoint of `MyModel` in a process that did not import its module.
+READ_UNIMPORTED = """
+import sys
+from poseydon.models import MODELS
+try:
+    MODELS.get("poseydon:MotionPipeline")
+except LookupError:
+    pass
+else:
+    sys.exit("a pipeline passed for a model")
+assert "poseydon.pipeline" not in sys.modules, "the lookup imported poseydon.pipeline"
+from poseydon import MotionPipeline
+try:
+    MotionPipeline.from_checkpoint(sys.argv[1])
+except Exception as error:
+    print(error)
+else:
+    sys.exit("the checkpoint loaded without its module")
+assert "mine_parts" not in sys.modules, "the library imported the user's module"
+"""
+READ_IMPORTED = """
+import sys
+import mine_parts
+from poseydon import MotionPipeline
+assert type(MotionPipeline.from_checkpoint(sys.argv[1]).model) is mine_parts.MyModel
+"""
+
+
+def test_training_from_python(tmp_path, request, monkeypatch):
+    """A training and a preparation made of Python objects: the same run as from YAML, with classes of the user's own
+    that are not registered, and a wrong thing in a slot refused before a file is written."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the training runs on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig, api, configure  # noqa: PLC0415 - so a missing `configure` fails its test alone
+    from poseydon import config as schema  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.augment.base import AUGMENTATIONS  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.augment.topology import DropEndEffector  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.build.corpus import CORPORA  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.build.prepare import EnforceRigid  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.build.sources import BvhFiles  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.conditioners.skeleton import Topology  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.data.normalize import BlockPolicy  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.losses import SimpleLoss  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.models import AnyTop  # noqa: PLC0415 - only this test makes a config in Python
+
+    monkeypatch.setenv("WANDB_MODE", "disabled")
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    read = load(TrainConfig, "train", _train(ANYTOP))
+    made = TrainConfig(
+        data=schema.DataConfig(
+            paths=schema.Paths(raw="data/_raw/synthetic", root="data/synthetic", rigs="data/synthetic/rigs",
+                               index="data/synthetic/index.jsonl"),
+            source=configure(BvhFiles, fps=30),
+            prepare=["up_axis", "rest_relative", {"type": "promote_root"}, configure(EnforceRigid, joint_translation="drop"),
+                     {"type": "face_rest_axis", "axis": "+Z"}, {"type": "face_axis", "axis": "+Z"}, "centre_xz",
+                     {"type": "scale", "target": 0.20921428571428569}, {"type": "ground", "mode": "mesh"}],
+            reduce=("drop_still", {"type": "drop_end_sites", "tolerance": 1e-8}, "fold_into_root"),
+            labels=schema.Labels(joint_names={"type": "humanize", "lowercase": True, "expand_sides": True},
+                                 contact=schema.Contact(max_height=0.3, max_speed=0.044721359549995794)),
+            corpus="per_rig_directory",
+            loader=schema.Loader(batch_size=4, num_workers=0, window={"type": "random_crop", "length": 16}),
+        ),
+        features=schema.FeaturesConfig(
+            blocks=["ric_pos", "rot6d_joint", "heading", "local_vel", "foot_contact"],
+            normalize=[*(BlockPolicy(name, center=True, scale="channel")
+                         for name in ("ric_pos", "rot6d_joint", "rot6d_bone", "heading", "local_vel")),
+                       BlockPolicy("foot_contact", center=False, scale="none")],
+        ),
+        model=configure(AnyTop, d_model=256, n_layers=8, name_embedding_dim=768, max_path=3),
+        process="gaussian",
+        conditioners=[configure(Topology, max_path=3), "tpose", "norm_stats"],
+        augmentations=[configure(DropEndEffector, p=1 / 3), {"type": "duplicate_joint", "p": 1 / 3}],
+        losses={SimpleLoss: 1, "geodesic": 1.0},
+        optimizer=schema.Optimizer(learning_rate=1e-4),
+        trainer=schema.Trainer(max_steps=5, accelerator="cpu", log_every_n_steps=1),
+    )
+    assert to_dict(made) == to_dict(read), "the config made in Python is not the one read from YAML"
+    assert AUGMENTATIONS.build(configure(DropEndEffector, p=0.3)).rate == (0.1, 0.2, 0.3)
+    runs = [api.train(config, out=tmp_path / name, progress_bar=False) for name, config in (("yaml", read), ("python", made))]
+    recipes = [read_recipe(run) for run in runs]
+    assert recipes[0] == recipes[1], "the two runs record different recipes"
+    states = [torch.load(run / "checkpoints" / "last.ckpt", map_location="cpu", weights_only=True)["state_dict"] for run in runs]
+    assert states[0].keys() == states[1].keys()
+    assert all(torch.equal(tensor, states[1][key]) for key, tensor in states[0].items()), "the two runs' weights differ"
+
+    module = tmp_path / "module" / "mine_parts.py"
+    module.parent.mkdir()
+    module.write_text(MINE_PARTS)
+    monkeypatch.syspath_prepend(module.parent)
+    # Recorded as absent, so that the end of the test takes the module out again.
+    monkeypatch.setitem(sys.modules, "mine_parts", None)
+    del sys.modules["mine_parts"]
+    mine = importlib.import_module("mine_parts")
+
+    own = dataclasses.replace(made, model=configure(mine.MyModel, layers=2), losses={"simple": 1.0, mine.MyLoss: 0.5})
+    run = api.train(own, out=tmp_path / "own", progress_bar=False)
+    assert run.name == "MyModel-b4", f"the run's folder is {run.name}"
+    checkpoint, recipe = run / "checkpoints" / "last.ckpt", read_recipe(run)
+    assert recipe["model"] == {"type": "mine_parts:MyModel", "layers": 2, "max_path": 3}
+    assert recipe["losses"] == {"simple": 1.0, "mine_parts:MyLoss": 0.5}
+    with pytest.raises(ValueError, match=r"--model\.type mine_parts:MyModel --custom_imports mine_parts"):
+        check_recipe(made, recipe)
+    chain = [configure(EnforceRigid) if e.type == "enforce_rigid" else e for e in made.data.prepare]
+    pipe = MotionPipeline.from_checkpoint(checkpoint, prepare=chain)
+    assert type(pipe.model) is mine.MyModel
+    assert chain_from(chain).entries == pipe.prepare
+    pipe.sampler = DDIM(steps=4)
+    motion = pipe.generate(Rig.load(synthetic.ROOT, WHEEL_RIG), frames=FRAMES)
+    assert motion.n_frames == FRAMES and np.isfinite(motion.global_positions()).all()
+
+    env = {**os.environ, "PYTHONPATH": str(module.parent)}
+    for code, said in ((READ_UNIMPORTED, "import the module `mine_parts`"), (READ_IMPORTED, "")):
+        ended = subprocess.run([sys.executable, "-c", code, str(checkpoint)], env=env, capture_output=True, text=True,
+                               check=False)
+        assert ended.returncode == 0, _ended(ended)
+        assert said in ended.stdout, f"the error does not say {said!r}: {ended.stdout}"
+
+    def corpus(name: str):
+        """The synthetic corpus's build config, writing into a new folder ``name``, with manifests of its own."""
+        rigs = tmp_path / f"{name}_rigs"
+        for rig in synthetic.RIGS:
+            (rigs / rig.name).mkdir(parents=True)
+            shutil.copy(synthetic.ROOT / "rigs" / rig.name / "manifest.yaml", rigs / rig.name)
+        root = tmp_path / name
+        return root, load(schema.CorpusConfig, "build", [
+            "--data", synthetic.NAME, "--data.paths.root", str(root), "--data.paths.rigs", str(rigs),
+            "--data.paths.index", str(root / "index.jsonl")])
+
+    root, build = corpus("prepared")
+    dropped = f"{synthetic.RIGS[0].name}-hop"
+    build.data.clips = [configure(mine.MyOp, unwanted=dropped)]
+    build.data.clips.append(configure(mine.MyOp, unwanted="none", note="appended"))
+    result, built = api.prepare(build)
+    clips = {f"{rig.name}-{clip.action}" for rig in synthetic.RIGS for clip in synthetic.CLIPS}
+    assert {clip for note, clip in mine.seen if note == "seen"} == clips
+    assert {clip for note, clip in mine.seen if note == "appended"} == clips - {dropped}
+    assert result.dropped == {dropped: "MyOp: unwanted"} and not built.failures
+    assert {f"{p.parent.name}-{p.stem}" for p in root.glob("clips/*/*.bvh")} == clips - {dropped}
+
+    class Local(AnyTop):
+        """Not at the top level of a module, so no other program finds it."""
+
+    finished = AnyTop(feature_dim=8, d_model=8, n_layers=1, n_heads=1, ff_size=8)
+    for slot, value, text in (
+        ("model", finished, r"configure\(Class, \.\.\.\).*finished `AnyTop`"),
+        ("model", AnyTop, r"configure\(AnyTop\)"),
+        ("model", configure(AnyTop, no_such=1), "AnyTop.*no_such.*d_model"),
+        ("model", configure(AnyTop, feature_dim=8), "feature_dim"),
+        ("model", configure(AnyTop, d_model="big"), "big"),
+        ("model", configure(AnyTop, d_model=torch.nn.Linear(1, 1)), "recipe records"),
+        ("model", configure(BvhFiles), "must extend `Denoiser`"),
+        ("model", configure(Denoiser), "abstract"),
+        ("model", configure(Local), "top level of a module"),
+        ("model", read.process, "process"),
+        ("model", None, "model"),
+        ("conditioners", ["tpose", Topology()], r"\[1\].*finished `Topology`"),
+        ("conditioners", "tpose", "list"),
+        ("losses", [("mine", 1.0, SimpleLoss())], "MyLoss: 0.5"),
+        ("losses", {SimpleLoss(): 1.0}, "MyLoss: 0.5"),
+        ("losses", {"simple": SimpleLoss()}, "MyLoss: 0.5"),
+        ("losses", {"simple": 1.0, SimpleLoss: 0.5}, "simple"),
+        ("losses", {AnyTop: 1.0}, "must extend `LossTerm`"),
+    ):
+        with pytest.raises(TypeError, match=rf"(?s)TrainConfig\.{slot}.*{text}"):
+            setattr(made, slot, value)
+        with pytest.raises(TypeError, match=rf"TrainConfig\.{slot}"):
+            dataclasses.replace(made, **{slot: value})
+    with pytest.raises(TypeError, match=r"DataConfig\.source.*finished `BvhFiles`"):
+        made.data.source = BvhFiles(fps=30)
+    with pytest.raises(TypeError, match=r"DataConfig\.prepare\[0\].*give the class a `name`"):
+        made.data.prepare = [configure(mine.MyStage)]
+    with pytest.raises(TypeError, match=r"DataConfig\.reduce\[0\].*give the class a `name`"):
+        made.data.reduce = [configure(mine.MyRule)]
+    with pytest.raises(TypeError, match="takes a class"):
+        configure(finished)
+    assert to_dict(made) == to_dict(read), "a refused value stayed in the config"
+
+    root, build = corpus("refused")
+    build.data.clips.append(mine.MyOp("none"))
+    with pytest.raises(TypeError, match=r"DataConfig\.clips\[0\].*finished `MyOp`"):
+        api.prepare(build)
+    made.conditioners.append(Topology())
+    with pytest.raises(TypeError, match=r"TrainConfig\.conditioners\[3\].*finished `Topology`"):
+        api.train(made, out=tmp_path / "refused_runs")
+    assert not root.exists() and not (tmp_path / "refused_runs").exists(), "a refused config wrote files"
+
+    # A record is data from outside: it names a component, or nothing.
+    for registry in (MODELS, CORPORA):
+        with pytest.raises(LookupError):
+            registry.get("subprocess:Popen")
+    # A class defined again under its name, as a notebook cell run twice does.
+    again = importlib.reload(mine)
+    assert type(MODELS.build(configure(again.MyModel), feature_dim=8)) is again.MyModel
+
+
 GUIDE = Path("docs/parallax/pages/user-guide/python.md")
 GETTING_STARTED = Path("docs/parallax/pages/user-guide/getting-started.md")
 SNIPPET_LINES = 15
@@ -1796,6 +2023,28 @@ np.testing.assert_array_equal(rig.rest_frame(), read.rest_frame())
 np.testing.assert_array_equal(rig.features(rig.prepare(walk)), read.features(read.prepare(walk)))
 """
 
+# Appended to the training from Python of the User Guide.
+CHECK_CONFIGURED = """
+from pathlib import Path
+import numpy
+from poseydon import MotionPipeline, Rig
+from poseydon.io.bvh import BVH
+from poseydon.sampling import DDIM
+
+pipe = MotionPipeline.from_checkpoint(run / "checkpoints" / "last.ckpt")
+pipe.sampler = DDIM(steps=4)
+loaded, files = Rig.load("corpus", {rig!r}), Path("character")
+motion = pipe.generate(loaded, frames=16)
+assert motion.n_frames == 16 and numpy.isfinite(motion.global_positions()).all(), "the clip is not as asked"
+made = pipe.rig(files / "rest.bvh", sorted(files.glob("*.bvh")), Path("corpus/rigs") / {rig!r} / "manifest.yaml")
+for what in ("mean", "std"):
+    numpy.testing.assert_allclose(getattr(made.normalizer, what), getattr(loaded.normalizer, what), rtol=0, atol=1e-6)
+# The statistics leave out the foot contacts, so the thresholds show in the features only.
+walk = BVH.read(files / "walk.bvh").to_animation()
+features = [rig.features(rig.prepare(walk)) for rig in (made, loaded)]
+numpy.testing.assert_allclose(*features, rtol=0, atol=1e-5)
+"""
+
 
 def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
     """Every Python block of the User Guide's page PoseYdon in Python, run from the built wheel in an empty folder."""
@@ -1840,6 +2089,11 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
     assert "poseydon.config" not in training and "yaml" not in training, "the training snippet reads a config"
     # It runs on its own, at the end.
     blocks.remove(training)
+    configured = [block for block in blocks if "api.train(" in block]
+    assert len(configured) == 1, f"{GUIDE}: {len(configured)} blocks call `api.train(`, not one"
+    assert "yaml" not in configured[0] and "load(" not in configured[0], "the training from Python reads a config file"
+    # It runs once too, beside a corpus.
+    blocks.remove(configured[0])
 
     python = tmp_path / "venv" / "bin" / "python"
     for step in (["uv", "build", "--wheel", "-o", str(tmp_path / "dist")],
@@ -1959,6 +2213,17 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
     code = TRAINING_PROLOGUE + training + TRAINING_EPILOGUE
     run = subprocess.run([python, "-c", code], cwd=empty, env=env, capture_output=True, text=True, check=False)
     assert run.returncode == 0, f"snippet {loops[0]}: {run.stderr[-500:]}"
+
+    # The training from Python: `generate` refuses a corpus of another chain or other rules, and a rig made as the
+    # checkpoint records has the statistics and the features of the corpus.
+    alone = tmp_path / "configured"
+    shutil.copytree(synthetic.ROOT, alone / "corpus")
+    name = synthetic.RIGS[0].name
+    shutil.copytree(synthetic.RAW / "source" / name, alone / "character")
+    quiet = {key: value for key, value in env.items() if key != "WANDB_API_KEY"} | {"WANDB_MODE": "disabled"}
+    run = subprocess.run([python, "-c", configured[0] + CHECK_CONFIGURED.format(rig=name)], cwd=alone, env=quiet,
+                         capture_output=True, text=True, check=False)
+    assert run.returncode == 0, f"the training from Python: {_ended(run)}"
 
     # The user's own parts: the block that defines them is the module `mine`, and the block that imports it runs once.
     own = tmp_path / "own"

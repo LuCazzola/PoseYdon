@@ -252,6 +252,7 @@ def prepare_clips(data, rigs: list[str] | None = None) -> PrepareResult:
 
 def prepare(config, rigs: list[str] | None = None) -> tuple[PrepareResult, BuildResult]:
     """Both stages over a decoded `configs/build.yaml` (`poseydon.config.CorpusConfig`)."""
+    config.check()
     return prepare_clips(config.data, rigs), build_all(BuildConfig.from_config(config), rigs=rigs)
 
 

@@ -97,7 +97,7 @@ class ReduceRule(ABC):
 
 
 #: Every reduce rule, by name (`ReduceRule`).
-REDUCE: Registry[ReduceRule] = Registry("reduce rule")
+REDUCE: Registry[ReduceRule] = Registry("reduce rule", base=ReduceRule)
 
 
 @dataclass(frozen=True)

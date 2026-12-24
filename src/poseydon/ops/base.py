@@ -116,4 +116,4 @@ def semantic_latent(model: Denoiser, x: torch.Tensor, cond: Cond, masks: Masks |
     return latent
 
 
-OPERATIONS: Registry[Operation] = Registry("operation")
+OPERATIONS: Registry[Operation] = Registry("operation", base=Operation)

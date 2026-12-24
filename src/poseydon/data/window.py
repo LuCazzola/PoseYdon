@@ -31,7 +31,7 @@ class Window(ABC):
         """``(start, length)`` of window ``index``. ``length`` may exceed the clip."""
 
 
-WINDOWS: Registry[Window] = Registry("window")
+WINDOWS: Registry[Window] = Registry("window", base=Window)
 
 
 @WINDOWS.register("full_clip")

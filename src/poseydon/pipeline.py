@@ -75,15 +75,14 @@ def _decode(recorded: Mapping, path: str | Path) -> _Recipe:
         return draccus.decode(_Recipe, tree)
     except Exception as error:
         raise ValueError(
-            f"{path}: its recipe does not decode ({error}). If it names a component of your own, import the module "
-            "that registers it first; if not, the checkpoint is older than today's schemas: train it again"
+            f"{path}: its recipe does not decode ({error}). If it names a component of your own, import its "
+            "module first; if not, the checkpoint is older than today's schemas: train it again"
         ) from error
 
 
 def _full_chain(entries: Iterable) -> list[dict]:
     """A ``prepare:`` list with every argument of every stage filled in, so two chains compare."""
-    entries = [dict(e) if isinstance(e, Mapping) else e for e in entries]
-    return [entry_of(stage) for stage in draccus.decode(list[PREPARE.Config], entries)]
+    return [entry_of(PREPARE.entry(entry)) for entry in entries]
 
 
 def _width(blocks: Sequence[str]) -> int:
@@ -266,7 +265,8 @@ class MotionPipeline:
         with the config: `ValueError` when its recorded recipe does not. ``sampler`` is a registered name or entry that
         replaces ``config.sampler``. ``prepare`` is the chain the checkpoint records, else the config's.
         """
-        # First: a `features:` that disagrees with the checkpoint's would otherwise sample silent garbage.
+        config.check()
+        # Before the model: a `features:` that disagrees with the checkpoint's would otherwise sample silent garbage.
         state, recorded = _checkpoint_recipe(config, checkpoint)
         recipe = _Recipe(
             features=config.features, model=config.model, process=config.process, conditioners=config.conditioners,

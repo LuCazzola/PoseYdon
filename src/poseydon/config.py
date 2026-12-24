@@ -1,9 +1,10 @@
 """The typed configs every entry point reads, and how they are loaded.
 
 A config is a YAML file under ``configs/`` decoded into these dataclasses with draccus: an unknown key, a wrong
-type or an unregistered ``type:`` fails when the file is read. A slot that builds an object is annotated with
-its registry's `Registry.Config`. A file includes its parts (``data: !include data/truebones.yaml``), and the
-command line changes them, in this order:
+type or an unknown ``type:`` fails when the file is read. A slot that builds an object is annotated with its
+registry's `Registry.Config`. The same dataclasses are made in Python, with `configure` for a slot
+(`poseydon.core.registry`). A file includes its parts (``data: !include data/truebones.yaml``), and the command
+line changes them, in this order:
 
 - ``--data unimate`` replaces a whole block with ``configs/data/unimate.yaml``;
 - ``--model.type anytop`` starts that block afresh as the new type, with none of the old type's arguments;
@@ -12,10 +13,15 @@ command line changes them, in this order:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import dataclasses
+import functools
+import inspect
+import numbers
+import typing
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, NamedTuple, TypeVar
 
 import draccus
 import yaml
@@ -28,11 +34,12 @@ from poseydon.build.names import JOINT_NAMES
 from poseydon.build.prepare import PREPARE
 from poseydon.build.sources import SOURCES
 from poseydon.conditioners.base import CONDITIONERS
-from poseydon.core.registry import import_custom
+from poseydon.core.registry import Registry, import_custom
 from poseydon.data.normalize import BlockPolicy
 from poseydon.data.window import WINDOWS
 from poseydon.features.reconstruct import RECONSTRUCTORS
 from poseydon.features.reduce import REDUCE
+from poseydon.losses.base import LOSSES
 from poseydon.models.base import MODELS
 from poseydon.ops.base import OPERATIONS
 from poseydon.process.base import PROCESSES
@@ -48,6 +55,81 @@ def _configs() -> Path:
 
 
 CONFIGS = _configs()
+
+
+class _Slot(NamedTuple):
+    registry: Registry
+    many: bool
+    optional: bool
+
+
+@functools.cache
+def _slots(cls: type) -> dict[str, _Slot]:
+    """The fields of ``cls`` typed ``X.Config``, ``X.Config | None`` or ``list[X.Config]``, with their registry."""
+    slots = {}
+    for name, kind in typing.get_type_hints(cls).items():
+        many = typing.get_origin(kind) is list
+        choices = typing.get_args(kind) or (kind,)
+        registries = [c.__registry__ for c in choices if hasattr(c, "__registry__")]
+        if registries:
+            slots[name] = _Slot(registries[0], many, type(None) in choices)
+    return slots
+
+
+class _Slots:
+    """A config with slots. What is given for one, at any time, becomes its typed entry or raises `TypeError`."""
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        slot = _slots(type(self)).get(name)
+        if slot is not None and not (value is None and slot.optional):
+            where = f"{type(self).__name__}.{name}"
+            if not slot.many:
+                value = _entry(slot.registry, value, where)
+            elif isinstance(value, (list, tuple)):
+                value = [_entry(slot.registry, item, f"{where}[{i}]") for i, item in enumerate(value)]
+            else:
+                raise TypeError(f"{where}: a list is expected, not {value!r}")
+        super().__setattr__(name, value)
+
+    def check(self) -> None:
+        """Type or refuse what was put into a slot's list in place, here and in the configs this one holds."""
+        for name in _slots(type(self)):
+            setattr(self, name, getattr(self, name))
+        for one in dataclasses.fields(self):
+            value = getattr(self, one.name)
+            if isinstance(value, _Slots):
+                value.check()
+
+
+def _entry(registry: Registry, value: Any, where: str) -> Any:
+    try:
+        return registry.entry(value)
+    except Exception as error:
+        raise TypeError(f"{where}: {error}") from error
+
+
+def _losses(losses: Any) -> dict[str, float]:
+    """``losses`` with each class under the name a recipe records it by."""
+    shown = "give a name or a loss class with its weight, such as `{\"simple\": 1.0, MyLoss: 0.5}`"
+    if not isinstance(losses, Mapping):
+        raise TypeError(f"{shown}, not {losses!r}")
+    weights: dict[str, float] = {}
+    for key, weight in losses.items():
+        if not isinstance(key, (str, type)):
+            raise TypeError(f"{shown}, not a finished `{type(key).__name__}` object")
+        if not isinstance(weight, numbers.Real):
+            raise TypeError(f"{shown}: the weight of `{getattr(key, '__name__', key)}` is no number: {weight!r}")
+        name = key if isinstance(key, str) else LOSSES.name_of(key)
+        if isinstance(key, type):
+            needs = [p.name for p in inspect.signature(key).parameters.values()
+                     if p.default is p.empty and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
+            if needs:
+                raise TypeError(f"`{key.__name__}` needs {', '.join(f'`{n}`' for n in needs)}: "
+                                "a loss in a config takes no arguments, so give each a default")
+        if name in weights:
+            raise TypeError(f"two keys give the loss `{name}`")
+        weights[name] = float(weight)
+    return weights
 
 
 @dataclass(kw_only=True)
@@ -69,7 +151,7 @@ class Contact:
 
 
 @dataclass(kw_only=True)
-class Labels:
+class Labels(_Slots):
     joint_names: JOINT_NAMES.Config
     contact: Contact | None = None
 
@@ -87,7 +169,7 @@ class Filter:
 
 
 @dataclass(kw_only=True)
-class Loader:
+class Loader(_Slots):
     batch_size: int
     num_workers: int
     balanced: bool = True
@@ -95,7 +177,7 @@ class Loader:
 
 
 @dataclass(kw_only=True)
-class DataConfig:
+class DataConfig(_Slots):
     """A dataset from raw file to training sample: ``configs/data/<name>.yaml``."""
 
     custom_imports: list[str] = field(default_factory=list)
@@ -119,7 +201,7 @@ class FeaturesConfig:
 
 
 @dataclass(kw_only=True)
-class CorpusConfig:
+class CorpusConfig(_Slots):
     """What the corpus build reads: ``configs/build.yaml``."""
 
     custom_imports: list[str] = field(default_factory=list)
@@ -182,6 +264,18 @@ class TrainConfig(RunConfig):
     losses: dict[str, float] = field(default_factory=dict)
     optimizer: Optimizer
     validation: Validation | None = None
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "losses":
+            try:
+                value = _losses(value)
+            except TypeError as error:
+                raise TypeError(f"{type(self).__name__}.losses: {error}") from error
+        super().__setattr__(name, value)
+
+    def check(self) -> None:
+        super().check()
+        self.losses = dict(self.losses)
 
 
 @dataclass(kw_only=True)

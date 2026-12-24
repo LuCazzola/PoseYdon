@@ -103,14 +103,19 @@ def run_name(config: RunConfig) -> str:
     Used for the wandb run name and for the run's own directory, so a run's
     checkpoints, its recipe and its dashboard all carry the same name.
     """
-    parts = [MODELS.name_of(type(config.model).__component__)]
+    model = type(config.model).__component__
+    name = MODELS.name_of(model)
+    # A class of the user's own is `module:Class`, which is no folder name.
+    parts = [model.__name__ if ":" in name else name]
     # Only MoDiffAE has a pooling choice; AnyTop has no latent to pool into,
     # so it gets no pooling segment rather than a misleading one.
     virtual = getattr(config.model, "n_virtual_joints", None)
     if virtual is not None:
         parts.append(f"attn{virtual}" if virtual else "mean")
     parts.append(f"b{config.data.loader.batch_size}")
-    parts.append(f"d{getattr(config.model, 'd_model', None)}")
+    width = getattr(config.model, "d_model", None)
+    if width is not None:
+        parts.append(f"d{width}")
     return "-".join(parts)
 
 

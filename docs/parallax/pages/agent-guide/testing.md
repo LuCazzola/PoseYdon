@@ -119,6 +119,12 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   The block that imports `mine` runs once, beside the block that defines those parts, saved as the module `mine`; the
   user's model, sampler, control and loss must each record a call. The block that defines a character runs only on the
   rig it names, and must give the statistics and the features that the manifest file gives.
+  The training from Python runs once, beside a copy of the corpus. Its checkpoint must generate on that corpus, and a
+  rig that the pipeline makes from raw files must have the statistics and the features of the corpus.
+- `test_training_from_python`, on `synthetic` only: one short training from YAML and from Python objects gives the same
+  recipe and bit-equal weights. A model, a loss and a clip op that are not registered train, prepare and load again.
+  A process that did not import their module gets an error that names it, and the library does not import it.
+  Each wrong thing in a slot is a `TypeError` that names the slot. `api.prepare` and `api.train` then write no file.
 - `test_getting_started`: every command and Python block of [Getting started](../user-guide/getting-started.md), in
   the page's order, from the built wheel in an empty folder. Only the `pip install` line is left out. The Python
   block has at most 25 lines. The exported BVH must have the joint names and the frame count that the page gives.

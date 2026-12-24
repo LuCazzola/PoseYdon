@@ -165,14 +165,22 @@ def _override_hint(rows: list[tuple[str, Any, Any]]) -> str:
     message. Telling them `--model modiffae` is the whole difference between a
     guard that reports a problem and one that answers it.
     """
-    hints = []
+    hints, modules = [], []
     for path, was, _ in rows:
         group, _, field = path.rpartition(".")
         if field == "type" and isinstance(was, str):
-            # `type: modiffae` is `configs/model/modiffae.yaml`
-            hints.append(f"--{group} {was}")
+            if ":" in was:
+                # `module:Class`, a class of the user's own, has no file, and the command must import its module.
+                hints.append(f"--{group}.type {was}")
+                modules.append(was.partition(":")[0])
+            else:
+                # `type: modiffae` is `configs/model/modiffae.yaml`
+                hints.append(f"--{group} {was}")
     if not hints:
         return ""
+    if modules:
+        names = list(dict.fromkeys(modules))
+        hints.append(f"--custom_imports {names[0] if len(names) == 1 else '[' + ','.join(names) + ']'}")
     return "\nThis is a different config group. Re-run with: " + " ".join(hints)
 
 
