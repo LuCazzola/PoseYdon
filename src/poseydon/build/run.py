@@ -3,8 +3,9 @@
 
 For every rig with a manifest under the dataset's ``paths.rigs``, stage 1 reads every raw clip its ``source:``
 lists, runs it through the dataset's ``prepare:`` chain (`poseydon.build.prepare.chain_from`) and writes the result
-to ``paths.root/clips/<Rig>/<action>.bvh``; manifests given in code are first written there. The fitted transform, and the chain itself, go to
-``paths.rigs/<Rig>/preproc.npz`` so the corpus can be turned back into what it came from.
+to ``paths.root/clips/<Rig>/<action>.bvh``. The fitted transform, and the chain itself, go to
+``paths.rigs/<Rig>/preproc.npz`` so the corpus can be turned back into what it came from. `prepare` first writes the
+manifests it is given in code to ``paths.rigs``.
 """
 
 from __future__ import annotations
