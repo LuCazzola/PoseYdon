@@ -288,6 +288,12 @@ formats, install it once (`scripts/fetch_third_party.sh --accept-fbx-license`, t
   present but half-built or broken fails. The tests that read no corpus still run.
   Four such tests hold what the FBX reader does with a mistyped or foreign object and what `close()` frees
   (`test_the_reader_keeps_a_mistyped_object` and the three after it): they need the FBX SDK and make their own small scene in code.
+  `test_a_generated_fbx_stands_on_its_rig` trains a small model for five steps on Goat, samples one clip,
+  exports it as FBX and judges the file. C1, C2a and C5-stability must pass. The other C5 lines judge the pose,
+  so the test does not assert them. A clip turned or lifted as a whole passes, and so do a wrong bone length
+  and a turned joint that moves no other joint. `gate` has no FBX SDK, so it runs only on a machine that has
+  the SDK and the corpus: `uv run pytest -q tests/test_verify.py -k generated_fbx -rs`. `-rs` prints why it
+  skips.
 
 ## What an agent may not change
 

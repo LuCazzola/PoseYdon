@@ -864,6 +864,41 @@ def test_an_exported_fbx_carries_a_removed_root(tmp_path):
     assert line.status is Status.FAIL and line.where["joint"]["joint"] in roots, line
 
 
+@needs_corpus("truebones")
+def test_a_generated_fbx_stands_on_its_rig(tmp_path, monkeypatch):
+    """The verifier judges the FBX that `poseydon export` writes for a clip of a model: the file has the rig's
+    nodes and skin (C1, C2a), and its joints turn and travel as the clip says (C5-stability). The other C5 lines
+    judge the pose, which five training steps do not teach, so they are not asserted. C5-stability fits one
+    similarity and takes the bone lengths from the rest asset: a clip turned or lifted as a whole passes, and so
+    do a wrong bone length and a turned joint that moves no other joint. One rig, batch size 2 and a small model
+    keep the memory low."""
+    from poseydon.build.index import CorpusIndex
+    from poseydon.cli import main
+    from poseydon.config import load_data
+    from scripts.verify_motion import file_case
+
+    monkeypatch.setenv("WANDB_MODE", "disabled")
+    paths = load_data("truebones").paths
+    CorpusIndex(CorpusIndex.load(paths.index).query(skeleton="Goat")).save(tmp_path / "index.jsonl")
+    shared = ["--data", "truebones", "--data.paths.index", str(tmp_path / "index.jsonl"),
+              "--conditioners", "[{type: topology, max_path: 3}, tpose, norm_stats]", "--model", "anytop",
+              "--model.max_path", "3", "--model.n_layers", "2", "--model.d_model", "64", "--model.ff_size", "128"]
+
+    assert main(["train", *shared, "--trainer", "debug", "--validation", "null", "--data.loader.batch_size", "2",
+                 "--data.loader.num_workers", "0", "--out", str(tmp_path / "runs"), "--quiet"]) == 0
+    ckpt = str(next((tmp_path / "runs").glob("*/checkpoints/last.ckpt")))
+    assert main(["sample", *shared, "--checkpoint", ckpt, "--skeleton", "Goat", "--sampler.steps", "4",
+                 "--n_frames", "16", "--n_samples", "1", "--out", str(tmp_path / "sample")]) == 0
+    clip = str(tmp_path / "sample" / "Goat__sample_000.anim.npz")
+    assert main(["export", clip, "--corpus", str(paths.root), "--rig", "Goat", "--out",
+                 str(tmp_path / "generated.fbx"), "--format", "fbx", "--representation", "source"]) == 0
+
+    report = judge(file_case(tmp_path / "generated.fbx", None, tmp_path / "verify", "truebones", "Goat", clip),
+                   sheets=False)
+    for check in ("C1", "C2a", "C5-stability"):
+        assert _status(report, check).status is Status.PASS, report.summary()
+
+
 def laws_params(case):
     from tools.verify.case import loss_record
 
