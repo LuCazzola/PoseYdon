@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
-from poseydon.build.corpus import corpus_root, rig_cache
+from poseydon.build.corpus import BIND_POSE_ACTION, corpus_root, rig_cache
 from poseydon.core.animation import Animation, RigidBodyAnimation, rest_geometry
 from poseydon.core.registry import Configured, Registry, entry_of
 from poseydon.core.rotations import (
@@ -998,9 +998,10 @@ def _mesh_floor(anim: Animation, manifest: Any, root: str | Path | None = None) 
     path = rig_cache(corpus_root(manifest) if root is None else Path(root), folder) / REST_MESH
     if not path.is_file():
         return None, f"{path} is missing (the rig's rest asset is not built)"
+    wanted = manifest.rest_pose or BIND_POSE_ACTION
     with np.load(path) as cache:
-        if str(cache["rest_pose"]) != manifest.rest_pose:
-            return None, f"{path} was made for {cache['rest_pose']}, not {manifest.rest_pose}"
+        if str(cache["rest_pose"]) != wanted:
+            return None, f"{path} was made for {cache['rest_pose']}, not {wanted}"
         names, joints, vertices = [str(n) for n in cache["names"]], cache["joints"], cache["vertices"]
     common = [n for n in names if n in anim.names]
     if len(common) < 3:

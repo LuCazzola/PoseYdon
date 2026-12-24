@@ -306,18 +306,16 @@ class MotionDataset:
     def _extract_rest(self, skeleton: str) -> np.ndarray:
         """Frame 0 of the rig's rest clip, normalized.
 
-        `manifest.rest_pose` is authored for all 73 Truebones rigs
-        exactly so this is never guessed; a rig without one (`--data unimate`) has
+        The manifest names it, so it is never guessed; a rig with `rest_pose: null` has
         its bind pose, written by stage 1 as the one-frame `bind_pose` clip. `build_skeleton` copied that choice into
         `skeleton.npz`. The old fallback took the first clip the index happened
-        to list, which for Crab -- whose rest pose is `__Walk.bvh` and whose
-        first indexed clip is `attack1` -- described the rig with an attack
-        pose. `stats.npz` is NOT the source: it records no rest frame.
+        to list, which can be an attack, and described the rig with that pose.
+        `stats.npz` is NOT the source: it records no rest frame.
         """
         manifest = self._manifest(skeleton)
         reduced = apply_reduction(self._rest_clip(skeleton), self._reduction(skeleton))
         if reduced.n_frames < 2:
-            # A one-frame rest (an authored or FBX T-pose, a bind pose) has no
+            # A one-frame rest (a one-frame T-pose, a bind pose) has no
             # velocity to measure; held for a second frame, it is still, which
             # is what it is.
             reduced = RigidBodyAnimation.from_root_motion(

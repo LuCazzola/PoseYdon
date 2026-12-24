@@ -292,7 +292,7 @@ def shift_zero_joint(path: Path) -> None:
 def zero_on_wrong_rest(path: Path) -> None:
     """A rest cache whose pose is wrong, with the corpus built from it: one bone's subtree turned 5 degrees in a
     COPY of `rest.npz` (the real cache is untouched; `rig_cache` is pointed at the copy) and the zero file turned
-    the same way. File and reference agree, so C4-mesh stays green; only the rest-pose BVH (C4-joints) can tell."""
+    the same way. File and reference agree, so C4-mesh stays green; only the vendor's rest pose (C4-joints) can tell."""
     from poseydon.build.prepare import similarity
 
     zero = path.parent / "5_zero.fbx"
@@ -474,7 +474,7 @@ MUTATIONS = [
     Mutation("missing_link", "Goat", None, rename_a_cluster_link, {"C2a": "FAIL"}, names="Bip01_Pelvis"),
     Mutation("swap_cluster_link", "Goat", None, swap_two_cluster_links, {"C2a": "FAIL"}, keeps_joints=True),
     Mutation("perturb_bind", "Goat", None, perturb_one_link_bind, {"C2a": "FAIL"}, keeps_joints=True),
-    Mutation("rebind", "Goat", None, rebind_89bff67, {"C2a": "FAIL"}, bounds=(2e-2, 1e-1)),
+    Mutation("rebind", "Buzzard", None, rebind_89bff67, {"C2a": "FAIL"}, bounds=(2e-2, 1e-1)),
     Mutation("rotate_joint", "Goat", None, offset_one_joint_rotation, {"C2b-untraced": "FAIL", "C2a": "PASS", "C5-stability": "FAIL"}, stability_min=1e-4),
     Mutation("rigid_wrong_offset", "Goat", None, write_with_wrong_offset, {"C2b-untraced": "FAIL"},
              control=lambda path: write_with_wrong_offset(path, 1.0)),
@@ -665,17 +665,18 @@ def test_laws_import_nothing_from_the_pipeline():
 
 
 @pytest.mark.parametrize("data, rig", [pytest.param(data, rig, marks=needs_corpus(data)) for data, rig in
-                                       (("truebones", "Goat"), ("truebones", "Dog"), ("truebones", "Horse"), ("unimate", "Tukan"))])
+                                       (("truebones", "Goat"), ("truebones", "Dog"), ("truebones", "Horse"), ("truebones", "Camel"), ("unimate", "Tukan"))])
 def test_laws_hold_on_a_folded_and_a_still_rig(data, rig, tmp_path):
     """Goat folds `Bip01_Pelvis` into its root (the fold is seen only through joint rotations), Dog drops still
     joints, Horse travels away from the locators its file holds at rest (`promote_root`: no C5 limit may count them),
     Tukan has a removed helper leaf (`MESH`) under a removed root, which rides the kept root where the corpus records
-    no translations (`prune_unskinned`);
+    no translations (`prune_unskinned`), Camel's bind is no frame of its first clip (0.17 of the extent apart), so
+    C4-joints shows that its rest is the bind;
     C2b reports vertices and joints apart, and a floor run is judged against the source itself."""
     run = build(data, rig, None, tmp_path)
     params = laws_params(load_case(run))
     stage, key = {"Goat": ("fold_into_root", "names"), "Dog": ("drop_still", "names"), "Horse": ("promote_root", "chain"),
-                  "Tukan": ("prune_unskinned", "removed")}[rig]
+                  "Camel": ("promote_root", "chain"), "Tukan": ("prune_unskinned", "removed")}[rig]
     assert params[stage][key]
     report = judge(run)
     assert_green(report)
@@ -715,16 +716,17 @@ def turn_hind_leg_10deg(path: Path) -> None:
 
 @needs_corpus("truebones")
 def test_symmetry_lines_exist_only_where_declared(tmp_path, monkeypatch):
-    """No limit, no line; a declared skeleton and mesh each give their own PASS line; a hind leg turned 10 degrees fails the skeleton."""
+    """No limit, no line; a declared skeleton and mesh each give their own PASS line; a hind leg turned 10 degrees fails the skeleton.
+    On Horse, whose rest pose is symmetric; Goat's, its bind, is not."""
     from scripts import verify_motion
 
-    run = build("truebones", "Goat", None, tmp_path)
+    run = build("truebones", "Horse", None, tmp_path)
     assert not [c for c in judge(run, sheets=False).checks if c.id.startswith("C4-symmetry")]
     conf = tmp_path / "conf"
     conf.mkdir()
     for f in Path("configs/verify").glob("*.yaml"):
         (conf / f.name).write_text(f.read_text())
-    (conf / "limits.yaml").write_text("Goat: {skeleton: {position: 0.1, rotation_deg: 110.0}, mesh: 0.04}\n")
+    (conf / "limits.yaml").write_text("Horse: {skeleton: {position: 0.1, rotation_deg: 110.0}, mesh: 0.04}\n")
     monkeypatch.setattr(verify_motion, "CONFIG", conf)
     base = judge(run, sheets=False)
     assert_green(base)
@@ -745,13 +747,21 @@ def test_bvh_files_with_and_without_a_mesh(tmp_path):
     from tools.verify.case import Case, rig_skin
 
     cfg = verify_motion.load_config()
-    vendor = Path("data/_raw/truebones/bvh/Camel/__DownLoop.bvh")
-    other = Path("data/_raw/truebones/bvh/Camel/__SlowWalk.bvh")
-    text, channels = vendor.read_text(), "Xposition Yposition Zposition Zrotation Yrotation Xrotation"
-    # a joint with no position channels, so its OFFSET is where it stands
-    offset = next(m.group(1) for m in re.finditer(r"(OFFSET \S+ \S+ \S+)\s+CHANNELS 3", text) if m.group(1).split() != ["OFFSET", *["0.000000"] * 3])
+    vendor = Path("data/_raw/truebones/source/Camel/__DownLoop.bvh")
+    other = Path("data/_raw/truebones/source/Camel/__SlowWalk.bvh")
+    text, channels = vendor.read_text(), "Xposition Yposition Zposition Zrotation Xrotation Yrotation"
     head, _, motion = text.partition("MOTION")
     skin = rig_skin(load_data("truebones"), "Camel")
+    # the clip's own FBX; `skin` is the file of the rig's bind, another clip
+    own = Path("data/_raw/truebones/source/Camel/Camel-DownLoop.fbx")
+    # one joint moved through its position channels, which replace its OFFSET: 6 channels per joint
+    column = 6 * re.findall(r"(?:ROOT|JOINT)\s+(\S+)", head).index("Bip01_L_Thigh")
+    rows = motion.split("\n")
+    for i, row in enumerate(rows):
+        values = row.split()
+        if len(values) > column:
+            values[column] = f"{float(values[column]) + 10:.6f}"
+            rows[i] = " ".join(values)
 
     def copy(name, body=text):
         (tmp_path / name).write_text(body)
@@ -766,15 +776,15 @@ def test_bvh_files_with_and_without_a_mesh(tmp_path):
     green = {"B1-layout": "PASS", "B2-joints": "PASS", "B4-reader": "NOT RUN"}  # pytest never starts Blender
     assert seen(copy("ok.bvh")) == green
     assert seen(copy("channels.bvh", text.replace(channels, "Xposition Yposition Zposition Xrotation Yrotation Zrotation", 1)))["B1-layout"] == "FAIL"
-    moved = copy("offset.bvh", text.replace(offset, "OFFSET " + " ".join(f"{1.1 * float(v):.6f}" for v in offset.split()[1:]), 1))
+    moved = copy("offset.bvh", head + "MOTION" + "\n".join(rows))
     assert seen(moved) == {**green, "B1-layout": "PASS", "B2-joints": "FAIL"}
     assert seen(copy("nan.bvh", head + "MOTION" + motion.replace("0.", "nan", 1)))["B2-joints"] != "PASS"
     assert seen(copy("short.bvh", head + "MOTION\nFrames: 1\n" + motion.split("\n", 3)[2] + "\n" + motion.split("\n", 4)[3]))["B2-joints"] == "FAIL"
     assert seen(copy("empty.bvh", ""))["B2-joints"] == "FAIL"
     # source FBX: no layout to match; the joints compare with the clip's own file; another clip's is no source
-    assert seen(vendor, source=skin, kind="fbx") == {k: v for k, v in green.items() if k != "B1-layout"}
-    assert seen(other, source=skin, kind="fbx")["B2-joints"] == "NOT RUN"
-    assert seen(moved, source=skin, kind="fbx")["B2-joints"] == "FAIL"
+    assert seen(vendor, source=own, kind="fbx") == {k: v for k, v in green.items() if k != "B1-layout"}
+    assert seen(other, source=own, kind="fbx")["B2-joints"] == "NOT RUN"
+    assert seen(moved, source=own, kind="fbx")["B2-joints"] == "FAIL"
     # B3 only with a rig's skin
     case = Case("truebones", "Camel", "DownLoop", {"file": vendor}, skin, skin, np.zeros(0, dtype=int), np.zeros(0, dtype=int))
     assert "B3-mesh" in lines(vendor, case=case) and lines(vendor, case=case)["B3-mesh"].evidence.value == "driven"
@@ -785,6 +795,7 @@ def test_bvh_files_with_and_without_a_mesh(tmp_path):
     assert {c.id for c in report.checks} == set(green) and not any(c.id.startswith(("C", "B3")) for c in report.checks)
     assert [c.id for c in report.checks if c.status is Status.NOT_RUN] == ["B4-reader"] and report.verdict is Status.NOT_RUN
     assert judge(verify_motion.file_case(moved, vendor, tmp_path)).verdict is Status.FAIL
-    rig_only = judge(verify_motion.file_case(vendor, None, tmp_path, "truebones", "Camel"))  # the rig's own FBX clip of that name is the source
+    # the rig's own FBX clip of that name is the source; the index names it by the action, in lower case
+    rig_only = judge(verify_motion.file_case(copy("downloop.bvh"), None, tmp_path, "truebones", "Camel"))
     assert {c.id: c.status.value for c in rig_only.checks} == {k: v for k, v in green.items() if k != "B1-layout"}
     assert "B1-layout" in rig_only.run["not_applicable"]

@@ -1,5 +1,5 @@
 skeleton: Bird
-rest_pose: __TPOSE_authored.bvh   # authored T-pose (tools/tpose_author.py)
+rest_pose: null   # the bind pose of its FBX
 facing:
   hips:      {right: Bip01_R_Thigh, left: Bip01_L_Thigh}
   shoulders: {right: BN_Forearm_R_01, left: BN_Forearm_L_01}
@@ -46,6 +46,6 @@ authority:
   surface: fbx
   auxiliary_joints: bake
 artifacts:
-  bvh: __TPOSE_authored.bvh
+  bvh: null
   fbx: 'BIRD-Attack.fbx'
   textures: null

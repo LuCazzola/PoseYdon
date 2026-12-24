@@ -13,7 +13,7 @@ Terms, units and conventions the code uses without explaining.
 | model view | Prepared, then reduced: what the model sees. |
 | source space | The user's rig as supplied. |
 | rig scope / clip scope | Whether a prepare stage fits once per rig (on the rest pose) or once per clip. |
-| rest pose | The pose a rig's clips are made relative to: the manifest's `rest_pose:` (a T-pose, an authored one, or a clip's frame). |
+| rest pose | The pose a rig's clips are made relative to: the manifest's `rest_pose:` (a T-pose, or a clip's frame), or the bind pose of its FBX when that is null. |
 | rest asset | The file export writes onto by node name, written by `tools/build_rest_fbx.py`: the vendor FBX held in the rest pose (`rest.fbx`), or a GLB rig's own file keeping only its rest clip (`rest.glb`). |
 | End Site | A BVH leaf with no channels. `drop_end_sites` removes only zero-length leaves; one with a real offset is a limb tip and stays. Under `rot6d_joint` it removes only a still one, since a mesh source's leaf node can turn skin (Bear's `NPC_*Arm2_ForearmTwist2`). So can a joint that became a leaf when its End Site left (Scorpion's `Bip01_Neck1`). |
 | still joint | A joint, with its subtree, that never rotates more than the configured `degrees` (`drop_still`) over any clip of its rig; a leaf counts only at zero length. Examples: lips, eyes and muscles that no clip moves, a 3ds Max `*Nub` tip in a still subtree, the ground marker `Trajectory` of Rat. |

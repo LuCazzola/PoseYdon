@@ -155,7 +155,7 @@ class ZeroRecord:
     fixed: tuple[str, ...]
     # the 4x4 similarity `RigRecord.placement` puts the zero in
     space: np.ndarray
-    # the manifest's authored or vendor rest-pose BVH
+    # the manifest's rest-pose BVH, None when the rig's rest is its bind
     rest_pose: Path | None
 
 

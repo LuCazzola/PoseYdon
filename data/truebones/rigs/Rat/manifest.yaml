@@ -1,5 +1,5 @@
 skeleton: Rat
-rest_pose: __TPOSE_authored.bvh   # authored T-pose (tools/tpose_author.py)
+rest_pose: null   # the bind pose of its FBX
 facing:
   hips:      {right: RightUpLeg, left: LeftUpLeg}
   shoulders: {right: RightForeArm, left: LeftForeArm}
@@ -14,6 +14,6 @@ authority:
   surface: fbx
   auxiliary_joints: bake
 artifacts:
-  bvh: __TPOSE_authored.bvh
+  bvh: null
   fbx: 'Rat-AlertRun.fbx'
   textures: null

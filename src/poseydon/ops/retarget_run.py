@@ -105,7 +105,7 @@ def find_clip_of_rig(dataset: MotionDataset, rig: str) -> ClipRecord:
     Every prepared clip of a rig shares its offsets (`FaceAxis` turns only the
     root), so this is a fixed choice rather than a correctness one: the rig's
     declared reference, the same clip `tpose` and `skeleton.npz` come from. A
-    one-frame rest clip (an authored or FBX T-pose) is not in the index, so the
+    one-frame rest clip (a T-pose, a bind pose) is not in the index, so the
     rig's first indexed clip stands in; its rest frame is the rest clip's anyway
     (`MotionDataset._rest_frame_of`).
     """
