@@ -33,4 +33,4 @@ class Conditioner(ABC):
         return
 
 
-CONDITIONERS: Registry[Conditioner] = Registry("conditioner")
+CONDITIONERS: Registry[Conditioner] = Registry("conditioner", base=Conditioner)

@@ -27,6 +27,8 @@ stages, reduce rules and judges.
    an entry setting none may be the bare name), the bare name in `features:`, and
    `<name>: <weight>` under `losses:` (built with no arguments, `src/poseydon/training/build.py`).
    A conditioner's `collate` is a classmethod: a batch is put together with no instance at hand.
+   A new registry gives its `base`, the class its components extend. Then `configure` takes a class that is not
+   registered, and a config records it as `module:Class`.
    `poseydon list` shows every registry; a new one joins it in `registries()` (`src/poseydon/cli.py`), or `tests/test_rules.py` fails.
 5. A loss also declares the feature blocks it needs; a spec without them fails at the
    first training step (`LossTerm.validate` checks the names, not the space).

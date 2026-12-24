@@ -21,7 +21,7 @@ import numpy as np
 
 from poseydon.build.corpus import corpus_root, rig_cache
 from poseydon.core.animation import Animation, RigidBodyAnimation, rest_geometry
-from poseydon.core.registry import Registry, entry_of
+from poseydon.core.registry import Configured, Registry, entry_of
 from poseydon.core.rotations import (
     QUAT_IDENTITY,
     matrix_to_quat,
@@ -44,14 +44,9 @@ CLIP = "clip"
 FACING_EPS = 1e-6
 
 
-#: Every preparation stage, by the name its parameters are stored under. A stage
-#: joins by subclassing `PrepareStage` with a ``name`` (see `PrepareStage`), so a
-#: user's own stage needs only its module in the config's ``custom_imports``.
-PREPARE: Registry[PrepareStage] = Registry("prepare stage", supplied=("mesh_root",))
-
-
 def chain_from(entries) -> PrepareChain:
     """The chain a config's ``prepare:`` list describes, in its order."""
+    entries = [PREPARE.entry(entry) if isinstance(entry, Configured) else entry for entry in entries]
     return PrepareChain(tuple(PREPARE.build(entry) for entry in entries), tuple(_entry(e) for e in entries))
 
 
@@ -117,6 +112,12 @@ class PrepareStage(ABC):
 
     @abstractmethod
     def invert(self, anim: Animation, params: dict[str, np.ndarray]) -> Animation: ...
+
+
+#: Every preparation stage, by the name its parameters are stored under. A stage
+#: joins by subclassing `PrepareStage` with a ``name`` (see `PrepareStage`), so a
+#: user's own stage needs only its module in the config's ``custom_imports``.
+PREPARE: Registry[PrepareStage] = Registry("prepare stage", supplied=("mesh_root",), base=PrepareStage)
 
 
 @dataclass(frozen=True)

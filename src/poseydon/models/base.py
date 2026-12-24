@@ -169,4 +169,4 @@ def apply_temporal_override(override: torch.Tensor, frame_valid: torch.Tensor) -
     return override.to(frame_valid.device) & padding_pair_mask(frame_valid)
 
 
-MODELS: Registry[Denoiser] = Registry("model", supplied=("feature_dim",))
+MODELS: Registry[Denoiser] = Registry("model", supplied=("feature_dim",), base=Denoiser)

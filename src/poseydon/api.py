@@ -37,6 +37,7 @@ def train(config, out: str | Path = "runs", resume: str | Path | None = None, pr
     The run directory is named from the config, not the clock, so a resume lands back in it; a fresh run
     into one that holds checkpoints raises `FileExistsError` rather than overwrite its recipe.
     """
+    config.check()
     import lightning as L
 
     from poseydon.training.build import (
@@ -100,6 +101,7 @@ def sample(
     checkpoint's recorded recipe disagrees with ``config``, `LookupError` when the corpus has no clip of
     the skeleton. No checkpoint samples from an untrained model.
     """
+    config.check()
     import numpy as np
     import torch
 

@@ -154,6 +154,9 @@ from poseydon.models import MODELS, AnyTop
 class Mine(AnyTop): ...
 ```
 
+A config made in Python takes the class itself, as `configure(Mine, ...)`, and needs no registration.
+[A training from Python](python.md#own-python) shows it.
+
 ```text hl_lines="2"
 # in a config:  process: {type: gausian}
 poseydon train: `process`: Couldn't find a choice class for 'gausian' in <class 'poseydon.core.registry.ProcessConfig'>

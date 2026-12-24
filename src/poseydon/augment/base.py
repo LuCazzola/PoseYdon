@@ -39,7 +39,7 @@ class Augmentation:
         return features
 
 
-AUGMENTATIONS: Registry[Augmentation] = Registry("augmentation")
+AUGMENTATIONS: Registry[Augmentation] = Registry("augmentation", base=Augmentation)
 
 
 class AugmentPipeline:
