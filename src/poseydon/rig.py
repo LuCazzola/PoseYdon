@@ -89,7 +89,7 @@ class Rig:
         cls,
         rest: str | Path | Animation,
         clips: Iterable[str | Path | Animation],
-        manifest: str | Path,
+        manifest: str | Path | Mapping | SkeletonManifest,
         *,
         blocks: Sequence[str] = DEFAULT_FEATURES,
         prepare: Sequence = DEFAULT_PREPARE,
@@ -100,6 +100,8 @@ class Rig:
         """A `Rig` from a rest pose, a few clips and the character's manifest.
 
         ``rest`` and each of ``clips`` is a BVH file or an `Animation`; the statistics are fitted on ``clips``.
+        ``manifest`` is a YAML file, a mapping with its keys or a `SkeletonManifest` (`SkeletonManifest.load`); a
+        ``contact`` in it wins over the argument ``contact``.
         ``prepare`` cannot hold a stage that reads the skin (`prune_unskinned`), since files give none here. With the
         default chain the features equal those `MotionDataset` reads from a corpus built from the same files, when that
         corpus grounds the rig on its joints (``mode: joints`` of its `ground` stage, or ``ground: joints`` in the
@@ -113,8 +115,8 @@ class Rig:
         for clip in clips[1:]:
             if not math.isclose(clip.fps, clips[0].fps, rel_tol=1e-3):
                 raise ValueError(f"a Rig's clips share one frame rate, not {clips[0].fps:g} and {clip.fps:g} fps")
-        folder = Path(manifest).parent
         manifest = SkeletonManifest.load(manifest, contact_defaults(contact))
+        folder = None if manifest.source is None else manifest.source.parent
         channels = None
         if not isinstance(rest, Animation):
             file = BVH.read(rest)

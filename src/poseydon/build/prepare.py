@@ -991,7 +991,10 @@ class PutOnGround(PrepareStage):
 
 def _mesh_floor(anim: Animation, manifest: Any, root: str | Path | None = None) -> tuple[float | None, str]:
     """The cached rest mesh's lowest height under ``anim``'s first frame, or why not."""
-    path = rig_cache(corpus_root(manifest) if root is None else Path(root), Path(manifest.source).parent.name) / REST_MESH
+    if manifest.source is None and root is None:
+        return None, "the manifest was made in Python, so no corpus holds the rig's rest mesh"
+    folder = manifest.name if manifest.source is None else Path(manifest.source).parent.name
+    path = rig_cache(corpus_root(manifest) if root is None else Path(root), folder) / REST_MESH
     if not path.is_file():
         return None, f"{path} is missing (the rig's rest asset is not built)"
     with np.load(path) as cache:

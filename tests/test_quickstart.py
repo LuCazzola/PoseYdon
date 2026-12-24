@@ -9,6 +9,7 @@ rebuilt, exported with no clip of their own to borrow a facing from.
 from __future__ import annotations
 
 import ast
+import copy
 import dataclasses
 import importlib.util
 import json
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import tomllib
 import zipfile
+from functools import partial
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,6 +30,7 @@ import numpy as np
 import pytest
 import synthetic
 import torch
+import yaml
 from lightning.pytorch.loggers import WandbLogger
 from scipy.spatial.transform import Rotation
 
@@ -1013,6 +1016,132 @@ def test_pipeline_matches_sample(anytop_run, tmp_path, request, capsys):
             assert other > 100 * SAME, f"{what}: another seed gives the same clip, {other:.2e} of extent off"
 
 
+def _refused(key: str, name: str, make) -> None:
+    """``make`` raises a `ManifestError` that names the character and the key."""
+    from poseydon.core.skeleton import ManifestError  # noqa: PLC0415 - only the manifest's tests read this error
+
+    with pytest.raises(ManifestError) as error:
+        make()
+    assert name in str(error.value) and key in str(error.value), f"`{key}` of {name}: {error.value}"
+
+
+def test_a_manifest_from_python(anytop_run, tmp_path, request):
+    """A mapping and a `SkeletonManifest` give the rig and the clip the manifest file gives, bit for bit."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the manifest made in Python is compared with the file on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
+    from poseydon.build.authority import ArtifactUnavailableError  # noqa: PLC0415 - only this test asks for an asset
+    from poseydon.build.prepare import PutOnGround  # noqa: PLC0415 - only this test fits one stage by itself
+    from poseydon.core.authority import AuthorityPolicy  # noqa: PLC0415 - only this test makes a wrong manifest
+    from poseydon.core.skeleton import (  # noqa: PLC0415 - only this test makes a manifest by hand
+        ContactParams,
+        FacingPair,
+        ManifestError,
+        SkeletonManifest,
+        resolve,
+    )
+
+    pipe = MotionPipeline.from_checkpoint(anytop_run)
+    pipe.sampler = DDIM(steps=4)
+    for made in synthetic.RIGS:
+        name, mapping = made.name, made.manifest
+        before = copy.deepcopy(mapping)
+        rest, clips, file = _raw(name)
+        obj = SkeletonManifest(
+            name=mapping["skeleton"], facing=tuple(FacingPair(**pair) for pair in mapping["facing"].values()),
+            rest_pose=mapping["rest_pose"], up_axis=mapping.get("up_axis", "+Y"),
+            foot_joints=mapping["foot_joints"], promote_root=mapping.get("promote_root"), ground=mapping["ground"],
+            tags=mapping["tags"])
+
+        want = Rig.from_files(rest, clips, file)
+        want_clip = pipe.generate(pipe.rig(rest, clips, file), frames=FRAMES, seed=3)
+        for how, form in (("a mapping", mapping), ("a `SkeletonManifest`", obj)):
+            what = f"{name} from {how}"
+            got = Rig.from_files(rest, clips, form)
+            assert dataclasses.replace(got.manifest, source=None) == dataclasses.replace(want.manifest, source=None), what
+            for path in (p for p in clips if p.stem != "rest"):
+                clip = BVH.read(path).to_animation()
+                a, b = got.prepare(clip), want.prepare(clip)
+                assert a.anim.names == b.anim.names, what
+                for field in ("rotations", "translations", "offsets", "parents"):
+                    np.testing.assert_array_equal(getattr(a.anim, field), getattr(b.anim, field), f"{what}: {field}")
+                np.testing.assert_array_equal(got.features(a), want.features(b), f"{what}: features of {path.stem}")
+            np.testing.assert_array_equal(got.normalizer.mean, want.normalizer.mean, f"{what}: mean")
+            np.testing.assert_array_equal(got.normalizer.std, want.normalizer.std, f"{what}: std")
+            assert got.record.params.keys() == want.record.params.keys(), what
+            for stage, params in want.record.params.items():
+                assert got.record.params[stage].keys() == params.keys(), f"{what}: {stage}"
+                for key, value in params.items():
+                    # `assert_equal`, because the CHANNELS layout is a tuple of tuples of unequal lengths.
+                    np.testing.assert_equal(got.record.params[stage][key], value, f"{what}: {stage}.{key}")
+            clip = pipe.generate(pipe.rig(rest, clips, form), frames=FRAMES, seed=3)
+            np.testing.assert_array_equal(clip.rotations, want_clip.rotations, f"{what}: generated rotations")
+            np.testing.assert_array_equal(clip.translations, want_clip.translations, f"{what}: generated translations")
+        assert mapping == before, f"{name}: the mapping was changed"
+
+        for key, in_mapping, field, in_object, says in (
+            ("facing", {"hips": {"right": 3, "left": "Spine"}}, "facing", (FacingPair(3, "Spine"),), name),
+            ("foot_joints", [0], "foot_joints", (0,), name),
+            ("promote_root", 0, "promote_root", 0, name),
+            ("fps", "abc", "fps", "abc", name),
+            ("foot_joints", "LFoot", "foot_joints", "LFoot", name),
+            ("skeleton", "a__b", "name", "a__b", "a__b"),
+            ("ground", "moon", "ground", "moon", name),
+            ("up_axis", "W", "up_axis", "W", name),
+        ):
+            _refused(key, says, partial(SkeletonManifest.load, {**mapping, key: in_mapping}))
+            _refused(key, says, partial(dataclasses.replace, obj, **{field: in_object}))
+        for key, value in (("skeleton", None), ("skeleton", ""), ("contact", 0.3), ("foot_joints", 0), ("tags", "biped"),
+                           ("fps", True), ("fps", float("nan")), ("authority", {})):
+            extra = {"artifacts": {}} if key == "authority" else {}
+            with pytest.raises(ManifestError):
+                SkeletonManifest.load({**mapping, key: value, **extra})
+        _refused("skeleton", "a manifest given as a mapping",
+                 partial(SkeletonManifest.load, {**mapping, "skeleton": ""}))
+
+        assert SkeletonManifest.load({**mapping, "up_axis": "z"}).up_axis == "+Z"
+        assert dataclasses.replace(obj, up_axis="z").up_axis == "+Z"
+        assert SkeletonManifest.load({**mapping, "facing": None}).facing == ()
+        assert dataclasses.replace(obj, facing=None).facing == ()
+        for key, value in (("contact", {"max_height": 0.05, "max_speed": 0.01}), ("facing", (("RArm", "LArm"),)),
+                           ("artifacts", {"bvh": "rest.bvh"}), ("authority", AuthorityPolicy(motion="fbx"))):
+            _refused(key, name, partial(dataclasses.replace, obj, **{key: value}))
+        _refused("ground", name, partial(SkeletonManifest.load, {**mapping, "grond": "mesh"}))
+        _refused("base", name, partial(SkeletonManifest.load, {**mapping, "base": "other.yaml"}))
+
+        given = {"max_height": 0.05, "max_speed": 0.01}
+        own = ContactParams(0.2, 0.3)
+        for form, keeps in (
+            (mapping, ContactParams(**given)), (obj, ContactParams(**given)),
+            ({**mapping, "contact": dataclasses.asdict(own)}, own), (dataclasses.replace(obj, contact=own), own),
+        ):
+            assert Rig.from_files(rest, clips, form, contact=given).manifest.contact == keeps, name
+
+        with pytest.warns(UserWarning, match="made in Python"):
+            meshed = Rig.from_files(rest, clips, {**mapping, "ground": "mesh"})
+        assert meshed.record.corpus is None
+        with pytest.raises(ArtifactUnavailableError, match="made in Python"):
+            _ = meshed.record.asset
+        rest_anim = BVH.read(rest).to_animation()
+        with pytest.warns(UserWarning, match=f"cache/rigs/{name}/"):
+            PutOnGround(mode="mesh", mesh_root=tmp_path).fit(rest_anim, resolve(meshed.manifest, rest_anim.names))
+
+    name, mapping = synthetic.RIGS[0].name, synthetic.RIGS[0].manifest
+    state = torch.load(anytop_run, map_location="cpu", weights_only=True)
+    state["hyper_parameters"]["recipe"]["conditioners"].append("joint_names")
+    torch.save(state, tmp_path / "named.ckpt")
+    rest, clips, _ = _raw(name)
+    named = MotionPipeline.from_checkpoint(tmp_path / "named.ckpt")
+    rig = named.rig(rest, clips, mapping)
+    with pytest.raises(FileNotFoundError, match="joint_names=") as missing:
+        named.generate(rig, frames=FRAMES)
+    assert rig.template.names[0] in str(missing.value), str(missing.value)
+
+    wrong = tmp_path / "manifest.yaml"
+    wrong.write_text(yaml.safe_dump({**mapping, "ground": "moon"}))
+    _refused("ground", str(wrong.resolve()), partial(SkeletonManifest.load, wrong))
+
+
 def test_judge_takes_a_checkpoint(anytop_run, modiffae_run, tmp_path, request, capsys):
     """`poseydon judge --checkpoint` generates clips from the newest checkpoint of a folder, judges them and counts the
     verdicts per judge. A model that diverged fails every judge; what cannot be sampled ends in exit code 2."""
@@ -1654,6 +1783,18 @@ assert mine.calls == {("model", "training"), ("loss", "training"), ("model", "sa
 assert math.isfinite(float(loss)), f"the user's loss is {loss}"
 assert motion.n_frames == 60 and numpy.isfinite(motion.rotations).all(), "the clip is not as asked"
 """
+# Appended to the block of the User Guide that defines a character in Python: the rig is that of the manifest file.
+CHECK_MANIFEST = """
+import numpy as np
+from poseydon.io.bvh import BVH
+
+read = Rig.from_files(folder / "rest.bvh", sorted(folder.glob("*.bvh")), folder / "manifest.yaml")
+walk = BVH.read(folder / "walk.bvh").to_animation()
+np.testing.assert_array_equal(rig.normalizer.mean, read.normalizer.mean)
+np.testing.assert_array_equal(rig.normalizer.std, read.normalizer.std)
+np.testing.assert_array_equal(rig.rest_frame(), read.rest_frame())
+np.testing.assert_array_equal(rig.features(rig.prepare(walk)), read.features(read.prepare(walk)))
+"""
 
 
 def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
@@ -1686,6 +1827,10 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
     for block in (generating[0], operating[0]):
         assert "poseydon.config" not in block and "yaml" not in block.replace("manifest.yaml", "")
     asked = int(re.search(r"frames=(\d+)", generating[0])[1])
+    defined = [block for block in blocks if '"skeleton": "' in block]
+    assert len(defined) == 1, f"{GUIDE}: {len(defined)} blocks define a character in Python, not one"
+    character = re.search(r'"skeleton": "(\w+)"', defined[0])[1]
+    assert character in [r.name for r in synthetic.RIGS], f"{GUIDE}: `{character}` is no synthetic rig"
     for number, block in enumerate(blocks, 1):
         count = sum(1 for line in block.splitlines() if line.strip())
         assert count <= SNIPPET_LINES, f"snippet {number} has {count} lines, {SNIPPET_LINES} at most"
@@ -1744,6 +1889,10 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
                                        ("clip", "anim.npz"), ("template", "npz"))}
         for number, block in enumerate(blocks, 1):
             code = block
+            if block in defined:
+                if rig.name != character:
+                    continue
+                code += CHECK_MANIFEST
             if block in generating:
                 code += CHECK_PIPELINE.format(**saved)
             elif block in operating:
@@ -1758,9 +1907,10 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
         rest = BVH.read(folder / "rest.bvh")
         with np.load(saved["template"]) as template:
             joints = {"motion": (tuple(template["names"]), template["parents"]), "clip": (rest.names, rest.parents)}
+        second_block = blocks.index(generating[0]) + 1
         for what, (names, parents) in joints.items():
             got = Animation.load(saved[what])
-            told = f"snippet 2 on {rig.name}, `{what}`"
+            told = f"snippet {second_block} on {rig.name}, `{what}`"
             assert got.names == tuple(names), f"{told}: joint names differ"
             np.testing.assert_array_equal(got.parents, parents, f"{told}: hierarchy differs")
             assert got.n_frames == asked, f"{told}: {got.n_frames} frames, asked for {asked}"

@@ -51,7 +51,7 @@ class ClipView:
     #: record.skeleton, likewise
     rig: str
     #: the corpus, for a conditioner that reads its caches
-    root: Path
+    root: Path | None
 
 
 @dataclass(frozen=True)
