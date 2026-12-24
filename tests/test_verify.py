@@ -7,8 +7,10 @@ test that reads a corpus skips when its folder is absent (`needs_corpus`).
 """
 
 import ast
+import gc
 import json
 import re
+import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -862,3 +864,141 @@ def test_bvh_files_with_and_without_a_mesh(tmp_path):
     rig_only = judge(verify_motion.file_case(copy("downloop.bvh"), None, tmp_path, "truebones", "Camel"))
     assert {c.id: c.status.value for c in rig_only.checks} == {k: v for k, v in green.items() if k != "B1-layout"}
     assert "B1-layout" in rig_only.run["not_applicable"]
+
+
+def _made_scene():
+    """A small scene in code: Root over Spine, and the skinned meshes Body (3 points) and Hand (4) beside them, a loose skin
+    between their two skins, and a take of five frames on Root."""
+    manager = sdk.FbxManager.Create()
+    manager.SetIOSettings(sdk.FbxIOSettings.Create(manager, sdk.IOSROOT))
+    scene = sdk.FbxScene.Create(manager, "")
+    root, spine = (sdk.FbxNode.Create(scene, name) for name in ("Root", "Spine"))
+    for node in (root, spine):
+        node.SetNodeAttribute(sdk.FbxSkeleton.Create(scene, node.GetName()))
+    scene.GetRootNode().AddChild(root)
+    root.AddChild(spine)
+    for name, points in (("Body", 3), ("Hand", 4)):
+        mesh = sdk.FbxMesh.Create(scene, name)
+        mesh.InitControlPoints(points)
+        for i in range(points):
+            mesh.SetControlPointAt(sdk.FbxVector4(i, i * i, 0, 1), i)
+        mesh.BeginPolygon()
+        for i in range(3):
+            mesh.AddPolygon(i)
+        mesh.EndPolygon()
+        node = sdk.FbxNode.Create(scene, name)
+        node.SetNodeAttribute(mesh)
+        scene.GetRootNode().AddChild(node)
+        cluster = sdk.FbxCluster.Create(scene, "")
+        cluster.SetLink(root)
+        cluster.SetLinkMode(sdk.FbxCluster.ELinkMode.eNormalize)
+        for i in range(points):
+            cluster.AddControlPointIndex(i, 1.0)
+        cluster.SetTransformMatrix(sdk.FbxAMatrix())
+        cluster.SetTransformLinkMatrix(sdk.FbxAMatrix())
+        skin = sdk.FbxSkin.Create(scene, "")
+        skin.AddCluster(cluster)
+        mesh.AddDeformer(skin)
+        if name == "Body":
+            sdk.FbxSkin.Create(scene, "loose")
+    made = fbx.FBX._wrap(manager, scene)
+    made.animate({"Root": np.tile(np.eye(4), (5, 1, 1))}, 30.0)
+    return made
+
+
+def _mistype(patch, manager, hold: bool = False) -> dict:
+    """Make `GetSrcObject` answer as the binding does while an old node lives: with an `FbxNode` in place of each object,
+    until the collector takes that node, or for ever with ``hold``. Returns what was served, by (true class name, index)."""
+    real, served = sdk.FbxObject.GetSrcObject, {}
+
+    def fake(self, criteria, i=0):
+        found = real(self, criteria, i)
+        kind = found.GetClassId()
+        key = (kind.GetName(), i)
+        if key not in served:
+            old = sdk.FbxNode.Create(manager, "old")
+            old.GetClassId = lambda: kind
+            old.me = old
+            served[key] = (lambda old=old: old) if hold else weakref.ref(old)
+            return old
+        old = served[key]()
+        return found if old is None else old
+
+    patch.setattr(sdk.FbxObject, "GetSrcObject", fake)
+    return served
+
+
+def test_the_reader_keeps_a_mistyped_object(monkeypatch, tmp_path):
+    """The binding can give a stack, a skin, a layer or a curve node back as the Python object of a node that is gone: the
+    read asks again, refuses what stays wrong, and leaves no node of its own behind."""
+    skins = [("Body", 3), ("Hand", 4)]
+
+    def seen(made):
+        return [(s.mesh, s.n_vertices) for s in made.skins()]
+
+    made = _made_scene()
+    assert made.names == ("Root", "Spine", "Body", "Hand")
+    assert made.parents.tolist() == [-1, 0, -1, -1]
+    assert seen(made) == skins
+
+    with monkeypatch.context() as patch:
+        served = _mistype(patch, made.manager)
+
+        def asked(read):
+            """What ``read`` returns with nothing served before it, and the classes that came mistyped."""
+            served.clear()
+            return read(), {name for name, _ in served}
+
+        got, classes = asked(made.frames)
+        assert got.tolist() == [0, 1, 2, 3, 4] and "FbxAnimStack" in classes
+        got, classes = asked(lambda: seen(made))
+        assert got == skins and "FbxSkin" in classes
+        got, classes = asked(made.key_range)
+        assert got == (0.0, 4.0) and {"FbxAnimLayer", "FbxAnimCurveNode"} <= classes
+        _, classes = asked(lambda: made.animate({"Root": np.tile(np.eye(4), (3, 1, 1))}, 30.0))
+        assert "FbxAnimLayer" in classes
+        assert made._stack().GetMemberCount(sdk.FbxCriteria.ObjectType(sdk.FbxAnimLayer.ClassId)) == 1
+        assert asked(made.key_range)[0] == (0.0, 2.0)
+    made.close()
+
+    made = _made_scene()
+    with monkeypatch.context() as patch:
+        _mistype(patch, made.manager, hold=True)
+        with pytest.raises(RuntimeError, match="FbxAnimStack"):
+            made.frames()
+        with pytest.raises(RuntimeError, match="FbxSkin"):
+            made.skins()
+    made.close()
+
+    made = _made_scene()
+    with monkeypatch.context() as patch:
+        real, count = sdk.FbxObject.GetSrcObject, sdk.FbxObject.GetSrcObjectCount
+        foreign = sdk.FbxNode.Create(made.manager, "foreign")
+
+        def of_stacks(owner, criteria):
+            return count(owner, criteria) == 1 and real(owner, criteria, 0).GetClassId().Is(sdk.FbxAnimStack.ClassId)
+
+        def shifted(self, criteria, i=0):
+            if not of_stacks(self, criteria):
+                return real(self, criteria, i)
+            return foreign if i == 0 else real(self, criteria, i - 1)
+
+        patch.setattr(sdk.FbxObject, "GetSrcObject", shifted)
+        patch.setattr(sdk.FbxObject, "GetSrcObjectCount", lambda self, criteria: 2 if of_stacks(self, criteria) else count(self, criteria))
+        assert made.frames().tolist() == [0, 1, 2, 3, 4]
+    made.close()
+
+    path = tmp_path / "made.fbx"
+    made = _made_scene()
+    made.write(path)
+    made.close()
+    gc.collect()
+    gc.disable()
+    try:
+        read = fbx.FBX.read(path)
+        assert read.frames().tolist() == [0, 1, 2, 3, 4] and seen(read) == skins and read.key_range() == (0.0, 4.0)
+        gone = [weakref.ref(node) for node in read.nodes] + [weakref.ref(read.scene)]
+        read.close()
+        assert len(gone) == 5 and [ref() for ref in gone] == [None] * 5
+    finally:
+        gc.enable()

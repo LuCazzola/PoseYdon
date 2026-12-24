@@ -278,6 +278,7 @@ formats, install it once (`scripts/fetch_third_party.sh --accept-fbx-license`, t
   files, whatever `--dataset` says. With the SDK installed, a test there skips when one of its corpus's
   folders in `CORPUS_FOLDERS` (in that file) is absent, and the reason names that folder. A corpus that is
   present but half-built or broken fails. The tests that read no corpus still run.
+  `test_the_reader_keeps_a_mistyped_object` is one: it needs the FBX SDK and makes its own small scene in code.
 
 ## What an agent may not change
 

@@ -12,6 +12,7 @@ rotation, offset or pivot.
 
 from __future__ import annotations
 
+import gc
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -68,6 +69,40 @@ def _time_mode(fps: float):
     raise ValueError(f"{fps} fps has no FBX time mode; only standard rates are written")
 
 
+def _walk(node, parent: int, nodes: list, parents: list) -> None:
+    """Append every node below ``node``, depth first, and the index of its parent."""
+    # Not a closure: one that names itself is a reference cycle, and it kept the
+    # nodes of a closed scene alive for `_objects` to meet in the next file.
+    for i in range(node.GetChildCount()):
+        child = node.GetChild(i)
+        nodes.append(child)
+        parents.append(parent)
+        _walk(child, len(nodes) - 1, nodes, parents)
+
+
+def _objects(owner, kind: type) -> list:
+    """The objects of class ``kind`` that ``owner`` holds, in the file's order."""
+    criteria = fbx.FbxCriteria.ObjectType(kind.ClassId)
+    out = []
+    for i in range(owner.GetSrcObjectCount(criteria)):
+        found = owner.GetSrcObject(criteria, i)
+        if not found.GetClassId().Is(kind.ClassId):
+            continue
+        # The binding finds a Python object by its C++ address: a stack or skin at the
+        # address of a freed node comes back as that old `FbxNode` while it still lives.
+        if not isinstance(found, kind):
+            found = None
+            gc.collect()
+            found = owner.GetSrcObject(criteria, i)
+            if not isinstance(found, kind):
+                raise RuntimeError(
+                    f"the FBX SDK gives a {kind.__name__} back as a {type(found).__name__}: "
+                    "an object of a closed FBX is still referenced somewhere"
+                )
+        out.append(found)
+    return out
+
+
 @dataclass
 class FBX:
     """One loaded FBX scene, its node hierarchy and its single take."""
@@ -94,15 +129,7 @@ class FBX:
     @classmethod
     def _wrap(cls, manager, scene) -> FBX:
         nodes, parents = [], []
-
-        def walk(node, parent):
-            for i in range(node.GetChildCount()):
-                child = node.GetChild(i)
-                nodes.append(child)
-                parents.append(parent)
-                walk(child, len(nodes) - 1)
-
-        walk(scene.GetRootNode(), -1)
+        _walk(scene.GetRootNode(), -1, nodes, parents)
         return cls(manager, scene, nodes, np.array(parents, dtype=np.int32))
 
     @classmethod
@@ -152,8 +179,14 @@ class FBX:
         return fbx.FbxTime.GetFrameRate(self._mode)
 
     def close(self) -> None:
-        """Free the SDK manager and everything it owns. The object is unusable after."""
+        """Free the SDK manager and everything it owns. The object is unusable after.
+
+        Its Python objects are dropped too, because the binding would give a kept one
+        back for an object of the next file at the same address.
+        """
         self.manager.Destroy()
+        self.nodes = []
+        self.scene = self.manager = None
 
     def is_skeleton(self, index: int) -> bool:
         attribute = self.nodes[index].GetNodeAttribute()
@@ -248,18 +281,8 @@ class FBX:
         if stack is None:
             return 0.0, 0.0
         times = []
-        layers = stack.GetMemberCount(fbx.FbxCriteria.ObjectType(fbx.FbxAnimLayer.ClassId))
-        kind = fbx.FbxCriteria.ObjectType(fbx.FbxAnimCurveNode.ClassId)
-        for i in range(layers):
-            layer = stack.GetMember(fbx.FbxCriteria.ObjectType(fbx.FbxAnimLayer.ClassId), i)
-            if not isinstance(layer, fbx.FbxAnimLayer):
-                continue
-            for n in range(layer.GetSrcObjectCount(kind)):
-                curve_node = layer.GetSrcObject(kind, n)
-                # The criteria also lets other objects through on some files
-                # (FbxNodes on 349 Truebones clips).
-                if not isinstance(curve_node, fbx.FbxAnimCurveNode):
-                    continue
+        for layer in _objects(stack, fbx.FbxAnimLayer):
+            for curve_node in _objects(layer, fbx.FbxAnimCurveNode):
                 for channel in range(curve_node.GetChannelsCount()):
                     for c in range(curve_node.GetCurveCount(channel)):
                         curve = curve_node.GetCurve(channel, c)
@@ -463,8 +486,10 @@ class FBX:
         for extra in self._stacks()[1:]:
             extra.Destroy()
         stack = self._stack() or fbx.FbxAnimStack.Create(self.scene, "Take 001")
-        layer = stack.GetMember(fbx.FbxCriteria.ObjectType(fbx.FbxAnimLayer.ClassId), 0)
-        if not isinstance(layer, fbx.FbxAnimLayer):
+        layers = _objects(stack, fbx.FbxAnimLayer)
+        if layers:
+            layer = layers[0]
+        else:
             layer = fbx.FbxAnimLayer.Create(self.scene, "Base Layer")
             stack.AddMember(layer)
 
@@ -511,21 +536,15 @@ class FBX:
         exporter.Destroy()
 
     def _stacks(self) -> list:
-        kind = fbx.FbxCriteria.ObjectType(fbx.FbxAnimStack.ClassId)
-        found = (self.scene.GetSrcObject(kind, s) for s in range(self.scene.GetSrcObjectCount(kind)))
-        # The criteria is not a strict filter: Eagle's and Horse's files return
-        # FbxNodes through it, which `animate` would otherwise have destroyed.
-        return [o for o in found if isinstance(o, fbx.FbxAnimStack)]
+        return _objects(self.scene, fbx.FbxAnimStack)
 
     def _stack(self):
         stacks = self._stacks()
         return stacks[0] if stacks else None
 
     def _skins(self) -> list:
-        kind = fbx.FbxCriteria.ObjectType(fbx.FbxSkin.ClassId)
-        found = (self.scene.GetSrcObject(kind, s) for s in range(self.scene.GetSrcObjectCount(kind)))
-        # the criteria is not a strict filter, and a deformer cut off its geometry skins nothing
-        return [o for o in found if isinstance(o, fbx.FbxSkin) and o.GetGeometry() is not None]
+        # a deformer cut off its geometry skins nothing
+        return [skin for skin in _objects(self.scene, fbx.FbxSkin) if skin.GetGeometry() is not None]
 
     def _check_transform_model(self, node) -> None:
         if node.RotationOrder.Get() != fbx.EFbxRotationOrder.eEulerXYZ:
