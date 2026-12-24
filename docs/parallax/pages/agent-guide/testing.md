@@ -151,6 +151,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
 - `test_verifier_judges_a_glb_rig`: the motion verifier on `synthetic_glb`, which the test builds itself in a run on
   another dataset. A built round trip of Critter and of Mirror must be PASS. Then each fault put in Critter's files must
   turn the check that owns it red: a turned joint, a moved bind, a lost skin, slower keys, a file cut in half and a misplaced model view.
+  The test also restores two clips of Puppet in memory with no clip record.
+  Its two removed roots and the leaf under them must be at their bind offsets from the pelvis, in every frame.
 - `test_smoke_runs_what_the_config_names`: `--smoke` builds the datasets that the config names, and skips one that is not
   on this machine.
 
