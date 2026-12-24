@@ -105,7 +105,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   it. A `Rig` with no clip is refused.
 - `test_a_manifest_from_python`, on `synthetic` only: a mapping and a `SkeletonManifest` give the prepared clips,
   features and statistics of the manifest file, and the clip of `MotionPipeline.rig`, bit for bit. A wrong value is
-  refused with the character and the key. A rig made in Python has no corpus, so a mesh ground, its rest asset and
+  refused with the character and the key. `to_mapping` of each tracked manifest and of manifests made by hand is read
+  back as the same manifest. A rig made in Python has no corpus, so a mesh ground, its rest asset and
   joint names with no file say why.
 - `test_corpus_dataset_matches_build_dataset`: `MotionDataset.from_corpus` and `build_dataset` give equal items on
   `synthetic`, and `index=` limits the items to the clips it holds.
@@ -119,12 +120,18 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   The block that imports `mine` runs once, beside the block that defines those parts, saved as the module `mine`; the
   user's model, sampler, control and loss must each record a call. The block that defines a character runs only on the
   rig it names, and must give the statistics and the features that the manifest file gives.
+  The dataset prepared from Python runs once, in a folder that holds only the raw files of its character. Its clips,
+  arrays and manifest must be those of the synthetic corpus.
   The training from Python runs once, beside a copy of the corpus. Its checkpoint must generate on that corpus, and a
   rig that the pipeline makes from raw files must have the statistics and the features of the corpus.
 - `test_training_from_python`, on `synthetic` only: one short training from YAML and from Python objects gives the same
   recipe and bit-equal weights. A model, a loss and a clip op that are not registered train, prepare and load again.
   A process that did not import their module gets an error that names it, and the library does not import it.
   Each wrong thing in a slot is a `TypeError` that names the slot. `api.prepare` and `api.train` then write no file.
+  A dataset prepared from Python objects, with no manifest file, holds the files of one prepared from YAML, and two
+  training steps on each record the same recipe but for the corpus path. A manifest file that says something else
+  stays, a refused call writes nothing, no character is an error that names the folder, and training without a
+  `loader` is refused.
 - `test_getting_started`: every command and Python block of [Getting started](../user-guide/getting-started.md), in
   the page's order, from the built wheel in an empty folder. Only the `pip install` line is left out. The Python
   block has at most 25 lines. The exported BVH must have the joint names and the frame count that the page gives.

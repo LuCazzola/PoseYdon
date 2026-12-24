@@ -130,7 +130,10 @@ class SkeletonManifest:
             raise ManifestError(f"{where}: `authority` must be an `AuthorityPolicy`, got {self.authority!r}")
         if not isinstance(self.artifacts, SourceArtifacts):
             raise ManifestError(f"{where}: `artifacts` must be a `SourceArtifacts`, got {self.artifacts!r}")
-        artifacts = self.artifacts
+        # As `_build` makes them, so that a manifest equals itself read back.
+        artifacts = SourceArtifacts(**{
+            key: None if value is None else Path(str(value)) for key, value in vars(self.artifacts).items()
+        })
         if self.authority == AuthorityPolicy() and artifacts == SourceArtifacts():
             if self.rest_pose is not None:
                 artifacts = SourceArtifacts(bvh=Path(str(self.rest_pose)))
@@ -181,6 +184,43 @@ class SkeletonManifest:
         for key, value in (defaults or {}).items():
             data.setdefault(key, value)
         return _build(data, where, source)
+
+    def to_mapping(self) -> dict:
+        """The manifest as the keys of its YAML file: `load` reads it back as an equal manifest, but for `source`."""
+        facing = None
+        if self.facing:
+            facing = {f"pair_{i}": {"right": str(pair.right), "left": str(pair.left)}
+                      for i, pair in enumerate(self.facing, 1)}
+            if self.extra_yaw_deg != 0:
+                facing["extra_yaw_deg"] = float(self.extra_yaw_deg)
+        elif self.extra_yaw_deg != 0:
+            where = self.source or f"manifest of `{self.name}`"
+            raise ManifestError(f"{where}: `extra_yaw_deg` turns the pairs of `facing`, and a file with no pair "
+                                "cannot hold it")
+        mapping: dict = {"skeleton": str(self.name), "facing": facing}
+        if self.rest_pose is not None:
+            mapping["rest_pose"] = str(self.rest_pose)
+        if self.up_axis != "+Y":
+            mapping["up_axis"] = str(self.up_axis)
+        if self.foot_joints:
+            mapping["foot_joints"] = [str(joint) for joint in self.foot_joints]
+        if self.fps is not None:
+            mapping["fps"] = float(self.fps)
+        if self.contact is not None:
+            mapping["contact"] = dataclasses.asdict(self.contact)
+        if self.promote_root is not None:
+            mapping["promote_root"] = str(self.promote_root)
+        if self.ground is not None:
+            mapping["ground"] = str(self.ground)
+        if self.tags:
+            mapping["tags"] = [str(tag) for tag in self.tags]
+        # What `__post_init__` fills in by itself stays out.
+        filled = SourceArtifacts() if self.rest_pose is None else SourceArtifacts(bvh=Path(self.rest_pose))
+        if self.authority != AuthorityPolicy() or self.artifacts != filled:
+            mapping["authority"] = {key: str(value) for key, value in vars(self.authority).items()}
+            mapping["artifacts"] = {key: None if value is None else str(value)
+                                    for key, value in vars(self.artifacts).items()}
+        return mapping
 
 
 def _read_yaml(path: Path) -> dict:

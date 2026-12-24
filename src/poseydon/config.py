@@ -187,9 +187,10 @@ class DataConfig(_Slots):
     clips: list[CLIP_OPS.Config] = field(default_factory=list)
     reduce: list[REDUCE.Config] = field(default_factory=list)
     labels: Labels
-    corpus: CORPORA.Config
+    corpus: CORPORA.Config = field(default_factory=lambda: CORPORA.entry("per_rig_directory"))
     filter: Filter = field(default_factory=Filter)
-    loader: Loader
+    #: A preparation reads none; training and sampling need it.
+    loader: Loader | None = None
 
 
 @dataclass(kw_only=True)
@@ -218,6 +219,11 @@ class RunConfig(CorpusConfig):
     process: PROCESSES.Config
     conditioners: list[CONDITIONERS.Config] = field(default_factory=list)
     augmentations: list[AUGMENTATIONS.Config] = field(default_factory=list)
+
+    def check(self) -> None:
+        super().check()
+        if self.data.loader is None:
+            raise ValueError(f"{type(self).__name__}.data.loader: training and sampling need a `Loader`")
 
 
 @dataclass(kw_only=True)
@@ -305,7 +311,11 @@ def load(schema: type[C], name: str | Path, args: Sequence[str] = (), configs: P
             if isinstance(block.get("custom_imports"), str):
                 block["custom_imports"] = [block["custom_imports"]]
             import_custom(block.get("custom_imports"))
-    return draccus.decode(schema, raw)
+    config = draccus.decode(schema, raw)
+    # Here, not in a `__post_init__`, whose message draccus hides.
+    if isinstance(config, _Slots):
+        config.check()
+    return config
 
 
 def load_data(name: str, args: Sequence[str] = (), configs: Path = CONFIGS) -> DataConfig:

@@ -48,9 +48,13 @@ def _config(schema, args: argparse.Namespace):
 
 def _prepare(args: argparse.Namespace) -> int:
     from poseydon.api import prepare
+    from poseydon.build.run import NoCharacterError
     from poseydon.config import CorpusConfig
 
-    clips, build = prepare(_config(CorpusConfig, args), args.rigs)
+    try:
+        clips, build = prepare(_config(CorpusConfig, args), args.rigs)
+    except NoCharacterError as error:
+        raise SystemExit(f"poseydon prepare: {error}") from None
     print(f"\nstage 1: {clips.clips} clips across {len(clips.rigs)} rigs; "
           f"stage 2: {build.clips} clips across {build.rigs} rigs")
     for warning in clips.warnings + build.warnings:

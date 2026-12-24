@@ -259,6 +259,35 @@ motion = pipe.generate(rig, frames=60, controls=[MyControl()])
   of the sample. A retarget gives none.
 - A registration is needed only for a short name in a YAML file or on the command line.
 
+You can also prepare a whole dataset from Python, and you write no YAML. This example reads the files
+`raw/source/Quad/*.bvh` and writes the folder `corpus`.
+
+```python
+from poseydon import api, config
+from poseydon.core.skeleton import FacingPair, SkeletonManifest
+from poseydon.features import DEFAULT_FEATURES
+from poseydon.rig import DEFAULT_CONTACT, DEFAULT_NORMALIZE, DEFAULT_PREPARE
+
+quad = SkeletonManifest(name="Quad", rest_pose="rest.bvh", up_axis="+Z", ground="joints", tags=("quadruped",),
+    facing=(FacingPair(right="RHindLeg", left="LHindLeg"), FacingPair(right="RFrontLeg", left="LFrontLeg")),
+    foot_joints=("LFrontFoot", "RFrontFoot", "LHindFoot", "RHindFoot"))
+paths = config.Paths(raw="raw", root="corpus", rigs="corpus/rigs", index="corpus/index.jsonl")
+data = config.DataConfig(
+    paths=paths, source="bvh_files", prepare=[*DEFAULT_PREPARE[:-1], {"type": "ground", "mode": "mesh"}],
+    reduce=["drop_still", "drop_end_sites", "fold_into_root"],
+    labels=config.Labels(joint_names="humanize", contact=config.Contact(**DEFAULT_CONTACT)))
+features = config.FeaturesConfig(blocks=DEFAULT_FEATURES, normalize=DEFAULT_NORMALIZE)
+clips, build = api.prepare(config.CorpusConfig(data=data, features=features), manifests=[quad])
+```
+
+- `manifests` takes one manifest for each character, as a mapping or a `SkeletonManifest`.
+- `prepare` writes each one to `corpus/rigs/<Rig>/manifest.yaml`. Thus the corpus is the same as one made from files.
+- A file there that says something else stays, and the call stops.
+- `prepare` also prepares the characters that the folder already holds. `rigs=` names fewer.
+- A call that finds no character is an error.
+- `clips.warnings` and `build.failures` say what went wrong, such as a joint name that the character does not have.
+  Then correct the manifest and delete the written file.
+
 The last example is a whole training from Python, with no YAML. It trains AnyTop for two steps on the folder `corpus`.
 Training does not read `raw`, the folder of the source files.
 

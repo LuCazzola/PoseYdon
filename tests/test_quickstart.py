@@ -1050,7 +1050,10 @@ def test_a_manifest_from_python(anytop_run, tmp_path, request):
     from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
     from poseydon.build.authority import ArtifactUnavailableError  # noqa: PLC0415 - only this test asks for an asset
     from poseydon.build.prepare import PutOnGround  # noqa: PLC0415 - only this test fits one stage by itself
-    from poseydon.core.authority import AuthorityPolicy  # noqa: PLC0415 - only this test makes a wrong manifest
+    from poseydon.core.authority import (  # noqa: PLC0415 - only this test makes a wrong manifest
+        AuthorityPolicy,
+        SourceArtifacts,
+    )
     from poseydon.core.skeleton import (  # noqa: PLC0415 - only this test makes a manifest by hand
         ContactParams,
         FacingPair,
@@ -1143,6 +1146,31 @@ def test_a_manifest_from_python(anytop_run, tmp_path, request):
         rest_anim = BVH.read(rest).to_animation()
         with pytest.warns(UserWarning, match=f"cache/rigs/{name}/"):
             PutOnGround(mode="mesh", mesh_root=tmp_path).fit(rest_anim, resolve(meshed.manifest, rest_anim.names))
+
+    # `to_mapping`, written as YAML, is read back as the same manifest.
+    tracked = [SkeletonManifest.load(path) for path in Path("data/truebones/rigs").glob("*/manifest.yaml")]
+    assert len(tracked) == 73
+    pair = (FacingPair(right="RArm", left="LArm"),)
+    by_hand = (
+        SkeletonManifest(name="Plant", facing=()),
+        SkeletonManifest(
+            name="Full", facing=pair, contact=ContactParams(0.2, 0.3), rest_pose="rest.bvh", up_axis="-Z",
+            extra_yaw_deg=90, foot_joints=("LFoot",), fps=24, promote_root="Hips", ground="mesh", tags=("biped",),
+            authority=AuthorityPolicy(motion="fbx", surface="fbx"),
+            artifacts=SourceArtifacts(bvh="a.bvh", fbx="a.fbx", textures="textures")),
+        SkeletonManifest(name="Own", facing=pair, rest_pose="rest.bvh",
+                         artifacts=SourceArtifacts(bvh="rest.bvh", fbx="x.fbx")),
+        SkeletonManifest(name="Retain", facing=pair, rest_pose="rest.bvh",
+                         authority=AuthorityPolicy(auxiliary_joints="retain"),
+                         artifacts=SourceArtifacts(bvh="rest.bvh")),
+        SkeletonManifest(
+            name=np.str_("12"), facing=(FacingPair(right="yes", left=np.str_("12")),), foot_joints=(np.str_("yes"), "12"),
+            promote_root=np.str_("yes"), ground=np.str_("joints")),
+    )
+    for manifest in (*tracked, *by_hand):
+        back = SkeletonManifest.load(yaml.safe_load(yaml.safe_dump(manifest.to_mapping())))
+        assert back == dataclasses.replace(manifest, source=None), manifest.name
+    _refused("extra_yaw_deg", "Plant", SkeletonManifest(name="Plant", facing=(), extra_yaw_deg=90).to_mapping)
 
     name, mapping = synthetic.RIGS[0].name, synthetic.RIGS[0].manifest
     state = torch.load(anytop_run, map_location="cpu", weights_only=True)
@@ -1802,6 +1830,27 @@ assert type(MotionPipeline.from_checkpoint(sys.argv[1]).model) is mine_parts.MyM
 """
 
 
+def _same_files(got: Path, want: Path, pattern: str = "**/*") -> None:
+    """``got`` and ``want`` hold the same files: arrays and manifests by value, every other file byte for byte."""
+    from poseydon.core.skeleton import SkeletonManifest  # noqa: PLC0415 - only the preparations' tests read one
+
+    files, wanted = ({p.relative_to(f) for p in f.glob(pattern) if p.is_file()} for f in (got, want))
+    assert files and files == wanted, f"{got} and {want} hold other files: {sorted(files ^ wanted)}"
+    for name in sorted(files):
+        a, b = got / name, want / name
+        if name.suffix == ".npz":
+            with np.load(a, allow_pickle=True) as x, np.load(b, allow_pickle=True) as y:
+                assert sorted(x.files) == sorted(y.files), f"{name}: other keys"
+                for key in x.files:
+                    assert (x[key].shape, x[key].dtype) == (y[key].shape, y[key].dtype), f"{name}: {key}"
+                    np.testing.assert_equal(x[key], y[key], f"{name}: {key}")
+        elif name.name == "manifest.yaml":
+            x, y = (dataclasses.replace(SkeletonManifest.load(p), source=None) for p in (a, b))
+            assert x == y, f"{name}: another manifest"
+        else:
+            assert a.read_bytes() == b.read_bytes(), f"{name}: other bytes"
+
+
 def test_training_from_python(tmp_path, request, monkeypatch):
     """A training and a preparation made of Python objects: the same run as from YAML, with classes of the user's own
     that are not registered, and a wrong thing in a slot refused before a file is written."""
@@ -1858,6 +1907,111 @@ def test_training_from_python(tmp_path, request, monkeypatch):
     states = [torch.load(run / "checkpoints" / "last.ckpt", map_location="cpu", weights_only=True)["state_dict"] for run in runs]
     assert states[0].keys() == states[1].keys()
     assert all(torch.equal(tensor, states[1][key]) for key, tensor in states[0].items()), "the two runs' weights differ"
+
+    # A whole dataset from Python objects, with no manifest file: the corpus and the run of the YAML files.
+    from poseydon.core.authority import SourceArtifacts  # noqa: PLC0415 - only this test makes a wrong manifest
+    from poseydon.core.skeleton import (  # noqa: PLC0415 - only this test makes a manifest by hand
+        ContactParams,
+        FacingPair,
+        ManifestError,
+        SkeletonManifest,
+    )
+
+    def paths(root: Path, rigs: Path | None = None) -> dict[str, str]:
+        return {"root": str(root), "rigs": str(rigs or root / "rigs"), "index": str(root / "index.jsonl")}
+
+    def at(root: Path, rigs: Path | None = None) -> list[str]:
+        return [part for key, value in paths(root, rigs).items() for part in (f"--data.paths.{key}", value)]
+
+    def in_python(root: Path, rigs: Path | None = None):
+        return schema.CorpusConfig(features=made.features, data=schema.DataConfig(
+            paths=schema.Paths(raw="data/_raw/synthetic", **paths(root, rigs)), source=made.data.source,
+            prepare=made.data.prepare, reduce=made.data.reduce, labels=made.data.labels))
+
+    def files_of(root: Path) -> dict[Path, bytes]:
+        return {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+    biped = synthetic.RIGS[0].manifest
+    quad = SkeletonManifest(
+        name="Quad", rest_pose="rest.bvh", up_axis="+Z", ground="joints", tags=("quadruped",),
+        facing=(FacingPair(right="RHindLeg", left="LHindLeg"), FacingPair(right="RFrontLeg", left="LFrontLeg")),
+        foot_joints=("LFrontFoot", "RFrontFoot", "LHindFoot", "RHindFoot"))
+    from_yaml, from_python = (tmp_path / side / "corpus" for side in ("yaml", "python"))
+    for rig in synthetic.RIGS:
+        (from_yaml / "rigs" / rig.name).mkdir(parents=True)
+        shutil.copy(synthetic.ROOT / "rigs" / rig.name / "manifest.yaml", from_yaml / "rigs" / rig.name)
+    yaml_config = load(schema.CorpusConfig, "build", ["--data", synthetic.NAME, *at(from_yaml)])
+    python_config = in_python(from_python)
+    assert not list(from_python.rglob("manifest.yaml"))
+    for result, built in (api.prepare(yaml_config), api.prepare(python_config, manifests=[biped, quad])):
+        assert result.clips == 10 and not built.failures, (result.warnings, built.failures)
+    _same_files(from_python, from_yaml)
+    # The files of the YAML corpus name the facing pairs, so a rewrite of the same manifests would show.
+    written = [from_yaml / "rigs" / rig.name / "manifest.yaml" for rig in synthetic.RIGS]
+    before = [path.read_bytes() for path in written]
+    api.prepare(yaml_config, manifests=[biped, quad])
+    assert [path.read_bytes() for path in written] == before, "a manifest that says the same was rewritten"
+
+    with_loader = dataclasses.replace(python_config.data, loader=made.data.loader)
+    trainings = (
+        ("yaml2", load(TrainConfig, "train", [*_train(ANYTOP), *at(from_yaml), "--trainer.max_steps", "2"])),
+        ("python2", dataclasses.replace(made, data=with_loader, trainer=dataclasses.replace(made.trainer, max_steps=2))),
+    )
+    runs = [api.train(config, out=tmp_path / name, progress_bar=False) for name, config in trainings]
+    recipes = [read_recipe(run) for run in runs]
+    assert [recipe["data"]["paths"].pop("root") for recipe in recipes] == [str(from_yaml), str(from_python)]
+    assert recipes[0] == recipes[1], "the two corpora give different recipes"
+    states = [torch.load(run / "checkpoints" / "last.ckpt", map_location="cpu", weights_only=True)["state_dict"]
+              for run in runs]
+    assert all(torch.equal(tensor, states[1][key]) for key, tensor in states[0].items()), "the two runs' weights differ"
+
+    # A file that says something else stays, and nothing is written, also not the new character given before it.
+    other = {**synthetic.RIGS[1].manifest, "skeleton": "Other"}
+    new, kept = from_python / "rigs" / "Other", from_python / "rigs" / "Quad" / "manifest.yaml"
+    text = kept.read_bytes()
+    for field, value in (("foot_joints", quad.foot_joints[:2]), ("up_axis", "+Y"), ("contact", ContactParams(0.2, 0.3)),
+                         ("artifacts", SourceArtifacts(bvh="rest.bvh", fbx="x.fbx"))):
+        with pytest.raises(FileExistsError) as error:
+            api.prepare(python_config, manifests=[other, dataclasses.replace(quad, **{field: value})])
+        assert all(part in str(error.value) for part in ("Quad", str(kept), field)), str(error.value)
+        assert kept.read_bytes() == text and not new.exists(), field
+    for refused, kind, says, rigs in (
+        (other, TypeError, "list", None),
+        ([other, other], ManifestError, "Other", None),
+        ([other, {**other, "skeleton": "../x"}], ManifestError, r"\.\./x", None),
+        ([other], FileNotFoundError, "Nobody", ["Nobody"]),
+    ):
+        with pytest.raises(kind, match=says):
+            api.prepare(python_config, rigs=rigs, manifests=refused)
+        assert not new.exists(), f"{kind.__name__}: a refused call wrote a manifest"
+
+    one = tmp_path / "one" / "corpus"
+    result, built = api.prepare(in_python(one), rigs=["Quad"], manifests=[biped, quad])
+    assert result.rigs == ["Quad"] and result.clips == 5 and not built.failures
+    assert sorted(p.parent.name for p in one.glob("rigs/*/manifest.yaml")) == ["Biped", "Quad"]
+
+    # No character is an error, which names the folder.
+    with pytest.raises(FileNotFoundError):
+        api.prepare(python_config, rigs=[])
+    empty, never = tmp_path / "empty_rigs", tmp_path / "never" / "corpus"
+    empty.mkdir()
+    with pytest.raises(FileNotFoundError, match=re.escape(str(empty))):
+        api.prepare(in_python(never, empty))
+    before = files_of(from_python)
+    with pytest.raises(FileNotFoundError, match="Nobody"):
+        api.prepare(python_config, rigs=["Nobody"])
+    assert files_of(from_python) == before, "a refused call changed the corpus"
+    with pytest.raises(SystemExit) as ended:
+        main(["prepare", "--data", synthetic.NAME, *at(never, empty)])
+    assert str(empty) in str(ended.value.code), ended.value.code
+    script = subprocess.run([sys.executable, synthetic.STAGES[0], "--data", synthetic.NAME, *at(never, empty)],
+                            capture_output=True, text=True, check=False)
+    assert script.returncode != 0 and str(empty) in script.stderr and "Traceback" not in script.stderr, _ended(script)
+    assert not never.exists()
+
+    with pytest.raises(ValueError, match="loader"):
+        api.train(dataclasses.replace(made, data=python_config.data), out=tmp_path / "no_loader")
+    assert not (tmp_path / "no_loader").exists()
 
     module = tmp_path / "module" / "mine_parts.py"
     module.parent.mkdir()
@@ -2112,6 +2266,11 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
     assert "yaml" not in configured[0] and "load(" not in configured[0], "the training from Python reads a config file"
     # It runs once too, beside a corpus.
     blocks.remove(configured[0])
+    prepared = [block for block in blocks if "api.prepare(" in block]
+    assert len(prepared) == 1, f"{GUIDE}: {len(prepared)} blocks call `api.prepare(`, not one"
+    assert "yaml" not in prepared[0] and "load(" not in prepared[0], "the preparation from Python reads a config file"
+    # It runs once, beside the raw files alone.
+    blocks.remove(prepared[0])
 
     python = tmp_path / "venv" / "bin" / "python"
     for step in (["uv", "build", "--wheel", "-o", str(tmp_path / "dist")],
@@ -2231,6 +2390,17 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
     code = TRAINING_PROLOGUE + training + TRAINING_EPILOGUE
     run = subprocess.run([python, "-c", code], cwd=empty, env=env, capture_output=True, text=True, check=False)
     assert run.returncode == 0, f"snippet {loops[0]}: {run.stderr[-500:]}"
+
+    # The dataset prepared from Python is the synthetic corpus, for the character the block names.
+    quad = re.search(r'name="(\w+)"', prepared[0])[1]
+    assert quad in [r.name for r in synthetic.RIGS], f"{GUIDE}: `{quad}` is no synthetic rig"
+    fresh = tmp_path / "prepared"
+    shutil.copytree(synthetic.RAW / "source" / quad, fresh / "raw" / "source" / quad)
+    run = subprocess.run([python, "-c", prepared[0]], cwd=fresh, env=env, capture_output=True, text=True, check=False)
+    assert run.returncode == 0, f"the preparation from Python: {_ended(run)}"
+    _same_files(fresh / "corpus" / "clips" / quad, synthetic.ROOT / "clips" / quad)
+    for file in ("skeleton.npz", "preproc.npz", "stats.npz", "manifest.yaml"):
+        _same_files(fresh / "corpus" / "rigs" / quad, synthetic.ROOT / "rigs" / quad, file)
 
     # The training from Python: `generate` refuses a corpus of another chain or other rules, and a rig made as the
     # checkpoint records has the statistics and the features of the corpus.

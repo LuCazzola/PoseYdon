@@ -78,8 +78,9 @@ stages, reduce rules and judges.
    variant can start from `<<: !include truebones.yaml` and override keys below it, as
    `configs/data/truebones_bone.yaml` does.
 2. Give it `paths`, a `source:` (`bvh_files` or `fbx_cache`, or a new source per the
-   first recipe), a `prepare:` chain, and the `labels`, `corpus` and `loader` blocks, which
-   `DataConfig` requires (`configs/data/unimate.yaml` copies them from Truebones). A `reduce:`
+   first recipe), a `prepare:` chain and a `labels` block, which `DataConfig` requires. Its
+   `corpus` block defaults to `per_rig_directory`. Preparation reads no `loader` block, but training and
+   sampling need one (`configs/data/unimate.yaml` copies these blocks from Truebones). A `reduce:`
    list (default empty), a `filter` block (default: an empty blacklist) and `clips:` filters,
    which trim or drop clips in stage 1 (default none), are optional.
 3. Manifests go to `<paths.rigs>`, then follow the rig recipe for every rig. The test

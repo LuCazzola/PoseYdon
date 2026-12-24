@@ -4,7 +4,8 @@
 For every rig with a manifest under the dataset's ``paths.rigs``, stage 1 reads every raw clip its ``source:``
 lists, runs it through the dataset's ``prepare:`` chain (`poseydon.build.prepare.chain_from`) and writes the result
 to ``paths.root/clips/<Rig>/<action>.bvh``. The fitted transform, and the chain itself, go to
-``paths.rigs/<Rig>/preproc.npz`` so the corpus can be turned back into what it came from.
+``paths.rigs/<Rig>/preproc.npz`` so the corpus can be turned back into what it came from. `prepare` first writes the
+manifests it is given in code to ``paths.rigs``.
 """
 
 from __future__ import annotations
@@ -13,10 +14,12 @@ import dataclasses
 import json
 import shutil
 import warnings as warnings_module
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+import yaml
 
 from poseydon.build.clips import CLIP_OPS, MaxLength, apply_clip_ops
 from poseydon.build.corpus import rest_action
@@ -40,6 +43,10 @@ from poseydon.ingest.pipeline import available_rigs
 from poseydon.io.bvh import BVH
 
 _TARGET_FORWARD = np.array([0.0, 0.0, 1.0])
+
+
+class NoCharacterError(FileNotFoundError):
+    """A preparation found no character."""
 
 
 @dataclass
@@ -224,15 +231,58 @@ def prepare_rig(
     return n_written, warnings, n_frames
 
 
+def _characters(folder: Path, rigs: list[str] | None, given: Iterable[str] = ()) -> list[str]:
+    """The characters of ``folder``, limited to ``rigs``; ``given`` are names whose manifest is about to be written."""
+    found = available_rigs(folder)
+    names = found if rigs is None else [name for name in found if name in rigs]
+    if names or list(given):
+        return names
+    if rigs is None:
+        raise NoCharacterError(f"no character in {folder}: each character is a folder there with its "
+                               "`manifest.yaml`, or a manifest given to `poseydon.api.prepare`")
+    if not rigs:
+        raise NoCharacterError(f"`rigs` names no character (of {len(found)} in {folder})")
+    raise NoCharacterError(f"none of the rigs {list(rigs)} is in {folder}, which holds {len(found)} characters")
+
+
+def _new_manifests(manifests, folder: Path) -> dict[str, str | None]:
+    """Each given character's new ``manifest.yaml`` text, or None when its file says the same. Writes nothing."""
+    if isinstance(manifests, (str, Path, Mapping, SkeletonManifest)):
+        raise TypeError(f"`manifests` takes a list, one manifest per character, not a `{type(manifests).__name__}`")
+    new: dict[str, str | None] = {}
+    for item in manifests:
+        # No `defaults`: the dataset's contact thresholds are not the character's.
+        manifest = SkeletonManifest.load(item)
+        name = manifest.name
+        if name in (".", "..") or Path(name).name != name:
+            raise ManifestError(f"manifest of `{name}`: `skeleton` must be one folder name")
+        if name in new:
+            raise ManifestError(f"two manifests name the character `{name}`")
+        text = yaml.safe_dump(manifest.to_mapping(), sort_keys=False)
+        path = folder / name / "manifest.yaml"
+        if path.is_file():
+            there = SkeletonManifest.load(path)
+            differs = [f"  {key.name}: {getattr(there, key.name)!r} in the file, {getattr(manifest, key.name)!r} given"
+                       for key in dataclasses.fields(manifest)
+                       if key.name != "source" and getattr(there, key.name) != getattr(manifest, key.name)]
+            if differs:
+                given = manifest.source
+                source = "the manifest given in Python" if given in (None, path.resolve()) else given
+                raise FileExistsError("\n".join([
+                    f"{name}: {path} says something other than {source}:", *differs,
+                    "The file was not changed. Edit or delete that file."]))
+            text = None
+        new[name] = text
+    return new
+
+
 def prepare_clips(data, rigs: list[str] | None = None) -> PrepareResult:
     """Stage 1 over every rig under the dataset's ``paths.rigs`` (or those of ``rigs`` among them).
 
     A rig that fails is a warning, and its earlier files stay. With ``clips:`` ops, what they dropped
-    is also written to ``<paths.root>/dropped.json``.
+    is also written to ``<paths.root>/dropped.json``. No character raises `NoCharacterError`.
     """
-    names = available_rigs(data.paths.rigs)
-    if rigs is not None:
-        names = [name for name in names if name in rigs]
+    names = _characters(Path(data.paths.rigs), rigs)
     result = PrepareResult(rigs=names)
     for name in names:
         print(f"{name}:")
@@ -250,9 +300,28 @@ def prepare_clips(data, rigs: list[str] | None = None) -> PrepareResult:
     return result
 
 
-def prepare(config, rigs: list[str] | None = None) -> tuple[PrepareResult, BuildResult]:
-    """Both stages over a decoded `configs/build.yaml` (`poseydon.config.CorpusConfig`)."""
+def prepare(
+    config, rigs: list[str] | None = None,
+    manifests: Iterable[str | Path | Mapping | SkeletonManifest] | None = None,
+) -> tuple[PrepareResult, BuildResult]:
+    """Both stages over a decoded `configs/build.yaml` (`poseydon.config.CorpusConfig`).
+
+    ``manifests`` is one manifest per character, each a mapping with the keys of the file, a `SkeletonManifest`
+    or a file. Each is written as ``<paths.rigs>/<Rig>/manifest.yaml``; a file already there that says something
+    else raises `FileExistsError`. The characters already in the folder are prepared too, and ``rigs`` names
+    fewer, though each given manifest is written. A manifest taken from a loaded `Rig` carries the contact
+    thresholds of its dataset. No character raises `NoCharacterError` (a `FileNotFoundError`).
+    """
     config.check()
+    if manifests is not None:
+        folder = Path(config.data.paths.rigs)
+        new = _new_manifests(manifests, folder)
+        # Checked before a file is written, so that a refused call writes nothing.
+        _characters(folder, rigs, given=[name for name in new if rigs is None or name in rigs])
+        for name, text in new.items():
+            if text is not None:
+                (folder / name).mkdir(parents=True, exist_ok=True)
+                (folder / name / "manifest.yaml").write_text(text)
     return prepare_clips(config.data, rigs), build_all(BuildConfig.from_config(config), rigs=rigs)
 
 
