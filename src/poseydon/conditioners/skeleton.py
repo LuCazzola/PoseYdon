@@ -144,6 +144,11 @@ class JointNames(Conditioner):
 
     def extract(self, item: Any) -> torch.Tensor:
         names = list(item.anim.names)
+        if self.cache is None and item.root is None:
+            raise FileNotFoundError(
+                f"there are no joint-name embeddings for the joints {', '.join(names)}: a rig made in Python has no "
+                "corpus to read them from. Give the file as `joint_names=` to `MotionPipeline.from_checkpoint`."
+            )
         path = self.cache or cache_dir(item.root) / JOINT_NAME_CACHE
         if path != self._path:
             self._load(path, names)

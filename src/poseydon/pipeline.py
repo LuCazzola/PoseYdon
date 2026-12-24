@@ -26,7 +26,7 @@ from poseydon.config import Contact, FeaturesConfig, SampleConfig
 from poseydon.core.animation import Animation, RigidBodyAnimation
 from poseydon.core.batch import Cond, Masks, MotionBatch, WindowInfo
 from poseydon.core.registry import entry_of
-from poseydon.core.skeleton import resolve
+from poseydon.core.skeleton import SkeletonManifest, resolve
 from poseydon.data.dataset import ClipView
 from poseydon.data.normalize import Normalizer
 from poseydon.features.base import FEATURES
@@ -300,8 +300,13 @@ class MotionPipeline:
         first = next(self.model.parameters(), None)
         return torch.device("cpu") if first is None else first.device
 
-    def rig(self, rest: str | Path | Animation, clips: Iterable[str | Path | Animation], manifest: str | Path) -> Rig:
-        """A `Rig` from a character's files (`Rig.from_files`), prepared as the checkpoint's corpus was.
+    def rig(
+        self, rest: str | Path | Animation, clips: Iterable[str | Path | Animation],
+        manifest: str | Path | Mapping | SkeletonManifest,
+    ) -> Rig:
+        """A `Rig` from the character's files, or a manifest made in Python (`Rig.from_files`).
+
+        It is prepared as the checkpoint's corpus was.
 
         A chain with a stage that reads the skin (`prune_unskinned`) needs a prepared corpus, so such a character
         comes from `Rig.load`. A chain that grounds on the mesh falls back to the lowest joint, with a warning.

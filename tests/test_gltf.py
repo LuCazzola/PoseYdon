@@ -139,7 +139,8 @@ def _edit(path: Path, index: int, change) -> None:
 
 def test_verifier_judges_a_glb_rig(tmp_path, request):
     """A built round trip of a GLB rig is PASS, and each fault put in its files turns the check that owns it red.
-    No Blender here: C6 is NOT RUN, a side check that never enters the verdict."""
+    No Blender here: C6 is NOT RUN, a side check that never enters the verdict.
+    Puppet, restored with no clip record, keeps its removed joints at their place."""
     if request.config.getoption("--dataset") != synthetic_glb.NAME:
         synthetic_glb.build()
     name, root, raw = synthetic_glb.NAME, synthetic_glb.ROOT, synthetic_glb.RAW / "source" / "glb" / "Critter.glb"
@@ -221,6 +222,26 @@ def test_verifier_judges_a_glb_rig(tmp_path, request):
     GLB.from_animation(placed, record.asset, off @ space, record.fixed).write(run / "3_model.glb")
     report = judge(run, accept_changed=True, sheets=False)
     assert _status(report, "C3-placement", "3_model") == FAIL and _status(report, "C3-shape", "3_model") == PASS, report.summary()
+
+    # Puppet restored with no clip record, as a generated clip is. Its two removed roots and the leaf under them ride the
+    # pelvis at their bind offsets. The verifier cannot judge the roots: a GLB with no record holds them at the asset's place.
+    puppet = RigRecord.load(root, "Puppet", rigs_dir=root / "rigs")
+    vendor = GLB.read(synthetic_glb.RAW / "source" / "glb" / "Puppet.glb", None)
+    bind = dict(zip(vendor.names, vendor.bind_matrices()[:, :3, 3]))
+    for action in ("Walk", "Carried"):
+        walk = RigidBodyAnimation.load(root / "clips" / "Puppet" / f"{action}.npz").as_rigid_body(joint_translation="drop")
+        restored = puppet.restore(walk)
+        canonical, placed_at = (dict(zip(a.names, a.global_positions().transpose(1, 0, 2))) for a in (walk, restored))
+        # a prepared clip faces +Z, its left on +X, on the ground: here it takes the rest pose's facing, size and height
+        left = bind["LThigh"] - bind["RThigh"]
+        size = np.linalg.norm(left) / np.linalg.norm(canonical["LThigh"][0] - canonical["RThigh"][0])
+        x, up = left / np.linalg.norm(left), np.array([0.0, 1.0, 0.0])
+        kept = np.array([bind[n] for n in walk.names])
+        pelvis = size * canonical["Pelvis"] @ np.stack([x, up, np.cross(x, up)]) + kept[:, 1].min() * up
+        far = {n: np.linalg.norm(placed_at[n] - (pelvis + bind[n] - bind["Pelvis"]), axis=-1).max()
+               for n in ("Rail", "Ctrl", "Flag", "Pelvis")}
+        off_place = {n: float(d) for n, d in far.items() if not d <= 1e-5 * np.ptp(kept, axis=0).max()}
+        assert not off_place, f"Puppet {action}, restored with no record: joints off their place, by {off_place}"
 
 
 def test_smoke_runs_what_the_config_names(tmp_path, monkeypatch, capsys):

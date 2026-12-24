@@ -60,6 +60,35 @@ A rig made from files fits its statistics on the clips it gets. It stands the ch
 because files alone hold no mesh cache. A corpus can stand it on its mesh, at another height. For a model trained on such
 a corpus, load the rig from that corpus with `Rig.load`.
 
+You can also make the manifest in Python, with the keys of the file.
+
+```python
+from pathlib import Path
+from poseydon import Rig
+
+folder = Path("character")
+manifest = {
+    "skeleton": "Biped",
+    "facing": {"hips": {"right": "RThigh", "left": "LThigh"},
+               "shoulders": {"right": "RArm", "left": "LArm"}},
+    "foot_joints": ["LFoot", "LToe", "RFoot", "RToe"],
+    "promote_root": "Hips",
+}
+rig = Rig.from_files(folder / "rest.bvh", sorted(folder.glob("*.bvh")), manifest)
+```
+
+- `skeleton` is the name of the character.
+- `facing` names pairs of a right and a left joint. `None` says that the character has no left and right.
+- `foot_joints` names the feet.
+- `promote_root` names the joint that carries the body, when the file starts at a locator on the ground.
+- `up_axis`, for example `"+Z"`, is for a file that is not Y-up.
+- `SkeletonManifest` from `poseydon.core.skeleton` holds the same as an object. Its `name` is the key `skeleton`.
+- Its `facing` is a tuple of `FacingPair(right=..., left=...)`.
+- A value of the wrong kind is an error when you make the object. The error names the character.
+- A joint that the character does not have is an error when you make the `Rig`.
+- `MotionPipeline.rig` takes the file, the mapping and the object too.
+- The key `base`, which starts a manifest from another file, works in files only.
+
 A trained model makes new motion for your character. A checkpoint is the file that training saves. A
 `MotionPipeline` needs only that file and the files of the character.
 
