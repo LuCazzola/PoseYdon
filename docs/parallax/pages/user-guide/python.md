@@ -60,6 +60,35 @@ A rig made from files fits its statistics on the clips it gets. It stands the ch
 because files alone hold no mesh cache. A corpus can stand it on its mesh, at another height. For a model trained on such
 a corpus, load the rig from that corpus with `Rig.load`.
 
+You can also make the manifest in Python, with the keys of the file.
+
+```python
+from pathlib import Path
+from poseydon import Rig
+
+folder = Path("character")
+manifest = {
+    "skeleton": "Biped",
+    "facing": {"hips": {"right": "RThigh", "left": "LThigh"},
+               "shoulders": {"right": "RArm", "left": "LArm"}},
+    "foot_joints": ["LFoot", "LToe", "RFoot", "RToe"],
+    "promote_root": "Hips",
+}
+rig = Rig.from_files(folder / "rest.bvh", sorted(folder.glob("*.bvh")), manifest)
+```
+
+- `skeleton` is the name of the character.
+- `facing` names pairs of a right and a left joint. `None` says that the character has no left and right.
+- `foot_joints` names the feet.
+- `promote_root` names the joint that carries the body, when the file starts at a locator on the ground.
+- `up_axis`, for example `"+Z"`, is for a file that is not Y-up.
+- `SkeletonManifest` from `poseydon.core.skeleton` holds the same as an object. Its `name` is the key `skeleton`.
+- Its `facing` is a tuple of `FacingPair(right=..., left=...)`.
+- A value of the wrong kind is an error when you make the object. The error names the character.
+- A joint that the character does not have is an error when you make the `Rig`.
+- `MotionPipeline.rig` takes the file, the mapping and the object too.
+- The key `base`, which starts a manifest from another file, works in files only.
+
 A trained model makes new motion for your character. A checkpoint is the file that training saves. A
 `MotionPipeline` needs only that file and the files of the character.
 
@@ -228,4 +257,41 @@ motion = pipe.generate(rig, frames=60, controls=[MyControl()])
 - `inbetween` needs `encode` too when your model has `clean_motion` in `requires`.
 - When `encode` has an argument `masks=None`, a blend gives it the masks of the clip. An in-between gives it the masks
   of the sample. A retarget gives none.
-- A registration is needed only to name a part in a config.
+- A registration is needed only for a short name in a YAML file or on the command line.
+
+The last example is a whole training from Python, with no YAML. It trains AnyTop for two steps on the folder `corpus`.
+Training does not read `raw`, the folder of the source files.
+
+```python
+from poseydon import api, config, configure
+from poseydon.features import DEFAULT_FEATURES
+from poseydon.models import AnyTop
+from poseydon.rig import DEFAULT_CONTACT, DEFAULT_NORMALIZE, DEFAULT_PREPARE
+
+paths = config.Paths(raw="raw", root="corpus", rigs="corpus/rigs", index="corpus/index.jsonl")
+data = config.DataConfig(
+    paths=paths, source="bvh_files", prepare=[*DEFAULT_PREPARE[:-1], {"type": "ground", "mode": "mesh"}],
+    reduce=["drop_still", "drop_end_sites", "fold_into_root"], corpus="per_rig_directory",
+    labels=config.Labels(joint_names="humanize", contact=config.Contact(**DEFAULT_CONTACT)),
+    loader=config.Loader(batch_size=4, num_workers=0, window={"type": "random_crop", "length": 16}))
+setup = config.TrainConfig(data=data, process="gaussian", losses={"simple": 1.0},
+    features=config.FeaturesConfig(blocks=DEFAULT_FEATURES, normalize=DEFAULT_NORMALIZE),
+    model=configure(AnyTop, d_model=64, n_layers=2), conditioners=["topology", "tpose", "norm_stats"],
+    trainer=config.Trainer(max_steps=2, accelerator="cpu"), optimizer=config.Optimizer(learning_rate=1e-4))
+run = api.train(setup, out="runs")
+```
+
+A slot is a field that makes an object, such as `model`, `source` or each item of `prepare`.
+
+- A slot takes a name, a mapping with `type`, or `configure(Class, ...)`.
+- The class can be your own, and it needs no registration.
+- A corpus layout or a joint-name labeller of your own is the exception. Register it.
+- A preparation stage or a reduce rule of your own needs a `name` in its class.
+- `losses` takes a loss class as a key, such as `{"simple": 1.0, MyLoss: 0.5}`.
+- A slot refuses a finished object, such as `AnyTop(...)`. A model needs the feature width of the corpus, and the recipe
+  records the arguments.
+- The checkpoint records your class as `module:Class`, for example `mine:MyModel`.
+- To read that checkpoint in another program, import the module first. The library never imports it for you.
+- A class that you define in the script itself is recorded as `__main__`. Other programs cannot find it, so put it in a
+  module.
+- The recipe records `prepare` and `reduce`. Give the chain and the rules that prepared the corpus.

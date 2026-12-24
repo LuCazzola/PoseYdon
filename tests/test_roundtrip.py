@@ -25,7 +25,8 @@ One test per clip, so `-k Camel` or `-k Camel/bite` narrows the probe:
 What is asserted is what the round trip promises (docs/parallax/pages/user-guide/round-trip.md):
 structure exact, root trajectory exact, every observable world rotation exact,
 every kept joint where the source has it (the clip's own joint translation,
-which `EnforceRigid` drops and records per clip, included). What it loses by
+which `EnforceRigid` drops and records per clip, included). A joint below a still one swings with it, and
+the swing is computed from the recorded constant. What it loses by
 design is not asserted: the locator chain above a
 promoted root and its dead subtree (constant pose), and the root's own
 rotation where the reduction folded a joint into it (a joint it drops comes
@@ -285,6 +286,13 @@ def _assert_same_world(got, want, tol: float, what: str, skip=()) -> None:
     assert err[worst] <= tol, f"{what}: `{want.names[worst]}` off by {err[worst]:.2e} of extent"
 
 
+def _unprepare(anim, record, params):
+    """``anim`` back through every preparation stage, last first."""
+    for stage in reversed(record.chain.stages):
+        anim = stage.invert(anim, params[stage.name])
+    return anim
+
+
 def test_round_trip(clip: Path, tmp_path, request):
     dataset = request.config.getoption("--dataset")
     corpus = Path("data") / dataset
@@ -306,6 +314,14 @@ def test_round_trip(clip: Path, tmp_path, request):
     manifest = SkeletonManifest.load(corpus / "rigs" / rig / "manifest.yaml", contact_defaults(config.data.labels.contact))
     with np.load(corpus / "rigs" / rig / "skeleton.npz", allow_pickle=True) as data:
         still = load_still(data)
+    # The still joints that were dropped (`still` names something else further down). Their constant is the first frame of the
+    # rig's first clip (`still_joints`): checked here, since the export leg expects what it gives.
+    constants = {op.name: still[op.name] for op in record.reduction.ops if op.kind == DROP and op.name in still}
+    if constants:
+        first = RigidBodyAnimation.load(min(clip.parent.glob("*.npz"))).as_rigid_body(joint_translation="drop")
+        for name, constant in constants.items():
+            turned = float(_angle_deg(first.rotations[0, first.names.index(name)], constant))
+            assert turned <= ROT_TOL_DEG, f"`{name}`: the recorded constant is {turned:.3f} deg off the rig's first clip"
     expanded = invert_reduction(model, record.reduction)
     _assert_same_world(expanded, prepared, EXACT_TOL, "reduction leg", skip=still)
     held = sorted({prepared.names.index(n) for n in still} | {prepared.names.index(op.name) for op in record.reduction.ops if op.kind == DROP})
@@ -470,11 +486,19 @@ def test_round_trip(clip: Path, tmp_path, request):
         off = [f"`{names[j]}` {angle:.4f} deg" for j, angle in zip(tops, angles) if not angle <= ROT_TOL_DEG]
         assert not off, f"export leg: removed joints turned off the source: {'; '.join(off)}"
 
-    # The clip's own joint translation comes back (`EnforceRigid`'s record), so every kept joint is where the source has it.
+    # The clip's own joint translation comes back (`EnforceRigid`'s record), so every kept joint is where the source has it,
+    # but for the swing of a still joint: by design it comes back at its constant, and what hangs below it turns with it.
+    # The swing is the prepared clip with the constants put in, against the prepared clip, both taken back through the stages.
+    held_still = prepared.rotations.copy()
+    for name, constant in constants.items():
+        held_still[:, prepared.names.index(name)] = constant
+    as_was = _unprepare(prepared, record, params)
+    swing = _unprepare(replace(prepared, rotations=held_still), record, params).global_positions() - as_was.global_positions()
+    expected_pos = src_pos + swing[:, [as_was.names.index(n) for n in names]]
     kept = [j for j in range(len(names)) if j not in locators and j not in pruned]
-    miss = np.linalg.norm(back_pos[:, kept] - src_pos[:, kept], axis=-1).max(axis=0) / extent
+    miss = np.linalg.norm(back_pos[:, kept] - expected_pos[:, kept], axis=-1).max(axis=0) / extent
     worst = int(miss.argmax())
-    assert miss[worst] <= POS_TOL, f"export leg: `{names[kept[worst]]}` off the source by {miss[worst]:.2e} of extent"
+    assert miss[worst] <= POS_TOL, f"export leg: `{names[kept[worst]]}` off its place by {miss[worst]:.2e} of extent"
 
 
 def test_prepared_clip_restores(clip: Path, request):
@@ -639,19 +663,23 @@ def test_stage1_survives_a_broken_rig(request, tmp_path):
     assert (copied / "manifest.yaml").read_bytes() == (rigs / rig / "manifest.yaml").read_bytes(), "a stale copy stayed"
     # `ground: mesh` finds the rest mesh under paths.root, though the manifest sits under paths.rigs.
     mesh_root = tmp_path / "mesh_root"
-    moved = replace(SkeletonManifest.load(manifests / rig / "manifest.yaml"), ground=None, rest_pose="rest.bvh")
+    named = replace(SkeletonManifest.load(manifests / rig / "manifest.yaml"), ground=None, rest_pose="rest.bvh")
     rest = SOURCES.build(data.source).rest(data, loaded)
     joints = rest.global_positions()[0]
     floor = float(joints[:, 1].min() - 0.5 * np.ptp(joints, axis=0).max())
     vertices = np.vstack([joints, [[joints[0, 0], floor, joints[0, 2]]]])
     rig_cache(mesh_root, rig).mkdir(parents=True)
-    np.savez(rig_cache(mesh_root, rig) / REST_MESH, rest_pose=np.array("rest.bvh"),
-             names=np.array(rest.names), joints=joints, vertices=vertices)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")   # a fallback to the lowest joint warns
-        stage = chain_for([{"type": "ground", "mode": "mesh"}], None, mesh_root).stages[0]
-        height = stage.fit(rest, resolve(moved, rest.names))["height"]
-    assert abs(float(height) - floor) <= POS_TOL * np.ptp(joints, axis=0).max(), "ground: mesh missed the rest mesh under paths.root"
+    # a manifest with no rest_pose (the rig rests at its bind) has its mesh cached as "bind_pose"
+    for rest_pose, cached in (("rest.bvh", "rest.bvh"), (None, "bind_pose")):
+        np.savez(rig_cache(mesh_root, rig) / REST_MESH, rest_pose=np.array(cached),
+                 names=np.array(rest.names), joints=joints, vertices=vertices)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")   # a fallback to the lowest joint warns
+            stage = chain_for([{"type": "ground", "mode": "mesh"}], None, mesh_root).stages[0]
+            height = stage.fit(rest, resolve(replace(named, rest_pose=rest_pose), rest.names))["height"]
+        assert abs(float(height) - floor) <= POS_TOL * np.ptp(joints, axis=0).max(), "ground: mesh missed the rest mesh under paths.root"
+    with pytest.warns(UserWarning, match="was made for bind_pose, not rest.bvh"):
+        stage.fit(rest, resolve(named, rest.names))
 
 
 def test_up_axis(request, tmp_path):

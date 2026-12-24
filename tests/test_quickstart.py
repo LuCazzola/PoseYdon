@@ -9,6 +9,7 @@ rebuilt, exported with no clip of their own to borrow a facing from.
 from __future__ import annotations
 
 import ast
+import copy
 import dataclasses
 import importlib.util
 import json
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import tomllib
 import zipfile
+from functools import partial
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,6 +30,7 @@ import numpy as np
 import pytest
 import synthetic
 import torch
+import yaml
 from lightning.pytorch.loggers import WandbLogger
 from scipy.spatial.transform import Rotation
 
@@ -36,10 +39,10 @@ from poseydon.build.clips import CLIP_OPS
 from poseydon.build.corpus import cache_dir, rig_cache
 from poseydon.build.index import CorpusIndex
 from poseydon.build.prepare import PREPARE as PREPARE_STAGES
-from poseydon.build.prepare import similarity
+from poseydon.build.prepare import chain_from, similarity
 from poseydon.cli import main
 from poseydon.conditioners.skeleton import JOINT_NAME_CACHE, JointNames
-from poseydon.config import SampleConfig, TrainConfig, load, load_data
+from poseydon.config import SampleConfig, TrainConfig, load, load_data, to_dict
 from poseydon.core.batch import Masks
 from poseydon.core.registry import entry_of
 from poseydon.data.collate import collate
@@ -54,7 +57,7 @@ from poseydon.ops.retarget_run import _whole_clip, decode_positions, find_clip, 
 from poseydon.sampling.base import SAMPLERS, Control
 from poseydon.sampling.diffusion import DDIM, DDPM
 from poseydon.training.build import build_dataset, build_logger, build_model, build_process
-from poseydon.training.recipe import read_recipe
+from poseydon.training.recipe import check_recipe, read_recipe
 
 # A conditioner's own argument, matched by the model's, so one left at its default breaks the run.
 RUN = ["--data", synthetic.NAME, "--conditioners", "[{type: topology, max_path: 3}, tpose, norm_stats]"]
@@ -500,15 +503,19 @@ RUN_GLB = ["--data", "synthetic_glb", "--conditioners", "[{type: topology, max_p
 
 @pytest.mark.parametrize("model", sorted(MODELS.names()))
 def test_generated_glb(model: str, tmp_path, request, monkeypatch):
-    """A clip of the model's own, on a GLB rig of `synthetic_glb`, written by `poseydon export --format glb` onto the
-    rig's rest asset: read back, it has the source GLB's node names and parents and the frames asked. A model that
-    cannot generate (`CANNOT_GENERATE`) retargets a clip onto the rig instead, as long as its content clip."""
+    """A clip of every operation the model runs, on a GLB rig of `synthetic_glb`: generate and in-between, and retarget
+    and blend for a model with `encode`. Each one is written by `poseydon export --format glb` onto the rig's rest asset:
+    read back, it has the source GLB's node names and parents and the frames asked. The motion verifier judges each file
+    with the clip it was written from. It fits one similarity first, so it does not see a clip that is turned or lifted
+    as a whole."""
     if request.config.getoption("--dataset") != synthetic.NAME:
         pytest.skip("the generated GLB runs on the synthetic corpus")
     monkeypatch.setenv("WANDB_MODE", "disabled")
     import synthetic_glb  # noqa: PLC0415 - the GLB corpus is built by this test, so it is imported where it is used
     from poseydon.core.animation import Animation  # noqa: PLC0415 - only this test reads a clip's frame rate
     from poseydon.io.gltf import GLB  # noqa: PLC0415 - only this test reads a GLB back
+    from scripts.verify_motion import file_case, judge  # noqa: PLC0415 - only this test runs the motion verifier
+    from tools.verify.report import Status  # noqa: PLC0415 - only this test reads a verdict
 
     if not _GLB_BUILT:
         synthetic_glb.build()
@@ -517,29 +524,43 @@ def test_generated_glb(model: str, tmp_path, request, monkeypatch):
     assert main(["train", *glb, "--model", model, *MAX_PATH, "--trainer", "debug", "--validation", "null",
                  "--out", str(tmp_path / "runs"), "--quiet"]) == 0
     ckpt = next((tmp_path / "runs").glob("*/checkpoints/last.ckpt"))
-    if model not in CANNOT_GENERATE:
-        rig, frames = "Critter", FRAMES
-        assert main(["sample", *glb, "--model", model, *MAX_PATH, "--checkpoint", str(ckpt), "--skeleton", rig,
+
+    def sample(operation: str, rig: str, *args: str) -> Path:
+        assert main(["sample", *glb, "--model", model, *MAX_PATH, "--checkpoint", str(ckpt), *args,
                      "--sampler.steps", "4", "--n_frames", str(FRAMES), "--n_samples", "1",
-                     "--out", str(tmp_path / "samples")]) == 0
-        file = tmp_path / "samples" / "Critter__sample_000.anim.npz"
-    else:
-        rig = "Mite"
+                     "--out", str(tmp_path / operation)]) == 0
+        return tmp_path / operation / f"{rig}__sample_000.anim.npz"
+
+    made = []
+    if model not in CANNOT_GENERATE:
+        made.append(("generate", sample("generate", "Critter", "--skeleton", "Critter"), "Critter", FRAMES))
+    made.append(("inbetween", sample("inbetween", "Critter", "--operation",
+                                     f"{{type: inbetween, clip: Critter/Carried, head: {KEEP}, tail: {KEEP}}}"),
+                 "Critter", FRAMES))
+    if model in CANNOT_GENERATE or hasattr(MODELS.get(model), "encode"):
         assert main(["retarget", *glb, "--model", model, *MAX_PATH, "--checkpoint", str(ckpt),
-                     "--content", "Critter/Carried", "--target", rig, "--out", str(tmp_path / "retarget")]) == 0
-        file = tmp_path / "retarget" / "Critter_Carried__to__Mite.anim.npz"
+                     "--content", "Critter/Carried", "--target", "Mite", "--out", str(tmp_path / "retarget")]) == 0
         content = next(r for r in CorpusIndex.load(synthetic_glb.ROOT / "index.jsonl").records
                        if (r.skeleton, r.action) == ("Critter", "Carried"))
-        frames = content.n_frames - 1  # a retarget is one frame shorter than its content clip, as in the BVH one
-    out = tmp_path / "out.glb"
-    assert main(["export", str(file), "--corpus", str(synthetic_glb.ROOT), "--rig", rig, "--out", str(out),
-                 "--format", "glb", "--representation", "source"]) == 0
-    back = GLB.read(out, animation=(0,), fps=Animation.load(file).fps)
-    source = GLB.read(synthetic_glb.RAW / "source" / "glb" / f"{rig}.glb", None)
-    what = f"{model} on {rig}"
-    assert back.names == source.names, f"{what}: node names differ from the source GLB"
-    np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
-    assert len(back.frames()) == frames, f"{what}: {len(back.frames())} frames, asked for {frames}"
+        # a retarget is one frame shorter than its content clip, as in the BVH one
+        made.append(("retarget", tmp_path / "retarget" / "Critter_Carried__to__Mite.anim.npz", "Mite", content.n_frames - 1))
+        made.append(("blend", sample("blend", "Mite", "--operation",
+                                     "{type: blend, reference: Critter/Carried, target: Mite/Walk, schedule: linear}",
+                                     "--skeleton", "Mite"), "Mite", FRAMES))
+    for operation, file, rig, frames in made:
+        out = tmp_path / f"{operation}.glb"
+        assert main(["export", str(file), "--corpus", str(synthetic_glb.ROOT), "--rig", rig, "--out", str(out),
+                     "--format", "glb", "--representation", "source"]) == 0
+        back = GLB.read(out, animation=(0,), fps=Animation.load(file).fps)
+        source = GLB.read(synthetic_glb.RAW / "source" / "glb" / f"{rig}.glb", None)
+        what = f"{model} on {rig}, {operation}"
+        assert back.names == source.names, f"{what}: node names differ from the source GLB"
+        np.testing.assert_array_equal(back.parents, source.parents, f"{what}: hierarchy differs")
+        assert len(back.frames()) == frames, f"{what}: {len(back.frames())} frames, asked for {frames}"
+        report = judge(file_case(out, None, tmp_path / "verify", synthetic_glb.NAME, rig, file), sheets=False)
+        assert report.verdict is Status.PASS, f"{what}: {report.summary()}"
+        passed = {c.id for c in report.checks if c.status is Status.PASS}
+        assert {"C1", "C2a", "C5-stability"} <= passed, f"{what}: {report.summary()}"
 
 
 def _shifted(anim, by, joint: int = 0):
@@ -1011,6 +1032,132 @@ def test_pipeline_matches_sample(anytop_run, tmp_path, request, capsys):
                 print(f"\n{what}: {miss:.2e} of extent off `sample` at its seed, {other:.2e} at another seed")
             assert miss <= SAME, f"{what}: {miss:.2e} of extent off `sample`"
             assert other > 100 * SAME, f"{what}: another seed gives the same clip, {other:.2e} of extent off"
+
+
+def _refused(key: str, name: str, make) -> None:
+    """``make`` raises a `ManifestError` that names the character and the key."""
+    from poseydon.core.skeleton import ManifestError  # noqa: PLC0415 - only the manifest's tests read this error
+
+    with pytest.raises(ManifestError) as error:
+        make()
+    assert name in str(error.value) and key in str(error.value), f"`{key}` of {name}: {error.value}"
+
+
+def test_a_manifest_from_python(anytop_run, tmp_path, request):
+    """A mapping and a `SkeletonManifest` give the rig and the clip the manifest file gives, bit for bit."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the manifest made in Python is compared with the file on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig  # noqa: PLC0415 - so a missing `MotionPipeline` fails its tests alone
+    from poseydon.build.authority import ArtifactUnavailableError  # noqa: PLC0415 - only this test asks for an asset
+    from poseydon.build.prepare import PutOnGround  # noqa: PLC0415 - only this test fits one stage by itself
+    from poseydon.core.authority import AuthorityPolicy  # noqa: PLC0415 - only this test makes a wrong manifest
+    from poseydon.core.skeleton import (  # noqa: PLC0415 - only this test makes a manifest by hand
+        ContactParams,
+        FacingPair,
+        ManifestError,
+        SkeletonManifest,
+        resolve,
+    )
+
+    pipe = MotionPipeline.from_checkpoint(anytop_run)
+    pipe.sampler = DDIM(steps=4)
+    for made in synthetic.RIGS:
+        name, mapping = made.name, made.manifest
+        before = copy.deepcopy(mapping)
+        rest, clips, file = _raw(name)
+        obj = SkeletonManifest(
+            name=mapping["skeleton"], facing=tuple(FacingPair(**pair) for pair in mapping["facing"].values()),
+            rest_pose=mapping["rest_pose"], up_axis=mapping.get("up_axis", "+Y"),
+            foot_joints=mapping["foot_joints"], promote_root=mapping.get("promote_root"), ground=mapping["ground"],
+            tags=mapping["tags"])
+
+        want = Rig.from_files(rest, clips, file)
+        want_clip = pipe.generate(pipe.rig(rest, clips, file), frames=FRAMES, seed=3)
+        for how, form in (("a mapping", mapping), ("a `SkeletonManifest`", obj)):
+            what = f"{name} from {how}"
+            got = Rig.from_files(rest, clips, form)
+            assert dataclasses.replace(got.manifest, source=None) == dataclasses.replace(want.manifest, source=None), what
+            for path in (p for p in clips if p.stem != "rest"):
+                clip = BVH.read(path).to_animation()
+                a, b = got.prepare(clip), want.prepare(clip)
+                assert a.anim.names == b.anim.names, what
+                for field in ("rotations", "translations", "offsets", "parents"):
+                    np.testing.assert_array_equal(getattr(a.anim, field), getattr(b.anim, field), f"{what}: {field}")
+                np.testing.assert_array_equal(got.features(a), want.features(b), f"{what}: features of {path.stem}")
+            np.testing.assert_array_equal(got.normalizer.mean, want.normalizer.mean, f"{what}: mean")
+            np.testing.assert_array_equal(got.normalizer.std, want.normalizer.std, f"{what}: std")
+            assert got.record.params.keys() == want.record.params.keys(), what
+            for stage, params in want.record.params.items():
+                assert got.record.params[stage].keys() == params.keys(), f"{what}: {stage}"
+                for key, value in params.items():
+                    # `assert_equal`, because the CHANNELS layout is a tuple of tuples of unequal lengths.
+                    np.testing.assert_equal(got.record.params[stage][key], value, f"{what}: {stage}.{key}")
+            clip = pipe.generate(pipe.rig(rest, clips, form), frames=FRAMES, seed=3)
+            np.testing.assert_array_equal(clip.rotations, want_clip.rotations, f"{what}: generated rotations")
+            np.testing.assert_array_equal(clip.translations, want_clip.translations, f"{what}: generated translations")
+        assert mapping == before, f"{name}: the mapping was changed"
+
+        for key, in_mapping, field, in_object, says in (
+            ("facing", {"hips": {"right": 3, "left": "Spine"}}, "facing", (FacingPair(3, "Spine"),), name),
+            ("foot_joints", [0], "foot_joints", (0,), name),
+            ("promote_root", 0, "promote_root", 0, name),
+            ("fps", "abc", "fps", "abc", name),
+            ("foot_joints", "LFoot", "foot_joints", "LFoot", name),
+            ("skeleton", "a__b", "name", "a__b", "a__b"),
+            ("ground", "moon", "ground", "moon", name),
+            ("up_axis", "W", "up_axis", "W", name),
+        ):
+            _refused(key, says, partial(SkeletonManifest.load, {**mapping, key: in_mapping}))
+            _refused(key, says, partial(dataclasses.replace, obj, **{field: in_object}))
+        for key, value in (("skeleton", None), ("skeleton", ""), ("contact", 0.3), ("foot_joints", 0), ("tags", "biped"),
+                           ("fps", True), ("fps", float("nan")), ("authority", {})):
+            extra = {"artifacts": {}} if key == "authority" else {}
+            with pytest.raises(ManifestError):
+                SkeletonManifest.load({**mapping, key: value, **extra})
+        _refused("skeleton", "a manifest given as a mapping",
+                 partial(SkeletonManifest.load, {**mapping, "skeleton": ""}))
+
+        assert SkeletonManifest.load({**mapping, "up_axis": "z"}).up_axis == "+Z"
+        assert dataclasses.replace(obj, up_axis="z").up_axis == "+Z"
+        assert SkeletonManifest.load({**mapping, "facing": None}).facing == ()
+        assert dataclasses.replace(obj, facing=None).facing == ()
+        for key, value in (("contact", {"max_height": 0.05, "max_speed": 0.01}), ("facing", (("RArm", "LArm"),)),
+                           ("artifacts", {"bvh": "rest.bvh"}), ("authority", AuthorityPolicy(motion="fbx"))):
+            _refused(key, name, partial(dataclasses.replace, obj, **{key: value}))
+        _refused("ground", name, partial(SkeletonManifest.load, {**mapping, "grond": "mesh"}))
+        _refused("base", name, partial(SkeletonManifest.load, {**mapping, "base": "other.yaml"}))
+
+        given = {"max_height": 0.05, "max_speed": 0.01}
+        own = ContactParams(0.2, 0.3)
+        for form, keeps in (
+            (mapping, ContactParams(**given)), (obj, ContactParams(**given)),
+            ({**mapping, "contact": dataclasses.asdict(own)}, own), (dataclasses.replace(obj, contact=own), own),
+        ):
+            assert Rig.from_files(rest, clips, form, contact=given).manifest.contact == keeps, name
+
+        with pytest.warns(UserWarning, match="made in Python"):
+            meshed = Rig.from_files(rest, clips, {**mapping, "ground": "mesh"})
+        assert meshed.record.corpus is None
+        with pytest.raises(ArtifactUnavailableError, match="made in Python"):
+            _ = meshed.record.asset
+        rest_anim = BVH.read(rest).to_animation()
+        with pytest.warns(UserWarning, match=f"cache/rigs/{name}/"):
+            PutOnGround(mode="mesh", mesh_root=tmp_path).fit(rest_anim, resolve(meshed.manifest, rest_anim.names))
+
+    name, mapping = synthetic.RIGS[0].name, synthetic.RIGS[0].manifest
+    state = torch.load(anytop_run, map_location="cpu", weights_only=True)
+    state["hyper_parameters"]["recipe"]["conditioners"].append("joint_names")
+    torch.save(state, tmp_path / "named.ckpt")
+    rest, clips, _ = _raw(name)
+    named = MotionPipeline.from_checkpoint(tmp_path / "named.ckpt")
+    rig = named.rig(rest, clips, mapping)
+    with pytest.raises(FileNotFoundError, match="joint_names=") as missing:
+        named.generate(rig, frames=FRAMES)
+    assert rig.template.names[0] in str(missing.value), str(missing.value)
+
+    wrong = tmp_path / "manifest.yaml"
+    wrong.write_text(yaml.safe_dump({**mapping, "ground": "moon"}))
+    _refused("ground", str(wrong.resolve()), partial(SkeletonManifest.load, wrong))
 
 
 def test_judge_takes_a_checkpoint(anytop_run, modiffae_run, tmp_path, request, capsys):
@@ -1595,6 +1742,233 @@ def test_pipeline_refusals(anytop_run, tmp_path, request):
         assert torch.all(row == value), f"corpus {number} got the embeddings of another corpus"
 
 
+# A model, a loss and a clip op of the user's own, none registered: the module `mine_parts` of the test below.
+MINE_PARTS = """
+from poseydon.build.clips import ClipOp
+from poseydon.build.prepare import EnforceRigid
+from poseydon.features.reduce import DropStill
+from poseydon.losses.base import LossTerm, element_mask, masked_mean
+from poseydon.models import AnyTop
+
+seen = []
+
+class MyModel(AnyTop):
+    def __init__(self, feature_dim, layers: int = 1, max_path: int = 3):
+        super().__init__(feature_dim, d_model=32, n_layers=layers, n_heads=2, ff_size=64, max_path=max_path)
+
+class MyLoss(LossTerm):
+    def __call__(self, x0_hat, x0, batch, aux):
+        return masked_mean((x0_hat - x0).abs(), element_mask(batch))
+
+class MyOp(ClipOp):
+    def __init__(self, unwanted: str, note: str = "seen"):
+        self.unwanted, self.note = unwanted, note
+
+    def windows(self, anim, clip_id):
+        seen.append((self.note, clip_id))
+        return "unwanted" if clip_id == self.unwanted else [(0, anim.n_frames, 1)]
+
+class MyStage(EnforceRigid):
+    '''No `name` of its own.'''
+
+class MyRule(DropStill):
+    '''No `name` of its own.'''
+"""
+# Reads the checkpoint of `MyModel` in a process that did not import its module.
+READ_UNIMPORTED = """
+import sys
+from poseydon.models import MODELS
+try:
+    MODELS.get("poseydon:MotionPipeline")
+except LookupError:
+    pass
+else:
+    sys.exit("a pipeline passed for a model")
+assert "poseydon.pipeline" not in sys.modules, "the lookup imported poseydon.pipeline"
+from poseydon import MotionPipeline
+try:
+    MotionPipeline.from_checkpoint(sys.argv[1])
+except Exception as error:
+    print(error)
+else:
+    sys.exit("the checkpoint loaded without its module")
+assert "mine_parts" not in sys.modules, "the library imported the user's module"
+"""
+READ_IMPORTED = """
+import sys
+import mine_parts
+from poseydon import MotionPipeline
+assert type(MotionPipeline.from_checkpoint(sys.argv[1]).model) is mine_parts.MyModel
+"""
+
+
+def test_training_from_python(tmp_path, request, monkeypatch):
+    """A training and a preparation made of Python objects: the same run as from YAML, with classes of the user's own
+    that are not registered, and a wrong thing in a slot refused before a file is written."""
+    if request.config.getoption("--dataset") != synthetic.NAME:
+        pytest.skip("the training runs on the synthetic corpus")
+    from poseydon import MotionPipeline, Rig, api, configure  # noqa: PLC0415 - so a missing `configure` fails its test alone
+    from poseydon import config as schema  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.augment.base import AUGMENTATIONS  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.augment.topology import DropEndEffector  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.build.corpus import CORPORA  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.build.prepare import EnforceRigid  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.build.sources import BvhFiles  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.conditioners.skeleton import Topology  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.data.normalize import BlockPolicy  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.losses import SimpleLoss  # noqa: PLC0415 - only this test makes a config in Python
+    from poseydon.models import AnyTop  # noqa: PLC0415 - only this test makes a config in Python
+
+    monkeypatch.setenv("WANDB_MODE", "disabled")
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    read = load(TrainConfig, "train", _train(ANYTOP))
+    made = TrainConfig(
+        data=schema.DataConfig(
+            paths=schema.Paths(raw="data/_raw/synthetic", root="data/synthetic", rigs="data/synthetic/rigs",
+                               index="data/synthetic/index.jsonl"),
+            source=configure(BvhFiles, fps=30),
+            prepare=["up_axis", "rest_relative", {"type": "promote_root"}, configure(EnforceRigid, joint_translation="drop"),
+                     {"type": "face_rest_axis", "axis": "+Z"}, {"type": "face_axis", "axis": "+Z"}, "centre_xz",
+                     {"type": "scale", "target": 0.20921428571428569}, {"type": "ground", "mode": "mesh"}],
+            reduce=("drop_still", {"type": "drop_end_sites", "tolerance": 1e-8}, "fold_into_root"),
+            labels=schema.Labels(joint_names={"type": "humanize", "lowercase": True, "expand_sides": True},
+                                 contact=schema.Contact(max_height=0.3, max_speed=0.044721359549995794)),
+            corpus="per_rig_directory",
+            loader=schema.Loader(batch_size=4, num_workers=0, window={"type": "random_crop", "length": 16}),
+        ),
+        features=schema.FeaturesConfig(
+            blocks=["ric_pos", "rot6d_joint", "heading", "local_vel", "foot_contact"],
+            normalize=[*(BlockPolicy(name, center=True, scale="channel")
+                         for name in ("ric_pos", "rot6d_joint", "rot6d_bone", "heading", "local_vel")),
+                       BlockPolicy("foot_contact", center=False, scale="none")],
+        ),
+        model=configure(AnyTop, d_model=256, n_layers=8, name_embedding_dim=768, max_path=3),
+        process="gaussian",
+        conditioners=[configure(Topology, max_path=3), "tpose", "norm_stats"],
+        augmentations=[configure(DropEndEffector, p=1 / 3), {"type": "duplicate_joint", "p": 1 / 3}],
+        losses={SimpleLoss: 1, "geodesic": 1.0},
+        optimizer=schema.Optimizer(learning_rate=1e-4),
+        trainer=schema.Trainer(max_steps=5, accelerator="cpu", log_every_n_steps=1),
+    )
+    assert to_dict(made) == to_dict(read), "the config made in Python is not the one read from YAML"
+    assert AUGMENTATIONS.build(configure(DropEndEffector, p=0.3)).rate == (0.1, 0.2, 0.3)
+    runs = [api.train(config, out=tmp_path / name, progress_bar=False) for name, config in (("yaml", read), ("python", made))]
+    recipes = [read_recipe(run) for run in runs]
+    assert recipes[0] == recipes[1], "the two runs record different recipes"
+    states = [torch.load(run / "checkpoints" / "last.ckpt", map_location="cpu", weights_only=True)["state_dict"] for run in runs]
+    assert states[0].keys() == states[1].keys()
+    assert all(torch.equal(tensor, states[1][key]) for key, tensor in states[0].items()), "the two runs' weights differ"
+
+    module = tmp_path / "module" / "mine_parts.py"
+    module.parent.mkdir()
+    module.write_text(MINE_PARTS)
+    monkeypatch.syspath_prepend(module.parent)
+    # Recorded as absent, so that the end of the test takes the module out again.
+    monkeypatch.setitem(sys.modules, "mine_parts", None)
+    del sys.modules["mine_parts"]
+    mine = importlib.import_module("mine_parts")
+
+    own = dataclasses.replace(made, model=configure(mine.MyModel, layers=2), losses={"simple": 1.0, mine.MyLoss: 0.5})
+    run = api.train(own, out=tmp_path / "own", progress_bar=False)
+    assert run.name == "MyModel-b4", f"the run's folder is {run.name}"
+    checkpoint, recipe = run / "checkpoints" / "last.ckpt", read_recipe(run)
+    assert recipe["model"] == {"type": "mine_parts:MyModel", "layers": 2, "max_path": 3}
+    assert recipe["losses"] == {"simple": 1.0, "mine_parts:MyLoss": 0.5}
+    with pytest.raises(ValueError, match=r"--model\.type mine_parts:MyModel --custom_imports mine_parts"):
+        check_recipe(made, recipe)
+    chain = [configure(EnforceRigid) if e.type == "enforce_rigid" else e for e in made.data.prepare]
+    pipe = MotionPipeline.from_checkpoint(checkpoint, prepare=chain)
+    assert type(pipe.model) is mine.MyModel
+    assert chain_from(chain).entries == pipe.prepare
+    pipe.sampler = DDIM(steps=4)
+    motion = pipe.generate(Rig.load(synthetic.ROOT, WHEEL_RIG), frames=FRAMES)
+    assert motion.n_frames == FRAMES and np.isfinite(motion.global_positions()).all()
+
+    env = {**os.environ, "PYTHONPATH": str(module.parent)}
+    for code, said in ((READ_UNIMPORTED, "import the module `mine_parts`"), (READ_IMPORTED, "")):
+        ended = subprocess.run([sys.executable, "-c", code, str(checkpoint)], env=env, capture_output=True, text=True,
+                               check=False)
+        assert ended.returncode == 0, _ended(ended)
+        assert said in ended.stdout, f"the error does not say {said!r}: {ended.stdout}"
+
+    def corpus(name: str):
+        """The synthetic corpus's build config, writing into a new folder ``name``, with manifests of its own."""
+        rigs = tmp_path / f"{name}_rigs"
+        for rig in synthetic.RIGS:
+            (rigs / rig.name).mkdir(parents=True)
+            shutil.copy(synthetic.ROOT / "rigs" / rig.name / "manifest.yaml", rigs / rig.name)
+        root = tmp_path / name
+        return root, load(schema.CorpusConfig, "build", [
+            "--data", synthetic.NAME, "--data.paths.root", str(root), "--data.paths.rigs", str(rigs),
+            "--data.paths.index", str(root / "index.jsonl")])
+
+    root, build = corpus("prepared")
+    dropped = f"{synthetic.RIGS[0].name}-hop"
+    build.data.clips = [configure(mine.MyOp, unwanted=dropped)]
+    build.data.clips.append(configure(mine.MyOp, unwanted="none", note="appended"))
+    result, built = api.prepare(build)
+    clips = {f"{rig.name}-{clip.action}" for rig in synthetic.RIGS for clip in synthetic.CLIPS}
+    assert {clip for note, clip in mine.seen if note == "seen"} == clips
+    assert {clip for note, clip in mine.seen if note == "appended"} == clips - {dropped}
+    assert result.dropped == {dropped: "MyOp: unwanted"} and not built.failures
+    assert {f"{p.parent.name}-{p.stem}" for p in root.glob("clips/*/*.bvh")} == clips - {dropped}
+
+    class Local(AnyTop):
+        """Not at the top level of a module, so no other program finds it."""
+
+    finished = AnyTop(feature_dim=8, d_model=8, n_layers=1, n_heads=1, ff_size=8)
+    for slot, value, text in (
+        ("model", finished, r"configure\(Class, \.\.\.\).*finished `AnyTop`"),
+        ("model", AnyTop, r"configure\(AnyTop\)"),
+        ("model", configure(AnyTop, no_such=1), "AnyTop.*no_such.*d_model"),
+        ("model", configure(AnyTop, feature_dim=8), "feature_dim"),
+        ("model", configure(AnyTop, d_model="big"), "big"),
+        ("model", configure(AnyTop, d_model=torch.nn.Linear(1, 1)), "recipe records"),
+        ("model", configure(BvhFiles), "must extend `Denoiser`"),
+        ("model", configure(Denoiser), "abstract"),
+        ("model", configure(Local), "top level of a module"),
+        ("model", read.process, "process"),
+        ("model", None, "model"),
+        ("conditioners", ["tpose", Topology()], r"\[1\].*finished `Topology`"),
+        ("conditioners", "tpose", "list"),
+        ("losses", [("mine", 1.0, SimpleLoss())], "MyLoss: 0.5"),
+        ("losses", {SimpleLoss(): 1.0}, "MyLoss: 0.5"),
+        ("losses", {"simple": SimpleLoss()}, "MyLoss: 0.5"),
+        ("losses", {"simple": 1.0, SimpleLoss: 0.5}, "simple"),
+        ("losses", {AnyTop: 1.0}, "must extend `LossTerm`"),
+    ):
+        with pytest.raises(TypeError, match=rf"(?s)TrainConfig\.{slot}.*{text}"):
+            setattr(made, slot, value)
+        with pytest.raises(TypeError, match=rf"TrainConfig\.{slot}"):
+            dataclasses.replace(made, **{slot: value})
+    with pytest.raises(TypeError, match=r"DataConfig\.source.*finished `BvhFiles`"):
+        made.data.source = BvhFiles(fps=30)
+    with pytest.raises(TypeError, match=r"DataConfig\.prepare\[0\].*give the class a `name`"):
+        made.data.prepare = [configure(mine.MyStage)]
+    with pytest.raises(TypeError, match=r"DataConfig\.reduce\[0\].*give the class a `name`"):
+        made.data.reduce = [configure(mine.MyRule)]
+    with pytest.raises(TypeError, match="takes a class"):
+        configure(finished)
+    assert to_dict(made) == to_dict(read), "a refused value stayed in the config"
+
+    root, build = corpus("refused")
+    build.data.clips.append(mine.MyOp("none"))
+    with pytest.raises(TypeError, match=r"DataConfig\.clips\[0\].*finished `MyOp`"):
+        api.prepare(build)
+    made.conditioners.append(Topology())
+    with pytest.raises(TypeError, match=r"TrainConfig\.conditioners\[3\].*finished `Topology`"):
+        api.train(made, out=tmp_path / "refused_runs")
+    assert not root.exists() and not (tmp_path / "refused_runs").exists(), "a refused config wrote files"
+
+    # A record is data from outside: it names a component, or nothing.
+    for registry in (MODELS, CORPORA):
+        with pytest.raises(LookupError):
+            registry.get("subprocess:Popen")
+    # A class defined again under its name, as a notebook cell run twice does.
+    again = importlib.reload(mine)
+    assert type(MODELS.build(configure(again.MyModel), feature_dim=8)) is again.MyModel
+
+
 GUIDE = Path("docs/parallax/pages/user-guide/python.md")
 GETTING_STARTED = Path("docs/parallax/pages/user-guide/getting-started.md")
 SNIPPET_LINES = 15
@@ -1654,6 +2028,40 @@ assert mine.calls == {("model", "training"), ("loss", "training"), ("model", "sa
 assert math.isfinite(float(loss)), f"the user's loss is {loss}"
 assert motion.n_frames == 60 and numpy.isfinite(motion.rotations).all(), "the clip is not as asked"
 """
+# Appended to the block of the User Guide that defines a character in Python: the rig is that of the manifest file.
+CHECK_MANIFEST = """
+import numpy as np
+from poseydon.io.bvh import BVH
+
+read = Rig.from_files(folder / "rest.bvh", sorted(folder.glob("*.bvh")), folder / "manifest.yaml")
+walk = BVH.read(folder / "walk.bvh").to_animation()
+np.testing.assert_array_equal(rig.normalizer.mean, read.normalizer.mean)
+np.testing.assert_array_equal(rig.normalizer.std, read.normalizer.std)
+np.testing.assert_array_equal(rig.rest_frame(), read.rest_frame())
+np.testing.assert_array_equal(rig.features(rig.prepare(walk)), read.features(read.prepare(walk)))
+"""
+
+# Appended to the training from Python of the User Guide.
+CHECK_CONFIGURED = """
+from pathlib import Path
+import numpy
+from poseydon import MotionPipeline, Rig
+from poseydon.io.bvh import BVH
+from poseydon.sampling import DDIM
+
+pipe = MotionPipeline.from_checkpoint(run / "checkpoints" / "last.ckpt")
+pipe.sampler = DDIM(steps=4)
+loaded, files = Rig.load("corpus", {rig!r}), Path("character")
+motion = pipe.generate(loaded, frames=16)
+assert motion.n_frames == 16 and numpy.isfinite(motion.global_positions()).all(), "the clip is not as asked"
+made = pipe.rig(files / "rest.bvh", sorted(files.glob("*.bvh")), Path("corpus/rigs") / {rig!r} / "manifest.yaml")
+for what in ("mean", "std"):
+    numpy.testing.assert_allclose(getattr(made.normalizer, what), getattr(loaded.normalizer, what), rtol=0, atol=1e-6)
+# The statistics leave out the foot contacts, so the thresholds show in the features only.
+walk = BVH.read(files / "walk.bvh").to_animation()
+features = [rig.features(rig.prepare(walk)) for rig in (made, loaded)]
+numpy.testing.assert_allclose(*features, rtol=0, atol=1e-5)
+"""
 
 
 def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
@@ -1686,6 +2094,10 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
     for block in (generating[0], operating[0]):
         assert "poseydon.config" not in block and "yaml" not in block.replace("manifest.yaml", "")
     asked = int(re.search(r"frames=(\d+)", generating[0])[1])
+    defined = [block for block in blocks if '"skeleton": "' in block]
+    assert len(defined) == 1, f"{GUIDE}: {len(defined)} blocks define a character in Python, not one"
+    character = re.search(r'"skeleton": "(\w+)"', defined[0])[1]
+    assert character in [r.name for r in synthetic.RIGS], f"{GUIDE}: `{character}` is no synthetic rig"
     for number, block in enumerate(blocks, 1):
         count = sum(1 for line in block.splitlines() if line.strip())
         assert count <= SNIPPET_LINES, f"snippet {number} has {count} lines, {SNIPPET_LINES} at most"
@@ -1695,6 +2107,11 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
     assert "poseydon.config" not in training and "yaml" not in training, "the training snippet reads a config"
     # It runs on its own, at the end.
     blocks.remove(training)
+    configured = [block for block in blocks if "api.train(" in block]
+    assert len(configured) == 1, f"{GUIDE}: {len(configured)} blocks call `api.train(`, not one"
+    assert "yaml" not in configured[0] and "load(" not in configured[0], "the training from Python reads a config file"
+    # It runs once too, beside a corpus.
+    blocks.remove(configured[0])
 
     python = tmp_path / "venv" / "bin" / "python"
     for step in (["uv", "build", "--wheel", "-o", str(tmp_path / "dist")],
@@ -1744,6 +2161,10 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
                                        ("clip", "anim.npz"), ("template", "npz"))}
         for number, block in enumerate(blocks, 1):
             code = block
+            if block in defined:
+                if rig.name != character:
+                    continue
+                code += CHECK_MANIFEST
             if block in generating:
                 code += CHECK_PIPELINE.format(**saved)
             elif block in operating:
@@ -1758,9 +2179,10 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
         rest = BVH.read(folder / "rest.bvh")
         with np.load(saved["template"]) as template:
             joints = {"motion": (tuple(template["names"]), template["parents"]), "clip": (rest.names, rest.parents)}
+        second_block = blocks.index(generating[0]) + 1
         for what, (names, parents) in joints.items():
             got = Animation.load(saved[what])
-            told = f"snippet 2 on {rig.name}, `{what}`"
+            told = f"snippet {second_block} on {rig.name}, `{what}`"
             assert got.names == tuple(names), f"{told}: joint names differ"
             np.testing.assert_array_equal(got.parents, parents, f"{told}: hierarchy differs")
             assert got.n_frames == asked, f"{told}: {got.n_frames} frames, asked for {asked}"
@@ -1809,6 +2231,17 @@ def test_guide_snippets(tmp_path, monkeypatch, anytop_run, modiffae_run):
     code = TRAINING_PROLOGUE + training + TRAINING_EPILOGUE
     run = subprocess.run([python, "-c", code], cwd=empty, env=env, capture_output=True, text=True, check=False)
     assert run.returncode == 0, f"snippet {loops[0]}: {run.stderr[-500:]}"
+
+    # The training from Python: `generate` refuses a corpus of another chain or other rules, and a rig made as the
+    # checkpoint records has the statistics and the features of the corpus.
+    alone = tmp_path / "configured"
+    shutil.copytree(synthetic.ROOT, alone / "corpus")
+    name = synthetic.RIGS[0].name
+    shutil.copytree(synthetic.RAW / "source" / name, alone / "character")
+    quiet = {key: value for key, value in env.items() if key != "WANDB_API_KEY"} | {"WANDB_MODE": "disabled"}
+    run = subprocess.run([python, "-c", configured[0] + CHECK_CONFIGURED.format(rig=name)], cwd=alone, env=quiet,
+                         capture_output=True, text=True, check=False)
+    assert run.returncode == 0, f"the training from Python: {_ended(run)}"
 
     # The user's own parts: the block that defines them is the module `mine`, and the block that imports it runs once.
     own = tmp_path / "own"

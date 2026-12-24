@@ -83,7 +83,7 @@ class Source(ABC):
 
 
 #: Stage-1 sources (``source:`` in a dataset config).
-SOURCES: Registry[Source] = Registry("source")
+SOURCES: Registry[Source] = Registry("source", base=Source)
 
 
 @SOURCES.register("bvh_files")

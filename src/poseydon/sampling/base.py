@@ -55,8 +55,8 @@ class Sampler(ABC):
         """Draw one clean sample of ``shape``."""
 
 
-CONTROLS: Registry[Control] = Registry("control")
-SAMPLERS: Registry[Sampler] = Registry("sampler")
+CONTROLS: Registry[Control] = Registry("control", base=Control)
+SAMPLERS: Registry[Sampler] = Registry("sampler", base=Sampler)
 
 
 def apply_before(

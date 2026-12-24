@@ -103,6 +103,10 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   whose chain reorders the joints (`bfs_order`), on the clips no `clips:` op cut. There `Rig.restore` must also bring
   each prepared clip back onto the source rig, and each joint that `prune_unskinned` keeps must be where the source has
   it. A `Rig` with no clip is refused.
+- `test_a_manifest_from_python`, on `synthetic` only: a mapping and a `SkeletonManifest` give the prepared clips,
+  features and statistics of the manifest file, and the clip of `MotionPipeline.rig`, bit for bit. A wrong value is
+  refused with the character and the key. A rig made in Python has no corpus, so a mesh ground, its rest asset and
+  joint names with no file say why.
 - `test_corpus_dataset_matches_build_dataset`: `MotionDataset.from_corpus` and `build_dataset` give equal items on
   `synthetic`, and `index=` limits the items to the clips it holds.
 - `test_a_rig_without_a_training_clip_is_refused`: on `synthetic`, a rig whose only clip has one frame gets no
@@ -113,7 +117,14 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   The training block runs once, on a copy of the corpus. Each loss of its loop must be finite, the weights must change,
   and it must import neither `lightning` nor `poseydon.config`.
   The block that imports `mine` runs once, beside the block that defines those parts, saved as the module `mine`; the
-  user's model, sampler, control and loss must each record a call.
+  user's model, sampler, control and loss must each record a call. The block that defines a character runs only on the
+  rig it names, and must give the statistics and the features that the manifest file gives.
+  The training from Python runs once, beside a copy of the corpus. Its checkpoint must generate on that corpus, and a
+  rig that the pipeline makes from raw files must have the statistics and the features of the corpus.
+- `test_training_from_python`, on `synthetic` only: one short training from YAML and from Python objects gives the same
+  recipe and bit-equal weights. A model, a loss and a clip op that are not registered train, prepare and load again.
+  A process that did not import their module gets an error that names it, and the library does not import it.
+  Each wrong thing in a slot is a `TypeError` that names the slot. `api.prepare` and `api.train` then write no file.
 - `test_getting_started`: every command and Python block of [Getting started](../user-guide/getting-started.md), in
   the page's order, from the built wheel in an empty folder. Only the `pip install` line is left out. The Python
   block has at most 25 lines. The exported BVH must have the joint names and the frame count that the page gives.
@@ -124,8 +135,14 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
   With `POSEYDON_WHEEL_DECLARED_DEPS=1` it also runs the quickstart with the wheel's declared
   dependencies installed alone (off in `gate`; meant for the nightly run). A subprocess that a signal
   kills fails the test with its return code and, when Python could write it, its Python stack.
-- `test_generated_glb`, once per registered model, in the default `synthetic` run. It builds `synthetic_glb` itself,
-  trains a few steps, exports one clip with `--format glb`, and checks the node names, parents and frame count read back.
+- `test_generated_glb`, once per registered model, in the default `synthetic` run. It builds `synthetic_glb` itself
+  and trains a few steps. It runs generate and in-between, and, for a model with `encode`, retarget and blend.
+  A model that `CANNOT_GENERATE` names does not generate, but it retargets and blends. It may refuse to in-between.
+  Each clip is exported with `--format glb`. The test checks the node names, parents and frame count read back.
+  `gate` judges each generated GLB with the motion verifier. The verdict must be PASS.
+  C1, C2a and C5-stability are among the lines that pass.
+  C5-stability compares joint positions after one fitted similarity. So a clip turned or lifted as a whole passes.
+  A turned joint that moves no other joint passes also.
 - `test_judges`, once per judge, on `synthetic` only. `poseydon judge` must pass a clean clip on every judge and exit 0.
   The same clip with the break that `BREAKS` names must fail that judge and exit 1. `BREAKS` also names the other judges
   that may fail on that break. `poseydon.api.judge` must give what the command prints.
@@ -151,6 +168,8 @@ machine, the same break must go red there too. Neither corpus reads an FBX file,
 - `test_verifier_judges_a_glb_rig`: the motion verifier on `synthetic_glb`, which the test builds itself in a run on
   another dataset. A built round trip of Critter and of Mirror must be PASS. Then each fault put in Critter's files must
   turn the check that owns it red: a turned joint, a moved bind, a lost skin, slower keys, a file cut in half and a misplaced model view.
+  The test also restores two clips of Puppet in memory with no clip record.
+  Its two removed roots and the leaf under them must be at their bind offsets from the pelvis, in every frame.
 - `test_smoke_runs_what_the_config_names`: `--smoke` builds the datasets that the config names, and skips one that is not
   on this machine.
 

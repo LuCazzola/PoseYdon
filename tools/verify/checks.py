@@ -404,7 +404,8 @@ def _rest(case: Case, pose: laws.SourcePose, parents: np.ndarray, size: float, t
 @dataclass
 class _Run:
     """What a stage file is judged with: the pipeline's record, the file's joints, the source clip as a
-    ``SourcePose`` in the file's joint order, and the reference skins C2b and C3 can model."""
+    ``SourcePose`` in the file's joint order, the reference skins C2b and C3 can model, and ``source``, every node
+    of the clip's own file at ``case.source_frames``."""
 
     record: LossRecord
     file: _Joints
@@ -412,6 +413,7 @@ class _Run:
     skins: list
     skipped: list[str]
     compare: list[int]
+    source: _Joints
 
 
 def _load(case: Case, path: Path) -> _Run | str:
@@ -439,7 +441,7 @@ def _load(case: Case, path: Path) -> _Run | str:
     pose = laws.SourcePose(names, file.parents, order(source), order(rest)[0], asset=order(asset)[0], local_scale=glb,
                            held=tuple(n for n in names if n not in record.joints) if glb else ())
     modelled = _modelled(skins, inventory, file)
-    return modelled if isinstance(modelled, str) else _Run(record, file, pose, *modelled)
+    return modelled if isinstance(modelled, str) else _Run(record, file, pose, *modelled, source)
 
 
 def _usable(skins: list[SkinData], inventory: Inventory) -> tuple[list[SkinData], list[str]]:
@@ -481,6 +483,83 @@ def _size(run: _Run, world: np.ndarray) -> float:
                for f in range(len(world)))
 
 
+def _bound(file: Path | Take) -> dict[str, np.ndarray]:
+    """The bind matrix of each node of ``file`` that has one of its own."""
+    scene = open_scene(file)
+    try:
+        return {n: m for n, m in zip(scene.names, scene.bind_matrices()) if np.isfinite(m).all()}
+    finally:
+        scene.close()
+
+
+def _foreign_bind(case: Case, run: _Run, size: float, tol: float) -> dict | None:
+    """What the clip's own mesh and bind look like against the reference's, under the same joints, or None within
+    ``tol``. Joints are compared in the parent's frame, so a turned hip does not count again below it. Blind spots:
+    a difference of at most ``tol``, and, where the meshes cannot be compared, a bind that differs in turn alone."""
+    from poseydon.config import load_data  # noqa: PLC0415 - the SDK-free tools stay importable without it
+
+    if run.pose.local_scale:
+        # the clips of a GLB share the one skin of the file
+        return None
+    own, reference = _bound(case.clip_take), _bound(case.skin_take)
+    names, places, turns = [], [], []
+    for j in run.compare:
+        p = int(run.file.parents[j])
+        name, above = run.file.names[j], run.file.names[p]
+        if p < 0 or not all(n in bind for n in (name, above) for bind in (own, reference)):
+            continue
+        (at, turn), (there, other) = (
+            (_rotation(b[above]).T @ (b[name][:3, 3] - b[above][:3, 3]), _rotation(b[above]).T @ _rotation(b[name]))
+            for b in (own, reference))
+        names.append(name)
+        places.append(np.linalg.norm(at - there))
+        turns.append(np.abs(turn - other).max())
+    if not names:
+        return None
+    k, r = int(np.argmax(places)), int(np.argmax(turns))
+    joint = {"value": float(places[k] / size), "joint": names[k]}
+    rotation = {"value": float(turns[r]), "joint": names[r]}
+
+    theirs = _skins_of(case.clip_take)
+
+    def comparable(skin: SkinData) -> bool:
+        other = theirs.get(skin.mesh)
+        return (other is not None and other.points.shape == skin.points.shape and np.array_equal(other.faces, skin.faces)
+                and set(other.links) <= set(run.source.names) and not _unbound(other))
+
+    vertex = None
+    if run.skins and all(comparable(s) for s in run.skins):
+        joints = {n: run.source.world[:, j] for j, n in enumerate(run.source.names)}
+        worst = [_worst(deform(s, joints), deform(theirs[s.mesh], joints)) for s in run.skins]
+        i = int(np.argmax([error for error, _, _ in worst]))
+        error, frame, v = worst[i]
+        skin = run.skins[i]
+        vertex = {"value": error / size, "mesh": skin.mesh, "vertex": v, "joint": _dominant(skin, v),
+                  "frame": int(case.frames[frame])}
+    if (vertex or joint)["value"] <= tol:
+        return None
+    # the vendor's name: `clip_fbx` is a copy under another one
+    bind = index_takes(load_data(case.data_name), case.rig)[case.action].path.name
+    return {"vertex": vertex, "joint": joint, "rotation": rotation, "bind": bind, "reference": case.skin_fbx.name}
+
+
+def _cut(case: Case) -> dict | None:
+    """How many source frames the clip ops' window keeps of the clip's own file, or None where it cuts none."""
+    if case.window is None:
+        return None
+    scene = open_scene(case.clip_take)
+    try:
+        total = len(frame_numbers(scene))
+    finally:
+        scene.close()
+    kept = len(range(total)[slice(*case.window)])
+    return None if kept == total else {"total": total, "kept": kept, "window": list(case.window)}
+
+
+def _cut_note(cut: dict) -> str:
+    return f"source frames: {cut['kept']} of {cut['total']} kept (window {':'.join(map(str, cut['window']))})"
+
+
 def _judged(gap: dict, cfg: dict) -> tuple[float, bool]:
     """The value and the verdict of a file-against-expected gap: vertices (else joints) and joint positions
     within ``untraced_tol`` of extent, rotations within ``untraced_rot_tol``."""
@@ -499,7 +578,8 @@ def c2b_fidelity(case: Case, cfg: dict) -> list[Check]:
     it NOT RUN, naming it (``C2b-rest``, which needs no law, still runs). The laws read bone lengths and node scales from the rig's rest asset, which the
     pipeline wrote: ``C2b-rest`` holds those to the vendor file's bind. A floor run (the source clip
     written with no preparation) is expected to equal the source but for the writer's own node scale and
-    held joints."""
+    held joints. Traced loss also names a clip whose own mesh and bind are not the reference's (``foreign_bind``),
+    and the source frames the window cuts. Neither is judged."""
     evidence, where = _evidence(case), {"rig": case.rig, "clip": case.action}
 
     def stop(status: Status, note: str) -> list[Check]:
@@ -512,7 +592,11 @@ def c2b_fidelity(case: Case, cfg: dict) -> list[Check]:
         return stop(Status.NOT_RUN, "no frames to compare")
     run = _load(case, path)
     if isinstance(run, str):
-        return stop(Status.NOT_RUN, run)
+        try:
+            cut = _cut(case)
+        except Exception:  # noqa: BLE001 - the clip file may be the unreadable one: the note stays as it is
+            cut = None
+        return stop(Status.NOT_RUN, f"{run}; {_cut_note(cut)}" if cut else run)
     file, pose, usable = run.file, run.pose, run.skins
     names, record = file.names, run.record
     stages, params = record.stages, record.params
@@ -544,14 +628,24 @@ def c2b_fidelity(case: Case, cfg: dict) -> list[Check]:
         value, failed = _judged(gap, cfg)
         note = "; ".join([_summary(gap), inputs, *run.skipped])
         if check == "C2b-traced":
-            by_stage, before = {}, pose.world
+            by_stage, before, extra, more = {}, pose.world, [], {}
+            try:
+                if foreign := _foreign_bind(case, run, size, cfg["untraced_tol"]):
+                    by_stage["foreign_bind"] = foreign
+            except Exception as error:  # noqa: BLE001 - information only: it must not cost the line
+                extra.append(f"foreign_bind not measured: {error}")
             for stage, after in laws.expected_steps(pose, stages, params):
                 by_stage[stage] = _gap(before, after.world, names, run.compare, usable, size, case.frames)
                 before = after.world
-            sources = ", ".join(f"{s} {(g['vertex'] or g['joint'])['value']:.3g} (joints {g['joint']['value']:.3g} at {g['joint']['joint']})"
-                                for s, g in by_stage.items())
-            out.append(Check(check, Status.PASS, evidence, value, where=where | gap | {"by_stage": by_stage},
-                             note=f"not judged; by source: {sources}; total: {note}"))
+            sources = ", ".join(
+                f"{s} {(g['vertex'] or g['joint'])['value']:.3g} (joints {g['joint']['value']:.3g} at {g['joint']['joint']}"
+                + (f", mesh and bind of {g['reference']} in place of {g['bind']}, not in the total" if "bind" in g else "")
+                + ")" for s, g in by_stage.items())
+            if cut := _cut(case):
+                more["source_frames"] = cut
+                extra.append(_cut_note(cut))
+            out.append(Check(check, Status.PASS, evidence, value, where=where | gap | {"by_stage": by_stage} | more,
+                             note=f"not judged; by source: {sources}; {''.join(f'{e}; ' for e in extra)}total: {note}"))
         else:
             out.append(Check(check, Status.FAIL if failed else Status.PASS, evidence, value, cfg["untraced_tol"],
                              where | gap, note))
@@ -745,27 +839,33 @@ def _zero_pose(case: Case, cfg: dict, rec: ZeroRecord, file: _Joints, skins: lis
                  + (f"; over: {', '.join(bad)}" if bad else "") + ("; " + "; ".join(notes) if notes else ""))
 
 
-def _zero_joints(case: Case, cfg: dict, rec: ZeroRecord, file: _Joints) -> Check:
-    """C4-joints: the zero file's joint positions against the rig's rest-pose BVH (the manifest's `rest_pose`),
-    after ONE fitted similarity, within ``untraced_tol`` of extent. The BVH is the source `rest.npz` was built
-    from, read here on its own: `derived` where this repo wrote the file (`tools/tpose_author.py` names its output
-    `*_authored.bvh`), `independent` where it is a vendor file the raw folder holds unchanged (a `__TPOSE.bvh`, or
-    a vendor clip such as Dog's `__Idle.bvh`, whose first frame is the rest pose). Joints held by structure are left out.
-    Blind spot: it compares positions only, so a rotation error that leaves every joint where it is goes unseen."""
+def _zero_joints(case: Case, cfg: dict, rec: ZeroRecord, file: _Joints, skins: list) -> Check:
+    """C4-joints: the zero file's joint positions against the vendor's rest pose, after ONE fitted similarity, within
+    ``untraced_tol`` of extent. The reference is the manifest's `rest_pose` BVH (`independent`), read here on its own,
+    or with no `rest_pose` the vendor file's own bind at the joints a skin cluster of the reference skin links
+    (`derived`). Joints held by structure are left out.
+    Blind spots: it compares positions only, so a rotation error that leaves every joint where it is goes unseen; with
+    the bind as reference, the build and this check read the same vendor file with the same reader, so an error of
+    `FBX.bind_matrices`, or another clip's file taken as the source, goes unseen."""
     where = {"rig": case.rig, "clip": case.action}
-    if rec.rest_pose is None:
-        return Check("C4-joints", Status.NOT_RUN, None, where=where, note="the manifest declares no rest_pose BVH")
-    # `tools/tpose_author.py`'s fixed output name
-    authored = rec.rest_pose.name.endswith("_authored.bvh")
-    evidence = Evidence.DERIVED if authored else Evidence.INDEPENDENT
+    bind = rec.rest_pose is None
+    evidence = Evidence.DERIVED if bind else Evidence.INDEPENDENT
+    named = f"the bind pose of {case.skin_take.path.name}" if bind else rec.rest_pose.name
     try:
-        pose = BVH.read(rec.rest_pose).to_animation().slice(0, 1)
+        if bind:
+            take = _bind(case.skin_take)
+            links = {n for s in skins for n in s.links}
+            names, points = [n for n in take.names if n in links], take.world[0, :, :3, 3]
+            points = points[[take.names.index(n) for n in names]]
+        else:
+            pose = BVH.read(rec.rest_pose).to_animation().slice(0, 1)
+            names, points = list(pose.names), pose.global_positions()[0]
     except Exception as error:  # noqa: BLE001 - a missing raw file is NOT RUN
-        return Check("C4-joints", Status.NOT_RUN, evidence, where=where, note=f"rest_pose unreadable: {error}")
-    common = [n for n in file.names if n in pose.names and n not in rec.fixed]
+        return Check("C4-joints", Status.NOT_RUN, evidence, where=where, note=f"rest pose unreadable: {error}")
+    common = [n for n in file.names if n in names and n not in rec.fixed]
     if len(common) < 4:
-        return Check("C4-joints", Status.NOT_RUN, evidence, where=where, note=f"{len(common)} joints shared with {rec.rest_pose.name}")
-    want = pose.global_positions()[0, [pose.names.index(n) for n in common]]
+        return Check("C4-joints", Status.NOT_RUN, evidence, where=where, note=f"{len(common)} joints shared with {named}")
+    want = points[[names.index(n) for n in common]]
     got = file.world[0, [file.names.index(n) for n in common], :3, 3]
     scale, rotation, shift = similarity(want, got)
     error = np.linalg.norm(want * scale @ rotation.T + shift - got, axis=-1)
@@ -775,7 +875,7 @@ def _zero_joints(case: Case, cfg: dict, rec: ZeroRecord, file: _Joints) -> Check
     value = float(error[at] / size)
     return Check("C4-joints", Status.FAIL if not value <= cfg["untraced_tol"] else Status.PASS, evidence, value, cfg["untraced_tol"],
                  where | {"joint": common[at]},
-                 f"{len(common)} joints against {rec.rest_pose.name} ({'authored by tools/tpose_author.py' if authored else 'the vendor file, unchanged'})"
+                 f"{len(common)} joints against {named}{'' if bind else ' (the vendor file, unchanged)'}"
                  f" after one fitted similarity (worst {common[at]})")
 
 
@@ -891,14 +991,14 @@ def c4_zero(case: Case, cfg: dict, run: dict | None = None) -> list[Check]:
                           np.zeros(1, dtype=int), rec.space)
     # by construction: identity is not this chain's rest pose, so no mesh, placement or pose line
     if mesh is None:
-        # no rest pose at all, authored or vendor: nothing for C4-joints to hold the zero to
+        # no rest pose at all: nothing for C4-joints to hold the zero to
         if rec.rest_pose is None:
             not_applicable(run if run is not None else {}, "C4-mesh, C4-placement, C4-pose, C4-joints: the chain has no rest_relative and the manifest no rest_pose, identity is not a rest pose")
             return _symmetry(case, cfg, file, usable)
         not_applicable(run if run is not None else {}, "C4-mesh, C4-placement, C4-pose: the chain has no rest_relative, identity is not a rest pose")
-        return [_zero_joints(case, cfg, rec, file)] + _symmetry(case, cfg, file, usable)
+        return [_zero_joints(case, cfg, rec, file, skins)] + _symmetry(case, cfg, file, usable)
     placement = placement or stop("C4-placement", Status.NOT_RUN, "C4-mesh did not complete")
-    return [mesh, placement, _zero_joints(case, cfg, rec, file), _zero_pose(case, cfg, rec, file, usable, rotation)] + _symmetry(case, cfg, file, usable)
+    return [mesh, placement, _zero_joints(case, cfg, rec, file, skins), _zero_pose(case, cfg, rec, file, usable, rotation)] + _symmetry(case, cfg, file, usable)
 
 
 # C5: sanity of a file that has no reference ---------------------------------------------------

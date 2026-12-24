@@ -86,7 +86,7 @@ class LossTerm(ABC):
         """Return a scalar loss."""
 
 
-LOSSES: Registry[LossTerm] = Registry("loss")
+LOSSES: Registry[LossTerm] = Registry("loss", base=LossTerm)
 
 
 def element_mask(batch: MotionBatch) -> torch.Tensor:

@@ -49,7 +49,8 @@ class RigRecord:
     `BVH.from_animation`, `FBX.from_animation` or `GLB.from_animation` write them.
     """
 
-    corpus: Path
+    #: None for a `Rig` whose manifest was made in Python.
+    corpus: Path | None
     rig: str
     chain: PrepareChain
     params: dict
@@ -138,6 +139,9 @@ class RigRecord:
         (`tools/build_rest_fbx.py`), mesh and skin included. An FBX rig's is
         its vendor FBX held in the rest pose, a GLB rig's its GLB holding only
         its rest clip; its suffix says which writer takes it."""
+        if self.corpus is None:
+            raise ArtifactUnavailableError(
+                "corpus", self.rig, "source", "fbx", "the rig was made in Python and has no prepared corpus")
         folder = rig_cache(self.corpus, self.rig)
         found = [folder / name for name in (REST_FBX, REST_GLB) if (folder / name).is_file()]
         if len(found) > 1:

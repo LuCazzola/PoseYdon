@@ -19,9 +19,9 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
-from poseydon.build.corpus import corpus_root, rig_cache
+from poseydon.build.corpus import BIND_POSE_ACTION, corpus_root, rig_cache
 from poseydon.core.animation import Animation, RigidBodyAnimation, rest_geometry
-from poseydon.core.registry import Registry, entry_of
+from poseydon.core.registry import Configured, Registry, entry_of
 from poseydon.core.rotations import (
     QUAT_IDENTITY,
     matrix_to_quat,
@@ -44,14 +44,9 @@ CLIP = "clip"
 FACING_EPS = 1e-6
 
 
-#: Every preparation stage, by the name its parameters are stored under. A stage
-#: joins by subclassing `PrepareStage` with a ``name`` (see `PrepareStage`), so a
-#: user's own stage needs only its module in the config's ``custom_imports``.
-PREPARE: Registry[PrepareStage] = Registry("prepare stage", supplied=("mesh_root",))
-
-
 def chain_from(entries) -> PrepareChain:
     """The chain a config's ``prepare:`` list describes, in its order."""
+    entries = [PREPARE.entry(entry) if isinstance(entry, Configured) else entry for entry in entries]
     return PrepareChain(tuple(PREPARE.build(entry) for entry in entries), tuple(_entry(e) for e in entries))
 
 
@@ -117,6 +112,12 @@ class PrepareStage(ABC):
 
     @abstractmethod
     def invert(self, anim: Animation, params: dict[str, np.ndarray]) -> Animation: ...
+
+
+#: Every preparation stage, by the name its parameters are stored under. A stage
+#: joins by subclassing `PrepareStage` with a ``name`` (see `PrepareStage`), so a
+#: user's own stage needs only its module in the config's ``custom_imports``.
+PREPARE: Registry[PrepareStage] = Registry("prepare stage", supplied=("mesh_root",), base=PrepareStage)
 
 
 @dataclass(frozen=True)
@@ -991,12 +992,16 @@ class PutOnGround(PrepareStage):
 
 def _mesh_floor(anim: Animation, manifest: Any, root: str | Path | None = None) -> tuple[float | None, str]:
     """The cached rest mesh's lowest height under ``anim``'s first frame, or why not."""
-    path = rig_cache(corpus_root(manifest) if root is None else Path(root), Path(manifest.source).parent.name) / REST_MESH
+    if manifest.source is None and root is None:
+        return None, "the manifest was made in Python, so no corpus holds the rig's rest mesh"
+    folder = manifest.name if manifest.source is None else Path(manifest.source).parent.name
+    path = rig_cache(corpus_root(manifest) if root is None else Path(root), folder) / REST_MESH
     if not path.is_file():
         return None, f"{path} is missing (the rig's rest asset is not built)"
+    wanted = manifest.rest_pose or BIND_POSE_ACTION
     with np.load(path) as cache:
-        if str(cache["rest_pose"]) != manifest.rest_pose:
-            return None, f"{path} was made for {cache['rest_pose']}, not {manifest.rest_pose}"
+        if str(cache["rest_pose"]) != wanted:
+            return None, f"{path} was made for {cache['rest_pose']}, not {wanted}"
         names, joints, vertices = [str(n) for n in cache["names"]], cache["joints"], cache["vertices"]
     common = [n for n in names if n in anim.names]
     if len(common) < 3:

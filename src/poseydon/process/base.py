@@ -46,7 +46,7 @@ class Process(ABC):
         """Recover the clean sample from a prediction. Inverse of :meth:`target`."""
 
 
-PROCESSES: Registry[Process] = Registry("process")
+PROCESSES: Registry[Process] = Registry("process", base=Process)
 
 
 def expand_to(values: torch.Tensor, like: torch.Tensor) -> torch.Tensor:

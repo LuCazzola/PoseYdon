@@ -121,7 +121,7 @@ def prepare_rig(
     report.dropped.update(source.dropped)
 
     # A rig-level op judges the skeleton as the clips will have it; a rest pose
-    # that is none of the source's clips (a bind pose, an authored T-pose) is
+    # that is none of the source's clips (a bind pose, a one-frame T-pose) is
     # prepared to be written as one.
     rest_name = rest_action(manifest)
     own_rest = rest_name not in actions
@@ -252,6 +252,7 @@ def prepare_clips(data, rigs: list[str] | None = None) -> PrepareResult:
 
 def prepare(config, rigs: list[str] | None = None) -> tuple[PrepareResult, BuildResult]:
     """Both stages over a decoded `configs/build.yaml` (`poseydon.config.CorpusConfig`)."""
+    config.check()
     return prepare_clips(config.data, rigs), build_all(BuildConfig.from_config(config), rigs=rigs)
 
 

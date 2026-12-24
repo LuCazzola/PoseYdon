@@ -39,7 +39,7 @@ class Reconstructor(ABC):
         )
 
 
-RECONSTRUCTORS: Registry[Reconstructor] = Registry("reconstructor")
+RECONSTRUCTORS: Registry[Reconstructor] = Registry("reconstructor", base=Reconstructor)
 
 
 @RECONSTRUCTORS.register("fk")

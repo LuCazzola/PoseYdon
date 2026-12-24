@@ -26,7 +26,7 @@ from poseydon.config import Contact, FeaturesConfig, SampleConfig
 from poseydon.core.animation import Animation, RigidBodyAnimation
 from poseydon.core.batch import Cond, Masks, MotionBatch, WindowInfo
 from poseydon.core.registry import entry_of
-from poseydon.core.skeleton import resolve
+from poseydon.core.skeleton import SkeletonManifest, resolve
 from poseydon.data.dataset import ClipView
 from poseydon.data.normalize import Normalizer
 from poseydon.features.base import FEATURES
@@ -75,15 +75,14 @@ def _decode(recorded: Mapping, path: str | Path) -> _Recipe:
         return draccus.decode(_Recipe, tree)
     except Exception as error:
         raise ValueError(
-            f"{path}: its recipe does not decode ({error}). If it names a component of your own, import the module "
-            "that registers it first; if not, the checkpoint is older than today's schemas: train it again"
+            f"{path}: its recipe does not decode ({error}). If it names a component of your own, import its "
+            "module first; if not, the checkpoint is older than today's schemas: train it again"
         ) from error
 
 
 def _full_chain(entries: Iterable) -> list[dict]:
     """A ``prepare:`` list with every argument of every stage filled in, so two chains compare."""
-    entries = [dict(e) if isinstance(e, Mapping) else e for e in entries]
-    return [entry_of(stage) for stage in draccus.decode(list[PREPARE.Config], entries)]
+    return [entry_of(PREPARE.entry(entry)) for entry in entries]
 
 
 def _width(blocks: Sequence[str]) -> int:
@@ -266,7 +265,8 @@ class MotionPipeline:
         with the config: `ValueError` when its recorded recipe does not. ``sampler`` is a registered name or entry that
         replaces ``config.sampler``. ``prepare`` is the chain the checkpoint records, else the config's.
         """
-        # First: a `features:` that disagrees with the checkpoint's would otherwise sample silent garbage.
+        config.check()
+        # Before the model: a `features:` that disagrees with the checkpoint's would otherwise sample silent garbage.
         state, recorded = _checkpoint_recipe(config, checkpoint)
         recipe = _Recipe(
             features=config.features, model=config.model, process=config.process, conditioners=config.conditioners,
@@ -300,8 +300,13 @@ class MotionPipeline:
         first = next(self.model.parameters(), None)
         return torch.device("cpu") if first is None else first.device
 
-    def rig(self, rest: str | Path | Animation, clips: Iterable[str | Path | Animation], manifest: str | Path) -> Rig:
-        """A `Rig` from a character's files (`Rig.from_files`), prepared as the checkpoint's corpus was.
+    def rig(
+        self, rest: str | Path | Animation, clips: Iterable[str | Path | Animation],
+        manifest: str | Path | Mapping | SkeletonManifest,
+    ) -> Rig:
+        """A `Rig` from the character's files, or a manifest made in Python (`Rig.from_files`).
+
+        It is prepared as the checkpoint's corpus was.
 
         A chain with a stage that reads the skin (`prune_unskinned`) needs a prepared corpus, so such a character
         comes from `Rig.load`. A chain that grounds on the mesh falls back to the lowest joint, with a warning.

@@ -19,11 +19,11 @@ from pathlib import Path
 import numpy as np
 from scripts.build_fbx_cache import read, repaired
 
-from poseydon.build.corpus import cache_dir, rig_cache
+from poseydon.build.corpus import BIND_POSE_ACTION, cache_dir, rig_cache
 from poseydon.build.prepare import REST_MESH, similarity
 from poseydon.build.sources import REST_CACHE, REST_FBX, REST_GLB, SOURCES, index_animations
 from poseydon.config import load_data
-from poseydon.core.rotations import quat_to_matrix
+from poseydon.core.rotations import quat_to_matrix, rotation_part
 from poseydon.core.skeleton import SkeletonManifest
 from poseydon.io.bvh import BVH
 from poseydon.io.gltf import GLB
@@ -98,6 +98,33 @@ def truebones_rest(data, rig: str) -> tuple[Path, dict[str, np.ndarray], str]:
     return asset, dict(zip(joints, out)), f"{manifest.rest_pose} via {row['bvh']} / {row['file']} ({residual:.1e})"
 
 
+def cleaned(pose: np.ndarray, parents: np.ndarray) -> np.ndarray:
+    """``(J, 4, 4)`` world matrices, parents first, with one scale per joint and no offset within a float32 step."""
+    out, linear = pose.copy(), pose[:, :3, :3]
+    out[:, :3, :3] = rotation_part(linear) * np.cbrt(np.abs(np.linalg.det(linear)))[:, None, None]
+    step = np.finfo(np.float32).eps * np.abs(pose[:, :3, 3]).max()
+    for j, parent in enumerate(parents):
+        if parent >= 0 and np.linalg.norm(out[j, :3, 3] - out[parent, :3, 3]) <= step:
+            out[j, :3, 3] = out[parent, :3, 3]
+    return out
+
+
+def bind_rest(data, source, rig: str) -> tuple[Path, dict[str, np.ndarray], str]:
+    """The asset, its bind pose's world matrix per joint, and a note: the pose `FbxCache.rest` takes with no rest asset.
+
+    Each joint gets one even scale, because uneven scales on a turned chain are shear, which an FBX node cannot hold.
+    A joint within one float32 step of its parent takes the parent's position: the bind matrices are float32, so that
+    offset is rounding, and `fold_into_root` would lose it from every clip."""
+    armature, first = source._rig(rig)
+    with np.load(ROOT / data.source.cache / rig / f"{first}.npz") as z:
+        nodes = list(armature.nodes)
+        pose = z["bind"][nodes]
+        missing = np.isnan(pose).any(axis=(-2, -1))
+        pose[missing] = z["world"][0][nodes][missing]
+        asset = repaired(Path(str(z["source"])), cache_dir(ROOT / data.paths.root))
+    return asset, dict(zip(armature.names, cleaned(pose, armature.parents))), f"bind of {asset.name}"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data", default="truebones")
@@ -113,7 +140,11 @@ def main() -> int:
         try:
             built, animation = out / REST_FBX, (0,)
             if args.data == "truebones":
-                asset, world, note = truebones_rest(data, rig)
+                manifest = SkeletonManifest.load(ROOT / data.paths.rigs / rig / "manifest.yaml")
+                if manifest.rest_pose is None:
+                    asset, world, note = bind_rest(data, source, rig)
+                else:
+                    asset, world, note = truebones_rest(data, rig)
                 scene = _fbx().read(asset)
                 rest = {"rest": scene.pose(world, 30.0)}
                 scene.write(out / REST_FBX, embed_textures=True)
@@ -140,8 +171,7 @@ def main() -> int:
                 scene = _fbx().read(out / REST_FBX)
                 vertices = scene.skinned_vertices(0)
                 scene.close()
-                manifest = SkeletonManifest.load(ROOT / data.paths.rigs / rig / "manifest.yaml")
-                np.savez_compressed(out / REST_MESH, rest_pose=np.array(manifest.rest_pose), names=d["names"],
+                np.savez_compressed(out / REST_MESH, rest_pose=np.array(manifest.rest_pose or BIND_POSE_ACTION), names=d["names"],
                                     joints=d["world"][0, :, :3, 3], vertices=vertices)
                 note += f"; the file holds the pose to {held:.1e}; {len(vertices)} vertices"
         except Exception as error:  # noqa: BLE001 - one rig must not stop the rest

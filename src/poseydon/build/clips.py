@@ -23,8 +23,6 @@ from poseydon.core.registry import Registry
 #: (start, stop, step), as in ``range``
 Window = tuple[int, int, int]
 
-CLIP_OPS: Registry[ClipOp] = Registry("clip op")
-
 
 class ClipOp(ABC):
     """One filter. ``when`` is ``"source"`` (before ``prepare:``) or ``"prepared"``."""
@@ -39,6 +37,9 @@ class ClipOp(ABC):
     def windows(self, anim: Animation, clip_id: str) -> list[Window] | str:
         """The windows of ``anim`` kept, or the reason the clip is dropped."""
         return [(0, anim.n_frames, 1)]
+
+
+CLIP_OPS: Registry[ClipOp] = Registry("clip op", base=ClipOp)
 
 
 def _lines(path: str | None) -> dict[str, list[str]]:
@@ -57,11 +58,13 @@ def apply_clip_ops(
     ``base`` is ``anim``'s own window in source frames (default: all of it)."""
     current = [(anim, base or (0, anim.n_frames, 1))]
     for op in (o for o in ops if o.when == when):
+        # A class of the user's own that is not registered may have no `name`.
+        name = getattr(op, "name", type(op).__name__)
         kept, reason = [], None
         for sub, (b0, _, bstep) in current:
             result = op.windows(sub, clip_id)
             if isinstance(result, str):
-                reason = f"{op.name}: {result}"
+                reason = f"{name}: {result}"
                 continue
             for start, stop, step in result:
                 piece = replace(
@@ -72,7 +75,7 @@ def apply_clip_ops(
                 first, every = b0 + bstep * start, bstep * step
                 kept.append((piece, (first, first + every * piece.n_frames, every)))
         if not kept:
-            return reason or f"{op.name}: no frames left"
+            return reason or f"{name}: no frames left"
         current = kept
     return current
 

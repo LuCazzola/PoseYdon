@@ -286,9 +286,8 @@ def build_index(config: BuildConfig, warnings: list[str] | None = None) -> Corpu
                 n_frames = int(data["rotations"].shape[0])
                 fps = float(data["fps"])
             if n_frames < MIN_CLIP_FRAMES:
-                # A one-frame clip (an authored `__TPOSE_authored.bvh`) is a rest
-                # pose, not motion: velocity needs two frames, so it has no
-                # feature frame to train on. Its file stays, for the rest pose.
+                # A one-frame clip (a T-pose, a bind pose) is a rest pose, not motion: velocity needs
+                # two frames, so it has no feature frame to train on. Its file stays, for the rest pose.
                 _warn(warnings, f"{rig}/{path.stem}: {n_frames} frame(s), left out of the index")
                 continue
             split = _split_of(path.with_suffix(".yaml"), warnings)
