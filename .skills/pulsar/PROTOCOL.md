@@ -34,7 +34,7 @@ An issue carries one state at a time, as a label:
 | `in-progress` | Claimed; the branch exists | its author opens a pull request |
 | `in-review` | Pull request open | the reviewer merges it or sends it back |
 | `changes-requested` | Review found problems | a `code` agent reworks the same branch |
-| `blocked` | Waits for another issue to close | the planner, when every blocker is closed |
+| `blocked` | Waits for another issue to close, or for a job to end | the planner, when every blocker is closed; the runner, for a job |
 | `ready-for-human` | Needs what only the human can give | the human |
 
 Move an issue with `python3 .skills/azimuth/tools/set_state.py <n> <state>`. Without azimuth, set the label with `gh api` and remove the old one.
@@ -56,6 +56,8 @@ When `.skills/azimuth/azimuth.toml` exists, `.skills/azimuth/RULES.md` and `.ski
 | `pulsar drop <branch>` | deletes a work branch: when you close an issue without a merge, drop its branch |
 
 **Checkpoints.** A session can be cut at any moment. Commit and `pulsar push` after each step that leaves the tests green. Say in the issue what is done and what is next. A later session must be able to go on from GitHub alone. Add each file by name: the working copy can hold files that are not yours.
+
+**Long commands.** A training run, a benchmark or a container that needs more than some minutes is a job. `pulsar places` shows where it can run and how to begin: a short run with `--wait`, an estimate, then the long job. `pulsar job start` moves the issue to `blocked`, and the runner puts it back when the job ends. Do not wait for it. `pulsar job result <id>` brings its files.
 
 **The checks.** `python3 .skills/azimuth/tools/check.py --full`. Without azimuth: every command under `[checks]` in `.skills/pulsar/config.toml`. Run them in the foreground. A run that the shell stopped for its time is no result. Change no code for it, and do not run it again. End with `blocked: the shell stopped the checks after <n> minutes; [ci] check_minutes in .skills/pulsar/config.toml is <its value>`.
 

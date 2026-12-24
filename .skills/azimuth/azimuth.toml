@@ -1,6 +1,6 @@
 # azimuth: how this repository is developed. Rules are in RULES.md, tickets in tickets/.
 
-version = "0.1.1"  # the plugin version that set up or last updated this repository
+version = "0.1.4"  # the plugin version that set up or last updated this repository
 
 source_roots = ["src"]   # where packages live, so ticket paths may be given relative to them
 
@@ -15,6 +15,7 @@ full = [     # the test suite as CI runs it (tests.yml, docs.yml); run before a 
     "uv run --no-group train pytest -q -rxXs tests/test_roundtrip.py tests/test_cases.py --dataset synthetic_glb",
     "UV_TOOL_DIR=\"$PWD/tmp/uv-tools\" python3 docs/parallax/tools/serve.py --build",  # its own uv tool folder: the sandbox writes no shared one
 ]
+max_test_ratio = 0.5   # check.py warns, and fails nothing, when the tests have more lines than this times the code; 0 switches it off
 
 [tickets]
 auto_file_issues = "always"          # "always" | "private" | "never"
@@ -22,7 +23,7 @@ auto_file_issues = "always"          # "always" | "private" | "never"
 [update]
 # Templates (by path) and rule IDs left out on purpose; an update does not offer them again.
 # Rule L6 and test_every_rule_names_its_check already do what both of these do.
-declined = [".skills/azimuth/tools/check_rules.py", "L5"]
+declined = [".skills/azimuth/tools/check_rules.py", "L5", "rules.tests", "rules.rule_tests"]
 
 [labels]
 # work state = the label this repository uses for it
