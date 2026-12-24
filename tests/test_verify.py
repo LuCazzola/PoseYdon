@@ -10,7 +10,7 @@ import ast
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -655,6 +655,69 @@ def test_source_frames_follow_the_recorded_window(tmp_path):
     assert list(load_case(bear).source_frames) == list(load_case(bear).frames)
     assert _status(judge(bear), "C1").status is Status.PASS
     assert list(sample_frames(np.tile(np.eye(4), (1, 3, 1, 1)), 8)) == [0]
+    cut, whole = (_status(judge(r), "C2b-traced") for r in (run, bear))
+    assert cut.where["source_frames"] == {"total": 91, "kept": 90, "window": [1, 91, 1]}
+    assert "source frames: 90 of 91 kept" in cut.note
+    assert "source_frames" not in whole.where and "source frames" not in whole.note
+
+
+@needs_corpus("unimate")
+def test_a_cut_clip_that_cannot_be_judged_still_says_what_was_cut(tmp_path):
+    line = _status(judge(build("unimate", "Monkey", "B01_Idle", tmp_path), sheets=False), "C2b-untraced")
+    assert line.status is Status.NOT_RUN
+    assert "Monkey_A01" in line.note and "source frames: 200 of 301 kept" in line.note
+
+
+def _lines(report):
+    return [(c.id, c.status, c.value) for c in report.checks], report.verdict
+
+
+@needs_corpus("unimate")
+def test_a_clip_on_another_bind_has_its_own_step(tmp_path, monkeypatch):
+    run = build("unimate", "PolarBearB", "Walk", tmp_path)
+    first = judge(run, sheets=False)
+    traced = _status(first, "C2b-traced")
+    by_stage = traced.where["by_stage"]
+    assert next(iter(by_stage)) == "foreign_bind"
+    step = by_stage["foreign_bind"]
+    assert (step["bind"], step["reference"]) == ("PolarBearB-Walk.fbx", "B idle 3.fbx")
+    assert step["bind"] in traced.note and step["reference"] in traced.note
+    assert 0.02 < step["vertex"]["value"] < 0.04
+    assert step["joint"]["joint"] == "Bip01_L_Thigh" and step["joint"]["value"] == pytest.approx(0.015, rel=0.2)
+    # the turn in the parent's frame: the world turn would give 0.552
+    assert step["rotation"]["value"] == pytest.approx(0.501, abs=0.01)
+    assert "source_frames" not in traced.where
+
+    def refuse(*_):
+        raise ValueError("no bind")
+
+    for patch, said in ((lambda *_: None, False), (refuse, True)):
+        monkeypatch.setattr(checks, "_foreign_bind", patch)
+        report = judge(run, sheets=False)
+        line = _status(report, "C2b-traced")
+        assert line.where["by_stage"] == {k: v for k, v in by_stage.items() if k != "foreign_bind"}
+        assert ("foreign_bind not measured: no bind" in line.note) is said
+        assert _lines(report) == _lines(first)
+    monkeypatch.undo()
+
+    case = load_case(run)
+    loaded = checks._load(case, case.files["4_roundtrip"])
+    skins_of = checks._skins_of
+    more = lambda path: {m: replace(s, points=np.vstack([s.points, s.points[:1]])) for m, s in skins_of(path).items()}
+    for theirs in (lambda path: {}, more):
+        monkeypatch.setattr(checks, "_skins_of", theirs)
+        alone = checks._foreign_bind(case, loaded, 1.0, 0.0)
+        assert alone["vertex"] is None and alone["joint"]["joint"] == step["joint"]["joint"]
+
+
+@needs_corpus("unimate")
+def test_a_clip_with_almost_the_rigs_bind_has_no_step(tmp_path):
+    run = build("unimate", "Fox", "Idle_1", tmp_path)
+    assert "foreign_bind" not in _status(judge(run, sheets=False), "C2b-traced").where["by_stage"]
+    case = load_case(run)
+    loaded = checks._load(case, case.files["4_roundtrip"])
+    # the bound is what silences it
+    assert checks._foreign_bind(case, loaded, 1.0, 0.0) is not None
 
 
 def test_laws_import_nothing_from_the_pipeline():
