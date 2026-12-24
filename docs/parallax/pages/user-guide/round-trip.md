@@ -419,7 +419,8 @@ Some parts do not come back exactly. This is by design. The round-trip test,
 - In an FBX, a removed joint with no kept joint above it. The FBX holds a removed top joint at its
   place in the rest file.
 - The rotation of each joint that the reduction hid. A still joint comes back within 0.5°, not
-  exactly.
+  exactly. A joint below it swings by the same angle. The test computes that swing, and checks the
+  joint's position against it.
 
 The test checks all other parts. These are the skeleton, the path of the top joint, the other
 rotations and each kept joint's position.
