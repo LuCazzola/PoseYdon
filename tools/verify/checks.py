@@ -365,10 +365,13 @@ def _flat(names: tuple[str, ...], compare: list[int], world: np.ndarray, finite:
     return f"{found[0]} is scaled to zero" if found else None
 
 
-def _rest(case: Case, pose: laws.SourcePose, parents: np.ndarray, size: float, tol: float, evidence) -> Check:
+def _rest(case: Case, pose: laws.SourcePose, parents: np.ndarray, size: float, tol: float, evidence,
+          rest_pose: Path | None) -> Check:
     """C2b-rest: the rest inputs the laws read (bone lengths of the dataset's rest pose, node scales of the
-    asset the file is written onto) against the vendor file's own bind. They come from the asset, which the
+    asset the file is written onto) against the vendor's own files. They come from the asset, which the
     pipeline wrote, so this is what keeps a wrong asset from moving file and expected together.
+    Bone lengths are compared with frame 0 of the vendor's ``rest_pose`` BVH where it names both joints, else with the
+    bind; scales stay on the bind, as a BVH holds none, and an unreadable BVH makes the whole line NOT RUN.
     A GLB keeps each node's local scale, not its world one: there the skin joints' local scales are compared, as a ratio."""
     bind = _bind(case.skin_take)
     names, rest, asset = pose.names, pose.rest, pose.placed
@@ -376,7 +379,15 @@ def _rest(case: Case, pose: laws.SourcePose, parents: np.ndarray, size: float, t
     if not known:
         return Check("C2b-rest", Status.NOT_RUN, evidence, where={"rig": case.rig, "clip": case.action},
                      note="no joint of the file is named in the vendor bind")
-    worst, at = -1.0, ""
+    points = {}
+    if rest_pose is not None:
+        try:
+            vendor = BVH.read(rest_pose).to_animation().slice(0, 1)
+            points = dict(zip(vendor.names, vendor.global_positions()[0]))
+        except Exception as error:  # noqa: BLE001 - a missing raw file is NOT RUN
+            return Check("C2b-rest", Status.NOT_RUN, evidence, where={"rig": case.rig, "clip": case.action},
+                         note=f"rest pose unreadable: {error}")
+    worst, at, compared, on_bind = -1.0, "", 0, 0
     if pose.local_scale:
         try:
             ours, theirs = _local_scale(asset, parents), _local_scale(bind.world[0], bind.parents)
@@ -392,13 +403,24 @@ def _rest(case: Case, pose: laws.SourcePose, parents: np.ndarray, size: float, t
             scale = np.abs(np.linalg.norm(asset[j, :3, :3], axis=-2) - np.linalg.norm(bind.world[0, b, :3, :3], axis=-2)).max()
         if scale > worst:
             worst, at = float(scale), f"{names[j]} node scale"
-        if p >= 0 and names[p] in bind.names:
-            bone = np.linalg.norm(rest[j, :3, 3] - rest[p, :3, 3])
-            bound = np.linalg.norm(bind.world[0, b, :3, 3] - bind.world[0, bind.names.index(names[p]), :3, 3])
-            if abs(bone - bound) / size > worst:
-                worst, at = float(abs(bone - bound) / size), f"{names[j]} bone length {bone:.4g} against bind {bound:.4g}"
+        if p < 0:
+            continue
+        if names[j] in points and names[p] in points:
+            reference, against = np.linalg.norm(points[names[j]] - points[names[p]]), rest_pose.name
+        elif names[p] in bind.names:
+            reference = np.linalg.norm(bind.world[0, b, :3, 3] - bind.world[0, bind.names.index(names[p]), :3, 3])
+            against, on_bind = "bind", on_bind + 1
+        else:
+            continue
+        compared += 1
+        bone = np.linalg.norm(rest[j, :3, 3] - rest[p, :3, 3])
+        if abs(bone - reference) / size > worst:
+            worst, at = float(abs(bone - reference) / size), f"{names[j]} bone length {bone:.4g} against {against} {reference:.4g}"
+    note = f"worst {at}"
+    if rest_pose is not None:
+        note += f"; bone lengths against {rest_pose.name}" + (f", {on_bind} of {compared} against the bind" if on_bind else "")
     return Check("C2b-rest", Status.FAIL if not worst <= tol else Status.PASS, evidence, worst, tol,
-                 {"rig": case.rig, "clip": case.action}, f"worst {at}")
+                 {"rig": case.rig, "clip": case.action}, note)
 
 
 @dataclass
@@ -576,7 +598,8 @@ def c2b_fidelity(case: Case, cfg: dict) -> list[Check]:
     extent, joint world rotations within ``untraced_rot_tol``. Traced loss (source vs expected) is
     reported, never judged, with what each law adds on the one before it (``by_stage``; ``node_scale`` is the writer's). Vertices, joints and rotations are reported apart. A stage with no law makes
     it NOT RUN, naming it (``C2b-rest``, which needs no law, still runs). The laws read bone lengths and node scales from the rig's rest asset, which the
-    pipeline wrote: ``C2b-rest`` holds those to the vendor file's bind. A floor run (the source clip
+    pipeline wrote: ``C2b-rest`` holds the scales to the vendor file's bind, and the bone lengths to the vendor's rest-pose
+    BVH where the asset's bones come from one, else to that bind. A floor run (the source clip
     written with no preparation) is expected to equal the source but for the writer's own node scale and
     held joints. Traced loss also names a clip whose own mesh and bind are not the reference's (``foreign_bind``),
     and the source frames the window cuts. Neither is judged."""
@@ -615,7 +638,7 @@ def c2b_fidelity(case: Case, cfg: dict) -> list[Check]:
         return stop(Status.NOT_RUN, f"a bind matrix is singular ({error})")
     if not size > 0:
         return stop(Status.FAIL, "the expected pose has zero extent")
-    rest = _rest(case, pose, file.parents, size, cfg["untraced_tol"], evidence)
+    rest = _rest(case, pose, file.parents, size, cfg["untraced_tol"], evidence, record.rest_pose)
     if isinstance(expected, laws.MissingLaw):
         return [*stop(Status.NOT_RUN, f"no loss law for stage `{expected.stage}`: declare it in tools/verify/laws.py"), rest]
     _sheets(case, f"{path.stem}-vs-expected", [(k.faces, deform(k, {n: expected.world[:, j] for j, n in enumerate(names)}),

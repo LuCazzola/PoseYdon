@@ -12,6 +12,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -23,6 +24,7 @@ from scripts.verify_motion import build, judge  # noqa: E402 - needs the SDK too
 from tools.verify.case import load_case, sample_frames  # noqa: E402 - after the skip when the SDK is missing
 from poseydon.export import RigRecord  # noqa: E402 - after the skip when the SDK is missing
 from tools.verify import checks, laws  # noqa: E402 - after the skip when the SDK is missing
+from tools.verify import case as verify_case  # noqa: E402 - after the skip when the SDK is missing
 from tools.verify.report import Report, Status  # noqa: E402 - after the skip when the SDK is missing
 from tools.verify.skin import deform, extent  # noqa: E402 - after the skip when the SDK is missing
 
@@ -479,6 +481,7 @@ MUTATIONS = [
     Mutation("rigid_wrong_offset", "Goat", None, write_with_wrong_offset, {"C2b-untraced": "FAIL"},
              control=lambda path: write_with_wrong_offset(path, 1.0)),
     Mutation("rest_bone_scaled", "Goat", None, scale_one_rest_bone, {"C2b-rest": "FAIL"}),
+    Mutation("rest_bone_scaled_tpose", "KingCobra", None, scale_one_rest_bone, {"C2b-rest": "FAIL"}),
     Mutation("missing_law", "Goat", None, drop_enforce_rigid_law, {"C2b-untraced": "NOT RUN", "C2b-rest": "PASS"}),
     Mutation("wrong_yaw", "Goat", None, write_placement_yawed_20deg, {"C3-placement": "FAIL", "C3-shape": "PASS"}),
     Mutation("wrong_facing", "Goat", None, turn_roundtrip_20deg, {"C2b-untraced": "FAIL"}),
@@ -862,3 +865,80 @@ def test_bvh_files_with_and_without_a_mesh(tmp_path):
     rig_only = judge(verify_motion.file_case(copy("downloop.bvh"), None, tmp_path, "truebones", "Camel"))
     assert {c.id: c.status.value for c in rig_only.checks} == {k: v for k, v in green.items() if k != "B1-layout"}
     assert "B1-layout" in rig_only.run["not_applicable"]
+
+
+def _line(names, parents, heights) -> checks._Joints:
+    """Unit-scale joints on the y axis, one frame."""
+    world = np.tile(np.eye(4), (1, len(names), 1, 1))
+    world[0, :, 1, 3] = heights
+    return checks._Joints(names, np.array(parents), [True] * len(names), world)
+
+
+def _tpose(path: Path, names: str) -> Path:
+    """A chain BVH with bones 2 and 3 in frame 0, from position channels; its OFFSETs (7, 11) and its frame 1 (13, 17)
+    have other lengths."""
+    channels = "CHANNELS 6 Xposition Yposition Zposition Zrotation Yrotation Xrotation"
+    text = "HIERARCHY\n"
+    for k, (name, offset) in enumerate(zip(names, (0, 7, 11))):
+        text += f"{'ROOT' if k == 0 else 'JOINT'} {name}\n{{\nOFFSET 0 {offset} 0\n{channels}\n"
+    frames = [" ".join(f"0 {y} 0 0 0 0" for y in ys[:len(names)]) for ys in ((0, 2, 3), (0, 13, 17))]
+    path.write_text(text + "}\n" * len(names) + "MOTION\nFrames: 2\nFrame Time: 0.0333\n" + "\n".join(frames) + "\n")
+    return path
+
+
+def test_rest_bones_are_compared_with_the_rest_pose_file(monkeypatch, tmp_path):
+    abc, chain = ("A", "B", "C"), (-1, 0, 1)
+    built, bind = _line(abc, chain, (0, 2, 5)), _line(abc, chain, (0, 2, 7))
+    file = _tpose(tmp_path / "tpose.bvh", "ABC")
+
+    def line(rest_pose, rest=built):
+        monkeypatch.setattr(checks, "_bind", lambda _: bind)
+        pose = laws.SourcePose(abc, np.array(chain), rest.world, rest.world[0])
+        case = SimpleNamespace(rig="R", action="a", skin_take=None)
+        return checks._rest(case, pose, pose.parents, 5.0, 1e-3, checks.Evidence.INDEPENDENT, rest_pose)
+
+    good = line(file)
+    assert good.status is Status.PASS and "bone lengths against tpose.bvh" in good.note and "against the bind" not in good.note
+    on_bind = line(None)
+    assert on_bind.status is Status.FAIL and "C bone length 3 against bind 5" in on_bind.note and "tpose" not in on_bind.note
+    wrong = line(file, bind)
+    assert wrong.status is Status.FAIL and "C bone length 5 against tpose.bvh 3" in wrong.note
+    short = line(_tpose(tmp_path / "short.bvh", "AB"))
+    assert short.status is Status.FAIL and "C bone length 3 against bind 5" in short.note
+    assert short.note.endswith("; bone lengths against short.bvh, 1 of 2 against the bind")
+    assert line(tmp_path / "gone.bvh").status is Status.NOT_RUN
+    # C's parent B is not named in the bind
+    bind = _line(("A", "C"), (-1, 0), (0, 7))
+    orphan = line(file, _line(abc, chain, (0, 2, 7)))
+    assert orphan.status is Status.FAIL and "C bone length 5 against tpose.bvh 3" in orphan.note
+
+
+def test_the_record_names_the_rest_pose_file(monkeypatch, tmp_path):
+    data = SimpleNamespace(paths=SimpleNamespace(raw="raw", root=str(tmp_path), rigs=str(tmp_path)), source=SimpleNamespace(rest_asset=True))
+    manifest = SimpleNamespace(rest_pose="T.bvh")
+    want = Path("raw/source/R/T.bvh")
+    assert verify_case._rest_pose_file(data, manifest, "R") == want
+    assert verify_case._rest_pose_file(data, SimpleNamespace(rest_pose=None), "R") is None
+
+    record = SimpleNamespace(chain=SimpleNamespace(stages=[]), params={}, clip_params={}, asset=Path("a.fbx"), rigs_dir=tmp_path,
+                             reduction_rules=(), reduction=SimpleNamespace(ops=()), rest=None)
+    (tmp_path / "R").mkdir()
+    np.savez(tmp_path / "R" / "skeleton.npz", names=[])
+    monkeypatch.setattr("poseydon.config.load_data", lambda _: data)
+    monkeypatch.setattr("poseydon.core.skeleton.SkeletonManifest.load", lambda _: manifest)
+    monkeypatch.setattr(RigRecord, "load", lambda *a, **k: record)
+    case = SimpleNamespace(data_name="d", rig="R", action="a", skin_fbx=Path("s.fbx"), files={"4_roundtrip": Path("r.fbx")},
+                           floor=False, frames=np.zeros(1))
+    assert verify_case.loss_record(case).rest_pose == want
+    data.source.rest_asset = False
+    assert verify_case.loss_record(case).rest_pose is None
+
+    run = SimpleNamespace(file=SimpleNamespace(names=(), parents=None), pose=SimpleNamespace(world=None), skins=[],
+                          record=SimpleNamespace(stages=[], params={}, rest_pose=want))
+    seen = []
+    monkeypatch.setattr(checks, "_load", lambda *_: run)
+    monkeypatch.setattr(checks, "_expected", lambda *_: laws.MissingLaw("x"))
+    monkeypatch.setattr(checks, "_size", lambda *_: 1.0)
+    monkeypatch.setattr(checks, "_rest", lambda *args: seen.append(args[-1]))
+    checks.c2b_fidelity(case, {"untraced_tol": 1e-3})
+    assert seen == [want]
