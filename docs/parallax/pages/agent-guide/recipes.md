@@ -53,6 +53,7 @@ stages, reduce rules and judges.
    copy a similar rig's manifest for the keys (facing pairs, `foot_joints`, `rest_pose`,
    `up_axis`, `promote_root`, `authority`, `artifacts`). UniMate manifests are generated
    by `tools/write_unimate_manifests.py`, not written by hand.
+   After step 4 built the rigs, a second run with `--feet` gives them `foot_joints`.
    A rig with no left and right (a plant, a machine part) says `facing: null`: it is then
    never turned to face an axis. An empty `facing:` mapping is still an error, so a forgotten
    pair cannot pass for one.
@@ -139,6 +140,30 @@ Each tool's `--help` or docstring says how to run it and what it writes. This se
   UniMate's pair is head and tail, not left and right. UniMate turns that vector by -90 degrees about Y and then onto +Z,
   so the unturned forward `f` lands on +X. PoseYdon's `facing_quats` sends `f` to `Ry(extra_yaw_deg)` applied to +Z. The two
   agree at +90. In all 18 Anaconda clips, the head-minus-tail direction of frame 0 then has dot 1.0000 with +Z.
+
+    `--feet PATTERN` adds `foot_joints`: the joints whose name matches the regular expression, in any case.
+
+    - The names come from `<built>/<rig>/skeleton.npz`. `--built` defaults to the `--out` folder.
+    - A manifest that names a removed joint stops the build with `ManifestError`.
+    - A rig with no match, or with no `skeleton.npz`, has no `foot_joints`.
+    - A pattern also matches a control joint such as `IK_LeftFoot`.
+    - So first write the manifests, then build, then run the tool again with `--feet`.
+    - The next training run reads the feet from the manifest, through `foot_contact` and the topology augmentation.
+    - `skeleton.npz` and `stats.npz` stay the same.
+    - A later run without `--feet` removes the feet.
+    - The rule holds for a dataset with `reduce: []`. There, `names` are also the joints of the features.
+
+    The command for Objaverse is:
+
+    ```bash
+    uv run tools/write_unimate_manifests.py \
+      --index data/objaverse/clips.csv \
+      --faces data/_raw/UniML3D/export/objaverse/face_joint_names.json \
+      --skip data/_raw/UniML3D/export/objaverse/filtered_clips.txt \
+      --cache data/objaverse/cache/fbx \
+      --out data/objaverse/rigs \
+      --feet 'foot|toe'
+    ```
 
 ## What the preparation decides
 
